@@ -39,15 +39,31 @@ function Get-VoiceCakeListenerPid {
   throw "Port $Port is already in use by another process. Close that app or change VOICECAKE_PORT."
 }
 
-function Resolve-Python {
-  $bundled = "C:\Users\SETUP GAME\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
-  if (Test-Path $bundled) {
-    return $bundled
+function Resolve-PythonLaunchSpec {
+  $candidates = @()
+
+  if ($env:CODEX_PYTHON) {
+    $candidates += $env:CODEX_PYTHON
   }
 
-  $cmd = Get-Command python -ErrorAction SilentlyContinue
-  if ($cmd) {
-    return $cmd.Source
+  if ($env:USERPROFILE) {
+    $candidates += (Join-Path $env:USERPROFILE '.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe')
+  }
+
+  foreach ($candidate in $candidates) {
+    if ($candidate -and (Test-Path $candidate)) {
+      return @{ FilePath = $candidate; PrefixArgs = @() }
+    }
+  }
+
+  $python = Get-Command python -ErrorAction SilentlyContinue
+  if ($python) {
+    return @{ FilePath = $python.Source; PrefixArgs = @() }
+  }
+
+  $pyLauncher = Get-Command py -ErrorAction SilentlyContinue
+  if ($pyLauncher) {
+    return @{ FilePath = $pyLauncher.Source; PrefixArgs = @('-3') }
   }
 
   throw "Python was not found. Install Python or restore the Codex bundled runtime."
@@ -82,9 +98,10 @@ function Resolve-Browser {
 
 $listenerPid = Get-VoiceCakeListenerPid
 if (-not $listenerPid) {
-  $python = Resolve-Python
-  $server = Start-Process -FilePath $python `
-    -ArgumentList @("`"$AppPy`"") `
+  $pythonSpec = Resolve-PythonLaunchSpec
+  $pythonArgs = @($pythonSpec.PrefixArgs + @("`"$AppPy`""))
+  $server = Start-Process -FilePath $pythonSpec.FilePath `
+    -ArgumentList $pythonArgs `
     -WorkingDirectory $AppDir `
     -WindowStyle Hidden `
     -RedirectStandardOutput $StdoutLog `

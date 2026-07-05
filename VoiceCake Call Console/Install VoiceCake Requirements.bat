@@ -2,6 +2,12 @@
 setlocal
 set "ROOT_DIR=%~dp0"
 set "REQ_FILE=%ROOT_DIR%voicecake-call-console\requirements.txt"
+set "BUNDLED_PY=%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
+
+if exist "%BUNDLED_PY%" (
+  "%BUNDLED_PY%" -m pip install --user -r "%REQ_FILE%"
+  goto done
+)
 
 where py >nul 2>nul
 if %errorlevel%==0 (
@@ -16,7 +22,7 @@ if %errorlevel%==0 (
 )
 
 echo Python was not found.
-echo Install Python from https://www.python.org/downloads/windows/ and tick "Add python.exe to PATH".
+echo Install Python or restore the Codex bundled runtime.
 
 :done
 echo.

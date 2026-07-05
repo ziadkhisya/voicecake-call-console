@@ -4,9 +4,13 @@ Local MVP dialer/logging console for fast outbound call blocks.
 
 ## Run
 
+Use the wrapper launcher from the parent folder:
+
 ```powershell
-& "C:\Users\SETUP GAME\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe" "C:\Users\SETUP GAME\OneDrive\Documents\VoiceCake\voicecake-call-console\app.py"
+.\Launch VoiceCake Call Console.bat
 ```
+
+The launcher auto-detects the Codex bundled Python runtime for the current Windows user and falls back to `python` or `py -3` when available.
 
 Open:
 
