@@ -100,14 +100,7 @@
       applyTheme(document.documentElement.dataset.vcTheme === "dark" ? "light" : "dark");
     });
 
-    const settings = document.createElement("button");
-    settings.type = "button";
-    settings.className = "vc-icon-btn";
-    settings.title = "Settings";
-    settings.setAttribute("aria-label", "Settings");
-    settings.innerHTML = icons.settings;
-
-    actions.append(theme, settings);
+    actions.append(theme);
     brand.after(actions);
   }
 
