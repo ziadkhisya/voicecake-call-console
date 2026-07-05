@@ -1,0 +1,631 @@
+﻿<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VoiceCake Call Console</title>
+    <link rel="icon" href="data:," />
+    <script>
+      (() => {
+        try {
+          const theme = localStorage.getItem("voicecake.theme") || "light";
+          document.documentElement.dataset.vcTheme = theme;
+          document.documentElement.classList.toggle("vc-nav-collapsed", true);
+        } catch (_) {
+          document.documentElement.dataset.vcTheme = "light";
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="/static/styles.css?v=20260630-console-v6" />
+  </head>
+  <body class="vc-body console-v2-body">
+    <main class="vc-shell console-v2-shell">
+      <aside class="vc-sidebar">
+        <div class="vc-side-brand">
+          <span class="vc-brand-mark">VC</span>
+          <div>
+            <strong>VoiceCake</strong>
+            <span>Outbound ops</span>
+          </div>
+        </div>
+        <nav class="vc-nav" aria-label="Main navigation">
+          <span>Main menu</span>
+          <a class="active" href="/">Console</a>
+          <a href="/campaigns">Campaigns</a>
+          <a href="/kpis">KPIs</a>
+          <a href="/leads">Leads</a>
+          <a href="/logs">Logs</a>
+          <a href="/recordings">Recordings</a>
+        </nav>
+        <div class="vc-side-note">
+          <span>System</span>
+          <strong>Calling cockpit</strong>
+          <p>Run the queue, record calls, log outcomes, and keep the lead cycle moving.</p>
+        </div>
+      </aside>
+
+      <section class="vc-main console-main console-v2-main">
+        <header class="topbar console-command-bar">
+          <div class="console-command-left">
+            <div class="console-title-block">
+              <span class="brand-kicker">VoiceCake Call Console</span>
+              <h1>Call Console</h1>
+              <p id="leadFileLabel">Loading workspace</p>
+            </div>
+            <div class="console-campaign-chip">
+              <span>Campaign</span>
+              <strong id="commandCampaignLabel">Sheet queue</strong>
+            </div>
+            <div class="console-live-pill">
+              <i aria-hidden="true"></i>
+              <span>Live session</span>
+              <strong id="timerMetric">00:00</strong>
+            </div>
+          </div>
+          <div class="top-actions console-command-actions">
+            <span class="console-date">Today</span>
+            <button id="exportCsvBtn" class="ghost-btn" type="button">Export CSV</button>
+            <button id="exportXlsxBtn" class="ghost-btn" type="button">Export XLSX</button>
+            <button id="openRecordingsBtn" class="ghost-btn" type="button">Recordings</button>
+          </div>
+        </header>
+
+        <section class="status-grid console-session-strip" aria-label="Call status">
+          <div class="metric">
+            <span>Queue</span>
+            <strong id="queueMetric">0</strong>
+          </div>
+          <div class="metric">
+            <span>Attempts</span>
+            <strong id="attemptMetric">0</strong>
+          </div>
+          <div class="metric">
+            <span>Recorder</span>
+            <strong id="recorderMetric">Off</strong>
+          </div>
+          <div class="metric">
+            <span>Position</span>
+            <strong>Ready</strong>
+          </div>
+        </section>
+
+        <section id="workspace" class="workspace console-workspace">
+          <aside class="side-panel console-queue-panel">
+            <button id="queuePanelToggle" class="queue-panel-toggle" type="button" aria-expanded="true">
+              <span>Queue controls</span>
+            </button>
+
+            <div class="control-stack">
+              <label class="field">
+                <span>Campaign</span>
+                <select id="campaignSelect" aria-label="Campaign">
+                  <option value="">No campaign</option>
+                </select>
+              </label>
+              <div id="campaignConsoleSummary" class="campaign-console-summary">
+                No campaign selected. Sheet queue mode is active.
+              </div>
+              <label class="field">
+                <span>Sheet</span>
+                <select id="sheetSelect"></select>
+              </label>
+              <label class="field">
+                <span>Search</span>
+                <input id="searchInput" type="search" placeholder="Search company, phone, city..." autocomplete="off" />
+              </label>
+              <label class="toggle-row console-search-all">
+                <input id="searchAllSheetsToggle" type="checkbox" />
+                <span>Search across all sheets</span>
+              </label>
+              <div class="queue-mode-row">
+                <label class="field">
+                  <span>Queue</span>
+                  <select id="queueMode">
+                    <option value="active">Active leads</option>
+                    <option value="fresh">Fresh only</option>
+                    <option value="callbacks">Callbacks</option>
+                    <option value="all">All leads</option>
+                  </select>
+                </label>
+                <button class="queue-mini-action" type="button" aria-label="Queue filters">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 7h16M7 12h10M10 17h4" />
+                  </svg>
+                </button>
+              </div>
+              <div class="queue-source-tabs" aria-label="Queue source">
+                <button id="sheetQueueTab" class="active" type="button" aria-pressed="true">Sheet</button>
+                <button id="manualQueueTab" type="button" aria-pressed="false">Manual</button>
+              </div>
+              <div id="manualDialPanel" class="manual-dial-panel hidden">
+                <label class="field">
+                  <span>Manual phone</span>
+                  <input id="manualPhoneInput" type="tel" placeholder="+44..." autocomplete="off" />
+                </label>
+                <button id="manualPhoneUseBtn" class="secondary-btn compact-btn" type="button">Use number</button>
+              </div>
+              <div class="queue-sort-row">
+                <label class="field">
+                  <span>Sort by</span>
+                  <select id="queueSortBy">
+                    <option value="row">Sheet order</option>
+                    <option value="reviews">Reviews</option>
+                    <option value="rating">Rating</option>
+                    <option value="business">Business</option>
+                    <option value="city">City</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Order</span>
+                  <select id="queueSortDir">
+                    <option value="desc">Highest first</option>
+                    <option value="asc">Lowest first</option>
+                  </select>
+                </label>
+              </div>
+              <label class="toggle-row console-dm-filter">
+                <input id="dmNameOnlyToggle" type="checkbox" />
+                <span>Only leads with decision maker name</span>
+              </label>
+              <label class="toggle-row console-auto-record">
+                <input id="autoRecordToggle" type="checkbox" checked />
+                <span>Record 5s after Call</span>
+              </label>
+            </div>
+
+            <div class="queue-count-row">
+              <span>Leads in queue</span>
+              <strong id="queueCountMirror">0</strong>
+            </div>
+            <div id="leadList" class="lead-list"></div>
+            <div class="queue-page-footer" aria-label="Queue page controls">
+              <span id="queueRangeLabel">0-0 of 0</span>
+              <div>
+                <button id="queueScrollUpBtn" type="button" aria-label="Scroll queue up">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5" /></svg>
+                </button>
+                <button id="queueScrollDownBtn" type="button" aria-label="Scroll queue down">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+                </button>
+              </div>
+            </div>
+          </aside>
+
+          <section class="call-panel console-call-panel">
+            <div id="errorBox" class="error-box hidden"></div>
+
+            <article class="lead-card console-lead-card">
+              <div class="lead-card-pager">
+                <div class="lead-pager-left">
+                  <span id="leadPosition">0 / 0</span>
+                  <button id="prevBtn" class="lead-pager-btn" type="button" aria-label="Previous lead">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+                  </button>
+                  <button id="nextBtn" class="lead-pager-btn" type="button" aria-label="Next lead">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                  </button>
+                </div>
+                <button id="leadHistoryToggle" class="context-more-btn" type="button" aria-expanded="false">
+                  View full lead
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                </button>
+              </div>
+              <div class="lead-card-toolbar">
+                <div class="lead-chip-row">
+                  <span class="active-lead-badge">Active</span>
+                  <span id="leadMeta" class="eyebrow">No lead selected</span>
+                </div>
+              </div>
+
+              <div class="lead-header">
+                <div>
+                  <h2 id="companyName">Select a lead</h2>
+                  <p id="leadDecisionMakerLine" class="lead-dm-line">Decision maker: -</p>
+                </div>
+                <div class="lead-score-badge" title="Lead score">
+                  <span>Lead score</span>
+                  <strong>78</strong>
+                </div>
+              </div>
+
+              <dl class="lead-details">
+                <div>
+                  <dt>Decision maker</dt>
+                  <dd id="decisionMakerValue">-</dd>
+                </div>
+                <div>
+                  <dt>Phone</dt>
+                  <dd id="phoneValue">-</dd>
+                </div>
+                <div>
+                  <dt>Reviews</dt>
+                  <dd id="categoryValue">-</dd>
+                </div>
+                <div>
+                  <dt>Rating</dt>
+                  <dd id="ratingValue">-</dd>
+                </div>
+                <div>
+                  <dt>Address</dt>
+                  <dd id="addressValue">-</dd>
+                </div>
+              </dl>
+
+              <div class="link-row lead-link-row">
+                <a id="websiteLink" href="#" target="_blank" rel="noreferrer">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0 0c2.3-2.4 3.5-5.4 3.5-9S14.3 5.4 12 3m0 18c-2.3-2.4-3.5-5.4-3.5-9S9.7 5.4 12 3M3.6 9h16.8M3.6 15h16.8"/></svg>
+                  Website
+                </a>
+                <a id="mapsLink" href="#" target="_blank" rel="noreferrer">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-5.2 7-11a7 7 0 1 0-14 0c0 5.8 7 11 7 11Zm0-8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/></svg>
+                  Google Maps
+                </a>
+              </div>
+
+              <section class="lead-context-bar">
+                <div class="context-metric">
+                  <span>History</span>
+                  <strong id="leadHistoryAttemptCount">0 calls</strong>
+                </div>
+                <div class="context-facts">
+                  <span id="leadHistoryLastOutcome">No prior attempts</span>
+                  <span id="leadHistoryCallbackDue">No callback set</span>
+                  <span id="leadHistoryLastTouch">Not called yet</span>
+                </div>
+              </section>
+            </article>
+
+            <section class="call-controls-card">
+              <div class="call-controls-head">
+                <span>Call controls</span>
+                <div id="attemptStatus" class="attempt-status idle" role="status">Ready to call.</div>
+              </div>
+              <div class="action-row console-action-row">
+                <button id="armRecorderBtn" class="secondary-btn control-btn" type="button">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 3.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/></svg>
+                  Arm Recorder
+                </button>
+                <button id="callBtn" class="primary-btn control-btn call-zoom-btn" type="button">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11v10H4V7Zm11 3 5-3v10l-5-3"/></svg>
+                  Call Zoom
+                </button>
+                <button id="recordBtn" class="record-state-btn control-btn" type="button" disabled>
+                  <span class="record-dot" aria-hidden="true"></span>
+                  <span id="recordBtnLabel">Recorder Off</span>
+                  <span class="record-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+                </button>
+                <button id="stopCallBtn" class="secondary-btn control-btn end-attempt-btn" type="button">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14c1.5-2 3.5-3 6-3s4.5 1 6 3l-2.2 2.2c-.5.5-1.3.5-1.8 0l-.8-.8a2 2 0 0 0-2.4-.3l-.8.4a2 2 0 0 1-1.8 0l-.8-.4a2 2 0 0 0-2.4.3l-.8.8c-.5.5-1.3.5-1.8 0L6 14Z"/></svg>
+                  End Attempt
+                </button>
+                <button id="callNextBtn" class="primary-btn control-btn call-next-main" type="button">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13m-5-5 5 5-5 5"/></svg>
+                  Call Next Lead
+                </button>
+              </div>
+            </section>
+
+            <section class="outcome-panel console-outcome-panel">
+              <div class="outcome-panel-head">
+                <div>
+                  <span>Select outcome</span>
+                  <strong id="selectedOutcomeLabel">No outcome selected</strong>
+                </div>
+                <div class="outcome-actions">
+                  <button id="clearOutcomeBtn" class="ghost-btn compact-btn" type="button">Clear</button>
+                </div>
+              </div>
+
+              <div class="outcome-groups">
+                <div class="outcome-group">
+                  <span>No contact</span>
+                  <button class="outcome-btn" data-outcome="no_answer" type="button"><span>1</span>No Answer</button>
+                  <button class="outcome-btn" data-outcome="voicemail" type="button"><span>2</span>Voicemail</button>
+                  <button class="outcome-btn negative" data-outcome="wrong_number" type="button">Wrong Number</button>
+                  <button class="outcome-btn negative" data-outcome="number_not_working" type="button">Number Not Working</button>
+                </div>
+                <div class="outcome-group">
+                  <span>Access</span>
+                  <button class="outcome-btn" data-outcome="gatekeeper" type="button"><span>3</span>GK Blocked</button>
+                  <div class="gatekeeper-detail-options" data-gatekeeper-details>
+                    <button class="outcome-btn gatekeeper-detail-btn" data-outcome="gatekeeper_dm_unavailable" type="button">DM Unavailable</button>
+                    <button class="outcome-btn gatekeeper-detail-btn" data-outcome="gatekeeper_took_message" type="button">GK Took Message</button>
+                    <button class="outcome-btn gatekeeper-detail-btn" data-outcome="gatekeeper_requested_email" type="button">GK Asked Email</button>
+                  </div>
+                </div>
+                <div class="outcome-group">
+                  <span>Pitch</span>
+                  <button class="outcome-btn negative" data-outcome="not_interested_before_pitch" type="button"><span>6</span>No Interest Pre-Pitch</button>
+                  <button class="outcome-btn negative" data-outcome="not_interested_after_pitch" type="button"><span>7</span>No Interest Post-Pitch</button>
+                  <button class="outcome-btn negative" data-outcome="wrong_dm_name" type="button">Wrong DM Name</button>
+                </div>
+                <div class="outcome-group">
+                  <span>Result</span>
+                  <button class="outcome-btn positive" data-outcome="resonated_not_booked" type="button"><span>8</span>Resonated No Book</button>
+                  <button class="outcome-btn positive" data-outcome="booked" type="button"><span>9</span>Booked</button>
+                </div>
+                <div class="outcome-group">
+                  <span>Follow-up</span>
+                  <button class="outcome-btn callback" data-outcome="callback" type="button"><span>4</span>Callback</button>
+                  <button class="outcome-btn negative" data-outcome="dnc" type="button">DNC</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="entry-grid console-entry-grid">
+              <div class="notes-panel">
+                <label class="field">
+                  <span>Call notes</span>
+                  <textarea id="notesInput" rows="7" placeholder="Objections, pains, next step"></textarea>
+                </label>
+                <div class="notes-toolbar">
+                  <button id="noteTextBtn" type="button" title="Toggle larger note text" aria-label="Toggle larger note text">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5h12v2M10 5v14m-3 0h6m4-8h3m-3 4h3m-3 4h3"/></svg>
+                    Tt
+                  </button>
+                  <button id="noteListBtn" type="button" title="Insert bullet" aria-label="Insert bullet">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
+                    List
+                  </button>
+                  <button id="noteAttachBtn" type="button" title="Attach file reference" aria-label="Attach file reference">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 11.5-8.6 8.6a5 5 0 0 1-7.1-7.1l9.2-9.2a3.4 3.4 0 0 1 4.8 4.8l-9.3 9.3a1.8 1.8 0 1 1-2.5-2.5l8.4-8.4"/></svg>
+                    Attach
+                  </button>
+                  <input id="noteAttachmentInput" class="visually-hidden" type="file" />
+                  <strong>Saved with attempt</strong>
+                </div>
+                <div id="noteAttachmentLabel" class="note-attachment-label hidden"></div>
+                <div class="recording-line">
+                  <span id="recordingStatus">No clip attached</span>
+                </div>
+                <div id="latestClipPanel" class="latest-clip-panel hidden">
+                  <div>
+                    <span>Latest clip</span>
+                    <strong id="latestClipName">No recording yet</strong>
+                  </div>
+                  <audio id="latestClipAudio" class="latest-clip-audio" controls preload="metadata"></audio>
+                  <button id="openLatestClipBtn" class="ghost-btn compact-btn" type="button">Open file</button>
+                </div>
+              </div>
+
+              <aside class="followup-shell">
+                <div class="followup-shell-head">
+                  <span>Follow-up</span>
+                  <button id="followupCollapseBtn" class="followup-collapse-btn" type="button" aria-label="Collapse follow-up" aria-expanded="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5" /></svg>
+                  </button>
+                </div>
+                <div id="callbackFollowup" class="followup-panel hidden">
+                  <div class="followup-head">
+                    <span>Callback</span>
+                    <strong>Schedule the next touch</strong>
+                  </div>
+                  <label class="field">
+                    <span>Callback date and time</span>
+                    <input id="callbackInput" type="datetime-local" />
+                  </label>
+                  <div class="quick-schedule-row">
+                    <button id="callbackTodayBtn" class="schedule-chip" type="button">Today</button>
+                    <button id="callbackTomorrowBtn" class="schedule-chip" type="button">Tomorrow</button>
+                    <select id="callbackTimeSelect" aria-label="Callback time"></select>
+                  </div>
+                  <label class="field">
+                    <span>Callback reason</span>
+                    <input id="callbackReasonInput" type="text" placeholder="Manager unavailable, asked to call later..." />
+                  </label>
+                </div>
+                <div id="meetingFollowup" class="followup-panel hidden">
+                  <div class="followup-head">
+                    <span>Meeting</span>
+                    <strong>Log the booked slot</strong>
+                  </div>
+                  <label class="field">
+                    <span>Meeting date and time</span>
+                    <input id="meetingInput" type="datetime-local" />
+                  </label>
+                  <div class="quick-schedule-row">
+                    <button id="meetingTodayBtn" class="schedule-chip" type="button">Today</button>
+                    <button id="meetingTomorrowBtn" class="schedule-chip" type="button">Tomorrow</button>
+                    <select id="meetingTimeSelect" aria-label="Meeting time"></select>
+                  </div>
+                  <label class="field">
+                    <span>Meeting note</span>
+                    <input id="meetingNoteInput" type="text" placeholder="Decision maker, calendar owner, booking context..." />
+                  </label>
+                </div>
+                <div class="followup-empty">
+                  Select Callback or Booked to schedule the next step.
+                </div>
+              </aside>
+            </section>
+
+            <div class="nav-row console-nav-row" aria-hidden="true"></div>
+          </section>
+
+          <aside class="stats-panel console-stats-panel">
+            <div class="stats-head">
+              <div>
+                <h2>Today's performance</h2>
+                <span id="statsSubtitle">No calls logged</span>
+              </div>
+              <select id="statsRange" aria-label="Stats period">
+                <option value="today">Today</option>
+                <option value="yesterday">Yesterday</option>
+                <option value="this_week">This week</option>
+                <option value="last_week">Last week</option>
+                <option value="all">All time</option>
+              </select>
+            </div>
+
+            <div class="stats-grid">
+              <div class="stat-tile">
+                <span>Total calls</span>
+                <strong id="statTotalCalls">0</strong>
+                <small id="rateTotalCalls">Logged attempts</small>
+              </div>
+              <div class="stat-tile">
+                <span>Responses</span>
+                <strong id="statResponses">0</strong>
+                <small id="rateResponses">0% of calls</small>
+              </div>
+              <div class="stat-tile">
+                <span>DMs reached</span>
+                <strong id="statDecisionMakers">0</strong>
+                <small id="rateDecisionMakers">0% of responses</small>
+              </div>
+              <div class="stat-tile">
+                <span>Pitched</span>
+                <strong id="statPitched">0</strong>
+                <small id="ratePitched">0% of DM reached</small>
+              </div>
+              <div class="stat-tile">
+                <span>Resonated</span>
+                <strong id="statResonated">0</strong>
+                <small id="rateResonated">0% of pitched</small>
+              </div>
+              <div class="stat-tile">
+                <span>Booked</span>
+                <strong id="statBooked">0</strong>
+                <small id="rateBooked">0% of pitched</small>
+              </div>
+              <div class="stat-tile">
+                <span>Callback queue</span>
+                <strong id="statCallbacks">0</strong>
+                <small id="rateCallbacks">0% of responses</small>
+              </div>
+              <div class="stat-tile">
+                <span>Gatekeepers</span>
+                <strong id="statGatekeepers">0</strong>
+                <small id="rateGatekeepers">0% of responses</small>
+              </div>
+              <div class="stat-tile stat-hidden">
+                <span>Conversations</span>
+                <strong id="statConversations">0</strong>
+                <small id="rateConversations">0% of DM reached</small>
+              </div>
+            </div>
+
+            <div class="funnel-card">
+              <div class="outcome-summary-head">
+                <span>Funnel today</span>
+                <a href="/kpis">Open KPIs</a>
+              </div>
+              <div class="funnel-row">
+                <span>Total calls</span>
+                <strong id="funnelTotal">0</strong>
+                <i style="--value: 100%"></i>
+                <small>100%</small>
+              </div>
+              <div class="funnel-row">
+                <span>Responses</span>
+                <strong id="funnelResponses">0</strong>
+                <i id="funnelResponsesBar"></i>
+                <small id="funnelResponsesRate">0%</small>
+              </div>
+              <div class="funnel-row">
+                <span>DMs reached</span>
+                <strong id="funnelDm">0</strong>
+                <i id="funnelDmBar"></i>
+                <small id="funnelDmRate">0%</small>
+              </div>
+              <div class="funnel-row">
+                <span>Pitched</span>
+                <strong id="funnelPitched">0</strong>
+                <i id="funnelPitchedBar"></i>
+                <small id="funnelPitchedRate">0%</small>
+              </div>
+              <div class="funnel-row">
+                <span>Booked</span>
+                <strong id="funnelBooked">0</strong>
+                <i id="funnelBookedBar"></i>
+                <small id="funnelBookedRate">0%</small>
+              </div>
+            </div>
+
+            <div class="session-progress-card">
+              <span>Session progress</span>
+              <strong>Goal: 200 calls</strong>
+              <div class="session-progress-line"><i id="sessionProgressBar"></i></div>
+              <small id="sessionProgressText">0 / 200</small>
+            </div>
+
+            <div class="call-quality-card">
+              <span>System status</span>
+              <div><strong>Recording</strong><small id="qualityRecording">Off</small></div>
+              <div><strong>Transcript</strong><small id="qualityTranscript">Waiting for clip</small></div>
+              <div><strong>Last clip</strong><small id="qualityClip">None</small></div>
+            </div>
+
+            <div class="outcome-summary">
+              <div class="outcome-summary-head">
+                <span>Outcome mix</span>
+                <a href="/logs">Open logs</a>
+              </div>
+              <div id="outcomeSummaryList" class="outcome-summary-list"></div>
+            </div>
+          </aside>
+        </section>
+      </section>
+    </main>
+
+    <div id="leadHistoryModal" class="history-modal hidden" role="dialog" aria-modal="true" aria-labelledby="historyModalTitle">
+      <button id="leadHistoryModalBackdrop" class="history-modal-backdrop" type="button" aria-label="Close history"></button>
+      <section class="history-modal-panel">
+        <header class="history-modal-head">
+          <div>
+            <span class="brand-kicker">Lead cycle</span>
+            <h2 id="historyModalTitle">Lead history</h2>
+            <p id="historyModalSubtitle">No lead selected</p>
+          </div>
+          <button id="leadHistoryClose" class="history-close-btn" type="button" aria-label="Close history">Close</button>
+        </header>
+
+        <section class="history-modal-summary" aria-label="Lead history summary">
+          <div>
+            <span>Attempts</span>
+            <strong id="modalHistoryAttemptCount">0</strong>
+          </div>
+          <div>
+            <span>Latest outcome</span>
+            <strong id="modalHistoryLastOutcome">-</strong>
+          </div>
+          <div>
+            <span>Callback</span>
+            <strong id="modalHistoryCallbackDue">No callback set</strong>
+          </div>
+          <div>
+            <span>Last touch</span>
+            <strong id="modalHistoryLastTouch">Not called yet</strong>
+          </div>
+        </section>
+
+        <section class="history-modal-body">
+          <aside class="history-lead-card">
+            <span>Current lead</span>
+            <strong id="modalHistoryBusiness">-</strong>
+            <dl>
+              <div>
+                <dt>Phone</dt>
+                <dd id="modalHistoryPhone">-</dd>
+              </div>
+              <div>
+                <dt>Category</dt>
+                <dd id="modalHistoryCategory">-</dd>
+              </div>
+              <div>
+                <dt>Address</dt>
+                <dd id="modalHistoryAddress">-</dd>
+              </div>
+            </dl>
+          </aside>
+          <div id="leadHistoryList" class="history-modal-timeline"></div>
+        </section>
+      </section>
+    </div>
+
+    <script src="/static/shell.js?v=20260630-console-v6"></script>
+    <script src="/static/app.js?v=20260630-console-v6"></script>
+  </body>
+</html>
+
+

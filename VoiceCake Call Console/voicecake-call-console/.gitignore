@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+server.*.log
+chrome-profile/
+data/
+exports/*
+!exports/.gitkeep
+recordings/*
+!recordings/.gitkeep
+../VoiceCake_Data/
+../_archive/

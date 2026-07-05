@@ -1,0 +1,53 @@
+# VoiceCake Call Console
+
+Local MVP dialer/logging console for fast outbound call blocks.
+
+## Run
+
+```powershell
+& "C:\Users\SETUP GAME\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe" "C:\Users\SETUP GAME\OneDrive\Documents\VoiceCake\voicecake-call-console\app.py"
+```
+
+Open:
+
+```text
+http://127.0.0.1:8765
+```
+
+## Calling
+
+The `Call Zoom` button launches Zoom Phone through:
+
+```text
+zoomphonecall://PHONE_NUMBER
+```
+
+## Recording With Zoom Desktop
+
+Click `Arm Recorder` once at the start of the call block from Chrome or Edge. Select the entire screen and enable system audio. The console mixes shared system audio with the microphone, saves each clip, and converts it to MP3 with ffmpeg when available.
+
+## Outputs
+
+Mutable data is stored outside the code folder in:
+
+```text
+VoiceCake_Data/
+```
+
+That folder is intentionally separate from `voicecake-call-console/` so app updates can replace code without touching real calls.
+
+- Lead workbook: `VoiceCake_Data/Business_Leads.xlsx`
+- Database/logs/campaigns/reviews: `VoiceCake_Data/voicecake.sqlite3`
+- Recordings: `VoiceCake_Data/recordings/YYYY-MM-DD/`
+- Transcripts: `VoiceCake_Data/transcripts/YYYY-MM-DD/`
+- Exports: `VoiceCake_Data/exports/`
+- Groq/transcription settings: `VoiceCake_Data/transcription_settings.json`
+- Browser profile/permissions: `VoiceCake_Data/chrome-profile/`
+- Runtime logs: `VoiceCake_Data/runtime/`
+
+Use `Open VoiceCake Data Folder.bat` to inspect the data folder.
+Use `Backup VoiceCake Data.bat` before major updates.
+
+## Updating
+
+For future updates, keep `VoiceCake_Data/` and replace only the app code/package. Do not overwrite `VoiceCake_Data/`.

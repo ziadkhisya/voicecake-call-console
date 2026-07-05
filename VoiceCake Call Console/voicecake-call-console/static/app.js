@@ -1,0 +1,2343 @@
+const state = {
+  config: null,
+  sheet: "",
+  leads: [],
+  allSheetLeads: [],
+  filtered: [],
+  leadState: {},
+  logs: [],
+  selectedIndex: 0,
+  currentLead: null,
+  callStartedAt: null,
+  callActive: false,
+  attemptEnded: false,
+  lastActionMessage: "",
+  lastActionTone: "idle",
+  selectedOutcome: "",
+  lastAttemptDurationSec: "",
+  timerInterval: null,
+  recordingDelayMs: 5000,
+  recordingScheduled: false,
+  pendingRecordingStartTimer: null,
+  armed: false,
+  recording: false,
+  historyModalOpen: false,
+  displayStream: null,
+  micStream: null,
+  audioContext: null,
+  recordingStream: null,
+  mediaRecorder: null,
+  chunks: [],
+  activeRecording: null,
+  pendingRecording: null,
+  phoneOverride: "",
+  deepLink: null,
+  autoCallHandled: false,
+  campaigns: [],
+  activeCampaignId: "",
+  campaign: null,
+  queuePanelCollapsed: localStorage.getItem("voicecake.queuePanelCollapsed") === "true",
+  queueSource: localStorage.getItem("voicecake.console.queueSource") || "sheet",
+  liveRefreshTimer: null,
+  followupCollapsed: false,
+  noteLargeText: false,
+  noteAttachmentName: "",
+  followupSaveTimer: null,
+  outcomeSavePending: false,
+};
+
+const els = {
+  leadFileLabel: document.querySelector("#leadFileLabel"),
+  commandCampaignLabel: document.querySelector("#commandCampaignLabel"),
+  workspace: document.querySelector("#workspace"),
+  queuePanelToggle: document.querySelector("#queuePanelToggle"),
+  queueCountMirror: document.querySelector("#queueCountMirror"),
+  campaignSelect: document.querySelector("#campaignSelect"),
+  campaignConsoleSummary: document.querySelector("#campaignConsoleSummary"),
+  sheetSelect: document.querySelector("#sheetSelect"),
+  searchInput: document.querySelector("#searchInput"),
+  searchAllSheetsToggle: document.querySelector("#searchAllSheetsToggle"),
+  queueMode: document.querySelector("#queueMode"),
+  queueSortBy: document.querySelector("#queueSortBy"),
+  queueSortDir: document.querySelector("#queueSortDir"),
+  dmNameOnlyToggle: document.querySelector("#dmNameOnlyToggle"),
+  autoRecordToggle: document.querySelector("#autoRecordToggle"),
+  sheetQueueTab: document.querySelector("#sheetQueueTab"),
+  manualQueueTab: document.querySelector("#manualQueueTab"),
+  manualDialPanel: document.querySelector("#manualDialPanel"),
+  manualPhoneInput: document.querySelector("#manualPhoneInput"),
+  manualPhoneUseBtn: document.querySelector("#manualPhoneUseBtn"),
+  leadList: document.querySelector("#leadList"),
+  queueRangeLabel: document.querySelector("#queueRangeLabel"),
+  queueScrollUpBtn: document.querySelector("#queueScrollUpBtn"),
+  queueScrollDownBtn: document.querySelector("#queueScrollDownBtn"),
+  queueMetric: document.querySelector("#queueMetric"),
+  attemptMetric: document.querySelector("#attemptMetric"),
+  recorderMetric: document.querySelector("#recorderMetric"),
+  timerMetric: document.querySelector("#timerMetric"),
+  errorBox: document.querySelector("#errorBox"),
+  leadMeta: document.querySelector("#leadMeta"),
+  companyName: document.querySelector("#companyName"),
+  leadDecisionMakerLine: document.querySelector("#leadDecisionMakerLine"),
+  leadPosition: document.querySelector("#leadPosition"),
+  decisionMakerValue: document.querySelector("#decisionMakerValue"),
+  phoneValue: document.querySelector("#phoneValue"),
+  categoryValue: document.querySelector("#categoryValue"),
+  ratingValue: document.querySelector("#ratingValue"),
+  addressValue: document.querySelector("#addressValue"),
+  websiteLink: document.querySelector("#websiteLink"),
+  mapsLink: document.querySelector("#mapsLink"),
+  armRecorderBtn: document.querySelector("#armRecorderBtn"),
+  callBtn: document.querySelector("#callBtn"),
+  recordBtn: document.querySelector("#recordBtn"),
+  recordBtnLabel: document.querySelector("#recordBtnLabel"),
+  stopCallBtn: document.querySelector("#stopCallBtn"),
+  attemptStatus: document.querySelector("#attemptStatus"),
+  notesInput: document.querySelector("#notesInput"),
+  callbackFollowup: document.querySelector("#callbackFollowup"),
+  callbackInput: document.querySelector("#callbackInput"),
+  callbackTodayBtn: document.querySelector("#callbackTodayBtn"),
+  callbackTomorrowBtn: document.querySelector("#callbackTomorrowBtn"),
+  callbackTimeSelect: document.querySelector("#callbackTimeSelect"),
+  callbackReasonInput: document.querySelector("#callbackReasonInput"),
+  meetingFollowup: document.querySelector("#meetingFollowup"),
+  meetingInput: document.querySelector("#meetingInput"),
+  meetingTodayBtn: document.querySelector("#meetingTodayBtn"),
+  meetingTomorrowBtn: document.querySelector("#meetingTomorrowBtn"),
+  meetingTimeSelect: document.querySelector("#meetingTimeSelect"),
+  meetingNoteInput: document.querySelector("#meetingNoteInput"),
+  followupCollapseBtn: document.querySelector("#followupCollapseBtn"),
+  noteTextBtn: document.querySelector("#noteTextBtn"),
+  noteListBtn: document.querySelector("#noteListBtn"),
+  noteAttachBtn: document.querySelector("#noteAttachBtn"),
+  noteAttachmentInput: document.querySelector("#noteAttachmentInput"),
+  noteAttachmentLabel: document.querySelector("#noteAttachmentLabel"),
+  recordingStatus: document.querySelector("#recordingStatus"),
+  selectedOutcomeLabel: document.querySelector("#selectedOutcomeLabel"),
+  clearOutcomeBtn: document.querySelector("#clearOutcomeBtn"),
+  gatekeeperDetailOptions: document.querySelector("[data-gatekeeper-details]"),
+  prevBtn: document.querySelector("#prevBtn"),
+  nextBtn: document.querySelector("#nextBtn"),
+  callNextBtn: document.querySelector("#callNextBtn"),
+  exportCsvBtn: document.querySelector("#exportCsvBtn"),
+  exportXlsxBtn: document.querySelector("#exportXlsxBtn"),
+  openRecordingsBtn: document.querySelector("#openRecordingsBtn"),
+  leadHistoryAttemptCount: document.querySelector("#leadHistoryAttemptCount"),
+  leadHistoryLastOutcome: document.querySelector("#leadHistoryLastOutcome"),
+  leadHistoryCallbackDue: document.querySelector("#leadHistoryCallbackDue"),
+  leadHistoryLastTouch: document.querySelector("#leadHistoryLastTouch"),
+  leadHistoryToggle: document.querySelector("#leadHistoryToggle"),
+  leadHistoryModal: document.querySelector("#leadHistoryModal"),
+  leadHistoryModalBackdrop: document.querySelector("#leadHistoryModalBackdrop"),
+  leadHistoryClose: document.querySelector("#leadHistoryClose"),
+  historyModalTitle: document.querySelector("#historyModalTitle"),
+  historyModalSubtitle: document.querySelector("#historyModalSubtitle"),
+  modalHistoryAttemptCount: document.querySelector("#modalHistoryAttemptCount"),
+  modalHistoryLastOutcome: document.querySelector("#modalHistoryLastOutcome"),
+  modalHistoryCallbackDue: document.querySelector("#modalHistoryCallbackDue"),
+  modalHistoryLastTouch: document.querySelector("#modalHistoryLastTouch"),
+  modalHistoryBusiness: document.querySelector("#modalHistoryBusiness"),
+  modalHistoryPhone: document.querySelector("#modalHistoryPhone"),
+  modalHistoryCategory: document.querySelector("#modalHistoryCategory"),
+  modalHistoryAddress: document.querySelector("#modalHistoryAddress"),
+  leadHistoryList: document.querySelector("#leadHistoryList"),
+  statsRange: document.querySelector("#statsRange"),
+  statsSubtitle: document.querySelector("#statsSubtitle"),
+  statTotalCalls: document.querySelector("#statTotalCalls"),
+  statResponses: document.querySelector("#statResponses"),
+  statCallbacks: document.querySelector("#statCallbacks"),
+  statGatekeepers: document.querySelector("#statGatekeepers"),
+  statDecisionMakers: document.querySelector("#statDecisionMakers"),
+  statPitched: document.querySelector("#statPitched"),
+  statResonated: document.querySelector("#statResonated"),
+  statConversations: document.querySelector("#statConversations"),
+  statBooked: document.querySelector("#statBooked"),
+  rateTotalCalls: document.querySelector("#rateTotalCalls"),
+  rateResponses: document.querySelector("#rateResponses"),
+  rateCallbacks: document.querySelector("#rateCallbacks"),
+  rateGatekeepers: document.querySelector("#rateGatekeepers"),
+  rateDecisionMakers: document.querySelector("#rateDecisionMakers"),
+  ratePitched: document.querySelector("#ratePitched"),
+  rateResonated: document.querySelector("#rateResonated"),
+  rateConversations: document.querySelector("#rateConversations"),
+  rateBooked: document.querySelector("#rateBooked"),
+  outcomeSummaryList: document.querySelector("#outcomeSummaryList"),
+  funnelTotal: document.querySelector("#funnelTotal"),
+  funnelResponses: document.querySelector("#funnelResponses"),
+  funnelResponsesBar: document.querySelector("#funnelResponsesBar"),
+  funnelResponsesRate: document.querySelector("#funnelResponsesRate"),
+  funnelDm: document.querySelector("#funnelDm"),
+  funnelDmBar: document.querySelector("#funnelDmBar"),
+  funnelDmRate: document.querySelector("#funnelDmRate"),
+  funnelPitched: document.querySelector("#funnelPitched"),
+  funnelPitchedBar: document.querySelector("#funnelPitchedBar"),
+  funnelPitchedRate: document.querySelector("#funnelPitchedRate"),
+  funnelBooked: document.querySelector("#funnelBooked"),
+  funnelBookedBar: document.querySelector("#funnelBookedBar"),
+  funnelBookedRate: document.querySelector("#funnelBookedRate"),
+  sessionProgressBar: document.querySelector("#sessionProgressBar"),
+  sessionProgressText: document.querySelector("#sessionProgressText"),
+  qualityRecording: document.querySelector("#qualityRecording"),
+  qualityTranscript: document.querySelector("#qualityTranscript"),
+  qualityClip: document.querySelector("#qualityClip"),
+  latestClipPanel: document.querySelector("#latestClipPanel"),
+  latestClipName: document.querySelector("#latestClipName"),
+  latestClipAudio: document.querySelector("#latestClipAudio"),
+  openLatestClipBtn: document.querySelector("#openLatestClipBtn"),
+};
+
+const consolePrefsKey = "voicecake.console.preferences";
+const gatekeeperDetailOutcomes = new Set(["gatekeeper_dm_unavailable", "gatekeeper_took_message", "gatekeeper_requested_email"]);
+
+const terminalOutcomes = new Set([
+  "booked",
+  "not_interested",
+  "not_interested_before_pitch",
+  "not_interested_after_pitch",
+  "dnc",
+  "wrong_number",
+  "number_not_in_service",
+  "number_not_working",
+  "disqualified",
+]);
+const outcomeLabels = {
+  no_answer: "No answer",
+  voicemail: "Voicemail",
+  busy: "Busy",
+  gatekeeper: "Gatekeeper",
+  gatekeeper_dm_unavailable: "GK DM unavailable",
+  dm_reached_no_pitch: "DM reached, no pitch",
+  not_interested_before_pitch: "Not interested before pitch",
+  not_interested_after_pitch: "Not interested after pitch",
+  resonated_not_booked: "Resonated, not booked",
+  interested: "Interested",
+  callback: "Callback",
+  booked: "Booked",
+  not_interested: "Not interested",
+  dnc: "DNC",
+  wrong_number: "Wrong number",
+  number_not_in_service: "Number not working",
+  number_not_working: "Number not working",
+  wrong_dm_name: "Wrong DM name",
+  gatekeeper_took_message: "GK took message",
+  gatekeeper_requested_email: "GK asked email",
+  disqualified: "Disqualified",
+  skipped: "Skipped",
+};
+
+const noResponseOutcomes = new Set(["no_answer", "voicemail", "busy", "number_not_in_service", "number_not_working"]);
+const outcomeTraits = {
+  gatekeeper: { response: true, gatekeeper: true },
+  gatekeeper_dm_unavailable: { response: true, gatekeeper: true },
+  gatekeeper_took_message: { response: true, gatekeeper: true, conversation: true },
+  gatekeeper_requested_email: { response: true, gatekeeper: true, conversation: true },
+  callback: { response: true, callback: true, decisionMaker: true, conversation: true },
+  dm_reached_no_pitch: { response: true, decisionMaker: true },
+  not_interested_before_pitch: { response: true, decisionMaker: true },
+  not_interested_after_pitch: { response: true, decisionMaker: true, pitched: true, conversation: true },
+  resonated_not_booked: {
+    response: true,
+    decisionMaker: true,
+    pitched: true,
+    resonated: true,
+    conversation: true,
+  },
+  booked: {
+    response: true,
+    decisionMaker: true,
+    pitched: true,
+    resonated: true,
+    conversation: true,
+    booked: true,
+  },
+  dnc: { response: true },
+  wrong_number: { response: true },
+  number_not_in_service: {},
+  number_not_working: {},
+  wrong_dm_name: { response: true },
+  disqualified: { response: true },
+
+  // Legacy outcomes from earlier versions of the console.
+  interested: { response: true, decisionMaker: true, pitched: true, resonated: true, conversation: true },
+  not_interested: { response: true, decisionMaker: true, pitched: true, conversation: true },
+};
+
+function showError(message) {
+  if (!message) {
+    els.errorBox.classList.add("hidden");
+    els.errorBox.textContent = "";
+    return;
+  }
+  els.errorBox.textContent = message;
+  els.errorBox.classList.remove("hidden");
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    cache: "no-store",
+    ...options,
+    headers: {
+      ...(options.body && !(options.body instanceof Blob) ? { "Content-Type": "application/json" } : {}),
+      ...(options.headers || {}),
+    },
+  });
+  const contentType = response.headers.get("Content-Type") || "";
+  const payload = contentType.includes("application/json") ? await response.json() : await response.text();
+  if (!response.ok) {
+    throw new Error(payload.error || response.statusText);
+  }
+  return payload;
+}
+
+function readConsolePrefs() {
+  try {
+    return JSON.parse(localStorage.getItem(consolePrefsKey) || "{}") || {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveConsolePrefs() {
+  try {
+    localStorage.setItem(
+      consolePrefsKey,
+      JSON.stringify({
+        sheet: state.sheet || "",
+        campaignId: state.activeCampaignId || "",
+        queueMode: els.queueMode?.value || "active",
+        search: els.searchInput?.value || "",
+        searchAllSheets: Boolean(els.searchAllSheetsToggle?.checked),
+        queueSortBy: els.queueSortBy?.value || "row",
+        queueSortDir: els.queueSortDir?.value || "desc",
+        dmNameOnly: Boolean(els.dmNameOnlyToggle?.checked),
+        queueSource: state.queueSource || "sheet",
+      }),
+    );
+    localStorage.setItem("voicecake.console.queueSource", state.queueSource || "sheet");
+  } catch (_) {
+    // Local storage can fail in restricted browser modes. The console still works without persistence.
+  }
+}
+
+function clearSearchContext() {
+  if (!els.searchInput?.value) return false;
+  els.searchInput.value = "";
+  saveConsolePrefs();
+  render();
+  setAttemptStatus("Search cleared. Full queue is visible again.", "idle");
+  return true;
+}
+
+function activeFilterSummary() {
+  const parts = [];
+  if (els.searchInput?.value.trim()) parts.push(`search "${els.searchInput.value.trim()}"`);
+  if (els.queueMode?.value && els.queueMode.value !== "active") {
+    parts.push(els.queueMode.options[els.queueMode.selectedIndex]?.textContent || els.queueMode.value);
+  }
+  return parts.join(" + ");
+}
+
+function relativeRecordingPath(path) {
+  const root = state.config?.recordingsDir || "";
+  if (!path || !root) return "";
+  const normalizedPath = String(path).replace(/\\/g, "/");
+  const normalizedRoot = String(root).replace(/\\/g, "/").replace(/\/$/, "");
+  if (!normalizedPath.toLowerCase().startsWith(`${normalizedRoot.toLowerCase()}/`)) return "";
+  return normalizedPath.slice(normalizedRoot.length + 1);
+}
+
+function isRecorderNavigationRisk() {
+  return Boolean(state.recording || state.recordingScheduled || state.pendingRecording || state.armed || state.callActive);
+}
+
+function confirmRecorderNavigation() {
+  if (!isRecorderNavigationRisk()) return true;
+  return window.confirm(
+    "Leaving the Console can stop the armed recorder because browser screen/audio capture belongs to this page. Stay here if you are calling or recording.",
+  );
+}
+
+function formatTimer(seconds) {
+  const safe = Math.max(0, Math.floor(seconds || 0));
+  const mins = String(Math.floor(safe / 60)).padStart(2, "0");
+  const secs = String(safe % 60).padStart(2, "0");
+  return `${mins}:${secs}`;
+}
+
+function formatDuration(seconds) {
+  const safe = Math.max(0, Math.floor(Number(seconds) || 0));
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hours) {
+    return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function durationSec() {
+  if (!state.callStartedAt) return "";
+  return Math.max(0, Math.round((Date.now() - state.callStartedAt) / 1000));
+}
+
+function startTimer() {
+  state.callStartedAt = Date.now();
+  state.lastAttemptDurationSec = "";
+  clearInterval(state.timerInterval);
+  state.timerInterval = setInterval(() => {
+    els.timerMetric.textContent = formatTimer(durationSec());
+  }, 500);
+  els.timerMetric.textContent = "00:00";
+}
+
+function stopTimer() {
+  const currentDuration = durationSec();
+  if (currentDuration !== "") {
+    state.lastAttemptDurationSec = currentDuration;
+  }
+  clearInterval(state.timerInterval);
+  els.timerMetric.textContent = formatTimer(state.lastAttemptDurationSec || 0);
+}
+
+function setAttemptStatus(message, tone = "idle") {
+  state.lastActionMessage = message;
+  state.lastActionTone = tone;
+  renderAttemptStatus();
+}
+
+function resetAttemptState(message = "Ready to call.") {
+  state.callStartedAt = null;
+  state.callActive = false;
+  state.attemptEnded = false;
+  state.selectedOutcome = "";
+  state.lastAttemptDurationSec = "";
+  state.activeRecording = null;
+  setAttemptStatus(message, "idle");
+}
+
+function cancelScheduledRecording() {
+  if (state.pendingRecordingStartTimer) {
+    clearTimeout(state.pendingRecordingStartTimer);
+  }
+  state.pendingRecordingStartTimer = null;
+  state.recordingScheduled = false;
+}
+
+function cleanPhone(phone) {
+  const value = String(phone || "").trim();
+  const hasPlus = value.startsWith("+");
+  const digits = value.replace(/\D/g, "");
+  if (!digits) return "";
+  return hasPlus ? `+${digits}` : digits;
+}
+
+function parseConsoleDeepLink() {
+  const params = new URLSearchParams(window.location.search);
+  const leadId = params.get("leadId") || "";
+  const campaignId = params.get("campaignId") || "";
+  if (!leadId && !campaignId) return null;
+  return {
+    leadId,
+    sheetName: leadId.includes("::") ? leadId.split("::")[0] : "",
+    campaignId,
+    phone: cleanPhone(params.get("phone") || ""),
+    autoCall: params.get("autocall") === "1",
+  };
+}
+
+function localStamp(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(
+    date.getMinutes(),
+  )}-${pad(date.getSeconds())}`;
+}
+
+function localDateInput(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function localTimeInput(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function combineDateTime(dateText, timeText) {
+  if (!dateText) return "";
+  return `${dateText}T${timeText || "09:00"}`;
+}
+
+function roundedNextTime() {
+  const date = new Date();
+  date.setMinutes(Math.ceil((date.getMinutes() + 10) / 15) * 15, 0, 0);
+  return localTimeInput(date);
+}
+
+function populateTimeSelect(select) {
+  if (!select) return;
+  const options = [new Option("Choose time", "")];
+  for (let hour = 7; hour <= 20; hour += 1) {
+    for (const minute of [0, 15, 30, 45]) {
+      const value = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+      options.push(new Option(value, value));
+    }
+  }
+  select.replaceChildren(...options);
+}
+
+function syncTimeSelect(input, select) {
+  if (!input || !select) return;
+  const time = String(input.value || "").split("T")[1]?.slice(0, 5) || "";
+  select.value = [...select.options].some((option) => option.value === time) ? time : "";
+}
+
+function setFollowupDate(input, select, offsetDays = 0, shouldSave = true) {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  const currentTime = String(input.value || "").split("T")[1]?.slice(0, 5) || select.value || roundedNextTime();
+  input.value = combineDateTime(localDateInput(date), currentTime);
+  syncTimeSelect(input, select);
+  if (shouldSave) queueFollowupSave();
+}
+
+function setFollowupTime(input, select) {
+  const dateText = String(input.value || "").split("T")[0] || localDateInput();
+  input.value = combineDateTime(dateText, select.value || roundedNextTime());
+  syncTimeSelect(input, select);
+  queueFollowupSave();
+}
+
+function getLeadState(lead) {
+  return state.leadState[lead?.id] || {};
+}
+
+function isTerminal(lead) {
+  const current = getLeadState(lead);
+  return current.terminal || terminalOutcomes.has(current.lastOutcome);
+}
+
+function matchesSearch(lead, term) {
+  if (!term) return true;
+  const dmText = (lead.decisionMakers || []).map((dm) => `${dm.name || ""} ${dm.role || ""}`).join(" ");
+  const haystack = [lead.businessName, lead.decisionMakerName, lead.decisionMakerRole, dmText, lead.phone, lead.address, lead.category, lead.note].join(" ").toLowerCase();
+  return haystack.includes(term.toLowerCase());
+}
+
+function decisionMakerLabel(lead) {
+  const decisionMakers = (lead?.decisionMakers || []).filter((dm) => dm?.name || dm?.role);
+  if (!decisionMakers.length && (lead?.decisionMakerName || lead?.decisionMakerRole)) {
+    decisionMakers.push({ name: lead.decisionMakerName || "", role: lead.decisionMakerRole || "" });
+  }
+  if (!decisionMakers.length) return "-";
+  const shown = decisionMakers.slice(0, 2).map((dm) => [dm.name, dm.role].filter(Boolean).join(" · "));
+  return shown.join("; ") + (decisionMakers.length > shown.length ? ` +${decisionMakers.length - shown.length} more` : "");
+}
+
+function firstFilled(...values) {
+  return values.find((value) => value !== "" && value !== null && value !== undefined);
+}
+
+function numericValue(...values) {
+  const value = firstFilled(...values);
+  if (value === undefined) return 0;
+  const match = String(value).match(/-?\d+(?:\.\d+)?/);
+  return match ? Number(match[0]) : 0;
+}
+
+function reviewSortValue(lead) {
+  return numericValue(lead?.reviewCount);
+}
+
+function ratingSortValue(lead) {
+  return numericValue(lead?.ratingNumber, lead?.googleRating, lead?.averageRating, lead?.yelpRating);
+}
+
+function reviewsLabel(lead) {
+  const count = firstFilled(lead?.reviewCount);
+  return count !== undefined ? `${count} review${Number(count) === 1 ? "" : "s"}` : "-";
+}
+
+function ratingLabel(lead) {
+  const rating = firstFilled(lead?.ratingNumber, lead?.googleRating, lead?.averageRating, lead?.yelpRating);
+  return rating !== undefined ? `${rating} rating` : "-";
+}
+
+function isCallbackLead(lead) {
+  const current = getLeadState(lead);
+  return current.lastOutcome === "callback";
+}
+
+function hasImportedPriorActivity(lead) {
+  return Boolean(lead?.hasImportedNote || String(lead?.importedNote || lead?.note || "").trim());
+}
+
+function hasDecisionMakerName(lead) {
+  return Boolean(lead?.hasDecisionMakerName || String(lead?.decisionMakerName || "").trim());
+}
+
+function sortQueueLeads() {
+  const mode = els.queueSortBy?.value || "row";
+  const dir = els.queueSortDir?.value === "asc" ? 1 : -1;
+  const byRow = (a, b) => String(a.sheetName || "").localeCompare(String(b.sheetName || "")) || (Number(a.rowNumber) || 0) - (Number(b.rowNumber) || 0);
+  state.filtered.sort((a, b) => {
+    let result = 0;
+    if (mode === "reviews") result = reviewSortValue(a) - reviewSortValue(b);
+    else if (mode === "rating") result = ratingSortValue(a) - ratingSortValue(b);
+    else if (mode === "business") result = String(a.businessName || "").localeCompare(String(b.businessName || ""));
+    else if (mode === "city") result = String(a.city || "").localeCompare(String(b.city || ""));
+    else result = byRow(a, b);
+    return mode === "row" ? result : result * dir || byRow(a, b);
+  });
+}
+
+function queueSourceLeads() {
+  return els.searchAllSheetsToggle?.checked ? state.allSheetLeads : state.leads;
+}
+
+function filterLeads() {
+  const term = els.searchInput.value.trim();
+  const mode = els.queueMode.value;
+  const requireDecisionMakerName = Boolean(els.dmNameOnlyToggle?.checked);
+  state.filtered = queueSourceLeads().filter((lead) => {
+    if (!matchesSearch(lead, term)) return false;
+    if (requireDecisionMakerName && !hasDecisionMakerName(lead)) return false;
+    if (mode !== "all" && !lead.phoneDial) return false;
+    if (mode === "fresh") return !getLeadState(lead).lastOutcome && !hasImportedPriorActivity(lead);
+    if (mode === "callbacks") return isCallbackLead(lead);
+    if (mode === "active") return !isTerminal(lead);
+    return true;
+  });
+  sortQueueLeads();
+
+  if (state.selectedIndex >= state.filtered.length) {
+    state.selectedIndex = Math.max(0, state.filtered.length - 1);
+  }
+  state.currentLead = state.filtered[state.selectedIndex] || null;
+}
+
+function renderQueueSource() {
+  const isManual = state.queueSource === "manual";
+  els.sheetQueueTab?.classList.toggle("active", !isManual);
+  els.manualQueueTab?.classList.toggle("active", isManual);
+  els.sheetQueueTab?.setAttribute("aria-pressed", String(!isManual));
+  els.manualQueueTab?.setAttribute("aria-pressed", String(isManual));
+  els.manualDialPanel?.classList.toggle("hidden", !isManual);
+  els.leadList?.classList.toggle("manual-mode", isManual);
+  if (isManual) {
+    els.manualPhoneInput?.focus();
+  }
+}
+
+function renderLeadList() {
+  const fragment = document.createDocumentFragment();
+  state.filtered.slice(0, 350).forEach((lead, index) => {
+    const current = getLeadState(lead);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `lead-row${index === state.selectedIndex ? " active" : ""}`;
+    button.addEventListener("click", () => selectLead(index));
+
+    const body = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = lead.businessName || "Unnamed lead";
+    const sub = document.createElement("span");
+    sub.textContent = els.searchAllSheetsToggle?.checked ? `${lead.sheetName || "Sheet"} - ${lead.phone || lead.category || `Row ${lead.rowNumber}`}` : lead.phone || lead.category || `Row ${lead.rowNumber}`;
+    body.append(title, sub);
+
+    const pill = document.createElement("span");
+    pill.className = `state-pill${isTerminal(lead) ? " terminal" : ""}`;
+    pill.textContent = current.lastOutcomeLabel || current.lastOutcome || "New";
+
+    button.append(body, pill);
+    fragment.append(button);
+  });
+  els.leadList.replaceChildren(fragment);
+  if (els.queueRangeLabel) {
+    const visibleEnd = Math.min(8, state.filtered.length);
+    els.queueRangeLabel.textContent = state.filtered.length ? `1-${visibleEnd} of ${state.filtered.length}` : "0-0 of 0";
+  }
+}
+
+function setQueueSource(source) {
+  state.queueSource = source === "manual" ? "manual" : "sheet";
+  if (state.queueSource === "sheet") {
+    state.phoneOverride = "";
+    if (els.manualPhoneInput) els.manualPhoneInput.value = "";
+    setAttemptStatus("Sheet queue mode active.", "idle");
+  } else {
+    setAttemptStatus("Manual mode active. Enter a phone number to override the selected lead.", "idle");
+  }
+  saveConsolePrefs();
+  renderQueueSource();
+  renderCurrentLead();
+}
+
+function useManualPhone() {
+  const value = els.manualPhoneInput?.value.trim() || "";
+  const cleaned = cleanPhone(value);
+  if (!cleaned) {
+    showError("Enter a valid phone number for manual mode.");
+    return;
+  }
+  state.queueSource = "manual";
+  state.phoneOverride = cleaned;
+  showError("");
+  setAttemptStatus(`Manual number loaded: ${cleaned}`, "saved");
+  renderQueueSource();
+  renderCurrentLead();
+}
+
+
+function noteDraftKey(lead = state.currentLead) {
+  return lead?.id ? `voicecake.callNotesDraft.${lead.id}` : "";
+}
+
+function readNoteDraft(lead = state.currentLead) {
+  const key = noteDraftKey(lead);
+  if (!key) return "";
+  try {
+    return localStorage.getItem(key) || "";
+  } catch {
+    return "";
+  }
+}
+
+function writeNoteDraft(lead = state.currentLead, value = els.notesInput?.value || "") {
+  const key = noteDraftKey(lead);
+  if (!key) return;
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Draft persistence is best-effort; saving the attempt still persists notes server-side.
+  }
+}
+
+function clearNoteDraft(lead = state.currentLead) {
+  const key = noteDraftKey(lead);
+  if (!key) return;
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Ignore storage cleanup failures.
+  }
+}
+
+function queueNotesAutosave() {
+  writeNoteDraft();
+  clearTimeout(state.notesSaveTimer);
+  state.notesSaveTimer = setTimeout(() => {
+    persistSavedLeadNotes().catch((error) => showError(error.message));
+  }, 500);
+}
+
+async function persistSavedLeadNotes() {
+  const lead = state.currentLead;
+  if (!lead || state.outcomeSavePending) return;
+  const current = getLeadState(lead);
+  if (!current.lastOutcome) return;
+  const result = await api("/api/lead-followup", {
+    method: "POST",
+    body: JSON.stringify({
+      leadId: lead.id,
+      callbackAt: els.callbackInput.value,
+      meetingAt: els.meetingInput.value,
+      notes: buildAttemptNotes(),
+      updateNotes: true,
+    }),
+  });
+  state.leadState = result.state.leadState || {};
+  state.logs = result.state.logs || [];
+  renderLeadHistory();
+  renderStats();
+}
+
+async function saveSelectedOutcomeBeforeLeaving() {
+  if (!state.currentLead || !state.selectedOutcome || !state.outcomeDirty) return true;
+  if (state.outcomeSavePending) return false;
+  return await saveAttempt(state.selectedOutcome);
+}
+function setLink(link, href, label) {
+  if (href) {
+    link.href = href;
+    link.textContent = label;
+    link.style.display = "";
+  } else {
+    link.href = "#";
+    link.textContent = label;
+    link.style.display = "none";
+  }
+}
+
+function renderCurrentLead() {
+  const lead = state.currentLead;
+  const current = getLeadState(lead);
+  const preservePendingOutcome = Boolean(lead && state.outcomeDirty && state.selectedOutcome);
+  els.queueMetric.textContent = String(state.filtered.length);
+  if (els.queueCountMirror) els.queueCountMirror.textContent = String(state.filtered.length);
+  els.attemptMetric.textContent = String(current.attempts || 0);
+  els.leadPosition.textContent = state.filtered.length ? `${state.selectedIndex + 1} / ${state.filtered.length}` : "0 / 0";
+
+  if (!lead) {
+    els.leadMeta.textContent = "No lead selected";
+    els.companyName.textContent = "No leads in queue";
+    els.leadDecisionMakerLine.textContent = "Decision maker: -";
+    els.decisionMakerValue.textContent = "-";
+    els.phoneValue.textContent = "-";
+    els.categoryValue.textContent = "-";
+    els.ratingValue.textContent = "-";
+    els.addressValue.textContent = "-";
+    els.notesInput.value = "";
+    els.callbackInput.value = "";
+    els.callbackReasonInput.value = "";
+    els.meetingInput.value = "";
+    els.meetingNoteInput.value = "";
+    state.selectedOutcome = "";
+    setLink(els.websiteLink, "", "Website");
+    setLink(els.mapsLink, "", "Google Maps");
+    return;
+  }
+
+  els.leadMeta.textContent = `${lead.sheetName} · Row ${lead.rowNumber}`;
+  els.companyName.textContent = lead.businessName || "Unnamed lead";
+  const dm = decisionMakerLabel(lead);
+  els.leadDecisionMakerLine.textContent = `Decision maker: ${dm}`;
+  els.decisionMakerValue.textContent = dm;
+  els.phoneValue.textContent = state.phoneOverride || lead.phone || "-";
+  els.categoryValue.textContent = reviewsLabel(lead);
+  els.ratingValue.textContent = ratingLabel(lead);
+  els.addressValue.textContent = lead.address || "-";
+  setLink(els.websiteLink, lead.website, "Website");
+  setLink(els.mapsLink, lead.googleMapsUrl, "Google Maps");
+
+  els.notesInput.value = current.notes || readNoteDraft(lead) || lead.note || "";
+  if (!preservePendingOutcome) {
+    els.callbackInput.value = current.callbackAt || "";
+    els.meetingInput.value = current.meetingAt || "";
+    els.callbackReasonInput.value = "";
+    els.meetingNoteInput.value = "";
+    state.noteAttachmentName = "";
+    state.selectedOutcome = current.lastOutcome || "";
+    state.outcomeDirty = false;
+  }
+  if (!state.callActive && !state.recording && !state.recordingScheduled && !state.pendingRecording && !state.attemptEnded) {
+    state.activeRecording = current.recordingPath
+      ? { path: current.recordingPath, fileName: current.recordingFile || current.recordingPath }
+      : null;
+  }
+  renderRecordingStatus();
+}
+
+function renderCampaignSummary() {
+  if (!els.campaignConsoleSummary) return;
+  if (!state.activeCampaignId || !state.campaign) {
+    if (els.commandCampaignLabel) els.commandCampaignLabel.textContent = state.sheet || "Sheet queue";
+    els.campaignConsoleSummary.textContent = "No campaign selected. Sheet queue mode is active.";
+    return;
+  }
+  const progress = state.campaign.progress || {};
+  const todayCalls = progress.todayCalls || 0;
+  const dailyTarget = progress.dailyTarget || state.campaign.dailyTarget || 0;
+  const todayRemaining = progress.todayRemaining || Math.max(0, dailyTarget - todayCalls);
+  const totalCalls = progress.totalCalls || 0;
+  const remainingLeads = progress.remainingLeads || 0;
+  const done = dailyTarget > 0 && todayCalls >= dailyTarget;
+  if (els.commandCampaignLabel) els.commandCampaignLabel.textContent = state.campaign.name;
+  els.campaignConsoleSummary.textContent = done
+    ? `${state.campaign.name}: ${todayCalls}/${dailyTarget} calls done today. ${remainingLeads} leads left in campaign.`
+    : `${state.campaign.name}: ${todayCalls}/${dailyTarget} today, ${todayRemaining} left. ${totalCalls} total calls logged.`;
+}
+
+function startOfLocalDay(date = new Date()) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function startOfWeek(date = new Date()) {
+  const day = date.getDay() || 7;
+  const start = startOfLocalDay(date);
+  start.setDate(start.getDate() - day + 1);
+  return start;
+}
+
+function dateRangeForPeriod(period) {
+  const now = new Date();
+  const today = startOfLocalDay(now);
+  if (period === "today") {
+    return { from: today, to: new Date(today.getTime() + 86400000), label: "Today" };
+  }
+  if (period === "yesterday") {
+    const from = new Date(today.getTime() - 86400000);
+    return { from, to: today, label: "Yesterday" };
+  }
+  if (period === "this_week") {
+    return { from: startOfWeek(now), to: new Date(), label: "This week" };
+  }
+  if (period === "last_week") {
+    const thisWeek = startOfWeek(now);
+    const lastWeek = new Date(thisWeek.getTime() - 7 * 86400000);
+    return { from: lastWeek, to: thisWeek, label: "Last week" };
+  }
+  return { from: null, to: null, label: "All time" };
+}
+
+function logDate(log) {
+  const date = new Date(log.createdAt);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function formatDateTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "-";
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function leadHistory(lead) {
+  if (!lead) return [];
+  return state.logs
+    .filter((log) => log.leadId === lead.id)
+    .sort((a, b) => (logDate(a)?.getTime() || 0) - (logDate(b)?.getTime() || 0))
+    .map((log, index) => ({ ...log, attemptNumber: index + 1 }))
+    .reverse();
+}
+
+function recordingButton(log) {
+  if (!log.recordingPath) return null;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "mini-recording-btn";
+  button.textContent = "Open recording";
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openRecording(log.recordingPath);
+  });
+  return button;
+}
+
+function dateLabel(value) {
+  if (!value) return "";
+  const label = formatDateTime(value);
+  return label === "-" ? "" : label;
+}
+
+function callbackStatus(history, lead) {
+  const current = getLeadState(lead);
+  const callbackLog = history.find((log) => log.callbackAt || log.outcome === "callback");
+  const callbackAt = current.callbackAt || callbackLog?.callbackAt || "";
+  if (callbackAt) return `Callback due ${dateLabel(callbackAt) || callbackAt}`;
+  if (current.lastOutcome === "callback" || callbackLog?.outcome === "callback") return "Callback due not set";
+  return "No callback set";
+}
+
+function setHistoryModal(open) {
+  state.historyModalOpen = Boolean(open);
+  els.leadHistoryModal?.classList.toggle("hidden", !state.historyModalOpen);
+  els.leadHistoryToggle?.setAttribute("aria-expanded", String(state.historyModalOpen));
+  document.body.classList.toggle("modal-open", state.historyModalOpen);
+  if (state.historyModalOpen) {
+    renderLeadHistory();
+    window.setTimeout(() => els.leadHistoryClose?.focus(), 0);
+  }
+}
+
+function historyAttemptCard(log) {
+  const item = document.createElement("article");
+  item.className = "modal-attempt-card";
+
+  const head = document.createElement("div");
+  head.className = "modal-attempt-head";
+  const title = document.createElement("strong");
+  title.textContent = `Attempt ${log.attemptNumber}`;
+  const outcome = document.createElement("span");
+  outcome.textContent = log.outcomeLabel || outcomeLabels[log.outcome] || log.outcome || "-";
+  head.append(title, outcome);
+
+  const meta = document.createElement("dl");
+  meta.className = "modal-attempt-meta";
+  [
+    ["Time", formatDateTime(log.createdAt)],
+    ["Duration", formatDuration(log.durationSec)],
+    ["Outcome", log.outcomeLabel || outcomeLabels[log.outcome] || log.outcome || "-"],
+  ].forEach(([label, value]) => {
+    const group = document.createElement("div");
+    const dt = document.createElement("dt");
+    const dd = document.createElement("dd");
+    dt.textContent = label;
+    dd.textContent = value;
+    group.append(dt, dd);
+    meta.append(group);
+  });
+
+  const notes = document.createElement("p");
+  notes.className = "modal-attempt-notes";
+  notes.textContent = log.notes || "No notes.";
+
+  item.append(head, meta, notes);
+  if (log.callbackAt || log.meetingAt || log.outcome === "callback") {
+    const followUp = document.createElement("div");
+    followUp.className = "mini-history-followup";
+    const callbackCopy = log.callbackAt ? `Callback: ${dateLabel(log.callbackAt) || log.callbackAt}` : "Callback: time not set";
+    const meetingCopy = log.meetingAt ? `Meeting: ${dateLabel(log.meetingAt) || log.meetingAt}` : "";
+    followUp.textContent = [callbackCopy, meetingCopy].filter(Boolean).join(" · ");
+    item.append(followUp);
+  }
+  const button = recordingButton(log);
+  if (button) item.append(button);
+  return item;
+}
+
+function renderLeadHistory() {
+  const lead = state.currentLead;
+  const history = leadHistory(lead);
+  const callHistory = history.filter((log) => log.outcome !== "skipped");
+  els.leadHistoryToggle.textContent = "More info";
+
+  if (!lead) {
+    els.leadHistoryAttemptCount.textContent = "0 calls";
+    els.leadHistoryLastOutcome.textContent = "No lead selected";
+    els.leadHistoryCallbackDue.textContent = "No callback set";
+    els.leadHistoryLastTouch.textContent = "Not called yet";
+    els.historyModalTitle.textContent = "Lead history";
+    els.historyModalSubtitle.textContent = "No lead selected";
+    els.modalHistoryAttemptCount.textContent = "0";
+    els.modalHistoryLastOutcome.textContent = "-";
+    els.modalHistoryCallbackDue.textContent = "No callback set";
+    els.modalHistoryLastTouch.textContent = "Not called yet";
+    els.modalHistoryBusiness.textContent = "-";
+    els.modalHistoryPhone.textContent = "-";
+    els.modalHistoryCategory.textContent = "-";
+    els.modalHistoryAddress.textContent = "-";
+    els.leadHistoryList.replaceChildren();
+    return;
+  }
+
+  els.historyModalTitle.textContent = lead.businessName || "Lead history";
+  els.historyModalSubtitle.textContent = [lead.sheetName || "-", `Row ${lead.rowNumber || "-"}`, decisionMakerLabel(lead) !== "-" ? decisionMakerLabel(lead) : ""]
+    .filter(Boolean)
+    .join(" · ");
+  els.modalHistoryBusiness.textContent = lead.businessName || "Lead";
+  els.modalHistoryPhone.textContent = lead.phone || lead.phoneDial || "-";
+  els.modalHistoryCategory.textContent = lead.category || "-";
+  els.modalHistoryAddress.textContent = lead.address || "-";
+
+  if (!history.length) {
+    els.leadHistoryAttemptCount.textContent = "0 calls";
+    els.leadHistoryLastOutcome.textContent = "No prior attempts";
+    els.leadHistoryCallbackDue.textContent = callbackStatus(history, lead);
+    els.leadHistoryLastTouch.textContent = "Not called yet";
+    els.modalHistoryAttemptCount.textContent = "0";
+    els.modalHistoryLastOutcome.textContent = "No prior attempts";
+    els.modalHistoryCallbackDue.textContent = callbackStatus(history, lead);
+    els.modalHistoryLastTouch.textContent = "Not called yet";
+    const empty = document.createElement("div");
+    empty.className = "mini-history-empty";
+    empty.textContent = "No previous attempts for this lead.";
+    els.leadHistoryList.replaceChildren(empty);
+    return;
+  }
+
+  const latest = history[0];
+  els.leadHistoryAttemptCount.textContent = `${callHistory.length} call${callHistory.length === 1 ? "" : "s"}`;
+  els.leadHistoryLastOutcome.textContent = latest.outcomeLabel || outcomeLabels[latest.outcome] || latest.outcome || "-";
+  els.leadHistoryCallbackDue.textContent = callbackStatus(history, lead);
+  els.leadHistoryLastTouch.textContent = `Last called ${dateLabel(latest.createdAt) || "-"}`;
+  els.modalHistoryAttemptCount.textContent = String(callHistory.length);
+  els.modalHistoryLastOutcome.textContent = latest.outcomeLabel || outcomeLabels[latest.outcome] || latest.outcome || "-";
+  els.modalHistoryCallbackDue.textContent = callbackStatus(history, lead);
+  els.modalHistoryLastTouch.textContent = dateLabel(latest.createdAt) || "-";
+
+  const fragment = document.createDocumentFragment();
+  history.forEach((log) => {
+    fragment.append(historyAttemptCard(log));
+  });
+  els.leadHistoryList.replaceChildren(fragment);
+}
+
+function logsForStatsPeriod() {
+  const range = dateRangeForPeriod(els.statsRange?.value || "today");
+  const logs = state.logs.filter((log) => {
+    const date = logDate(log);
+    if (!date) return false;
+    if (range.from && date < range.from) return false;
+    if (range.to && date >= range.to) return false;
+    return true;
+  });
+  return { logs, range };
+}
+
+function hasOutcomeTrait(log, trait) {
+  if (trait === "response" && noResponseOutcomes.has(log.outcome)) return false;
+  return Boolean(outcomeTraits[log.outcome]?.[trait]);
+}
+
+function countWithTrait(logs, trait) {
+  return logs.filter((log) => hasOutcomeTrait(log, trait)).length;
+}
+
+function rate(part, total) {
+  if (!total) return "0%";
+  const percent = (part / total) * 100;
+  return `${percent >= 10 || percent === 0 ? Math.round(percent) : percent.toFixed(1)}%`;
+}
+
+function setStat(countEl, rateEl, value, helperText) {
+  if (countEl) countEl.textContent = String(value);
+  if (rateEl) rateEl.textContent = helperText;
+}
+
+function setFunnelRow(countEl, barEl, rateEl, value, total) {
+  if (countEl) countEl.textContent = String(value);
+  const percent = total ? Math.max(3, Math.min(100, (value / total) * 100)) : 0;
+  if (barEl) barEl.style.setProperty("--value", `${percent}%`);
+  if (rateEl) rateEl.textContent = rate(value, total);
+}
+
+function renderStats() {
+  if (!els.statsRange) return;
+
+  const { logs, range } = logsForStatsPeriod();
+  const callLogs = logs.filter((log) => log.outcome !== "skipped");
+  const outcomeCounts = new Map();
+  const stats = {
+    totalCalls: callLogs.length,
+    responses: countWithTrait(callLogs, "response"),
+    callbacks: countWithTrait(callLogs, "callback"),
+    gatekeepers: countWithTrait(callLogs, "gatekeeper"),
+    decisionMakers: countWithTrait(callLogs, "decisionMaker"),
+    pitched: countWithTrait(callLogs, "pitched"),
+    resonated: countWithTrait(callLogs, "resonated"),
+    conversations: countWithTrait(callLogs, "conversation"),
+    booked: countWithTrait(callLogs, "booked"),
+  };
+
+  for (const log of callLogs) {
+    const key = log.outcome || "unknown";
+    outcomeCounts.set(key, (outcomeCounts.get(key) || 0) + 1);
+  }
+
+  els.statsSubtitle.textContent = `${range.label} · ${callLogs.length} logged call${callLogs.length === 1 ? "" : "s"}`;
+  setStat(els.statTotalCalls, els.rateTotalCalls, stats.totalCalls, "Logged attempts");
+  setStat(els.statResponses, els.rateResponses, stats.responses, `${rate(stats.responses, stats.totalCalls)} of calls`);
+  setStat(els.statCallbacks, els.rateCallbacks, stats.callbacks, `${rate(stats.callbacks, stats.responses)} of responses`);
+  setStat(els.statGatekeepers, els.rateGatekeepers, stats.gatekeepers, `${rate(stats.gatekeepers, stats.responses)} of responses`);
+  setStat(
+    els.statDecisionMakers,
+    els.rateDecisionMakers,
+    stats.decisionMakers,
+    `${rate(stats.decisionMakers, stats.responses)} of responses`,
+  );
+  setStat(els.statPitched, els.ratePitched, stats.pitched, `${rate(stats.pitched, stats.decisionMakers)} of DM reached`);
+  setStat(els.statResonated, els.rateResonated, stats.resonated, `${rate(stats.resonated, stats.pitched)} of pitched`);
+  setStat(
+    els.statConversations,
+    els.rateConversations,
+    stats.conversations,
+    `${rate(stats.conversations, stats.decisionMakers)} of DM reached`,
+  );
+  setStat(els.statBooked, els.rateBooked, stats.booked, `${rate(stats.booked, stats.pitched)} of pitched`);
+
+  if (els.funnelTotal) els.funnelTotal.textContent = String(stats.totalCalls);
+  setFunnelRow(els.funnelResponses, els.funnelResponsesBar, els.funnelResponsesRate, stats.responses, stats.totalCalls);
+  setFunnelRow(els.funnelDm, els.funnelDmBar, els.funnelDmRate, stats.decisionMakers, stats.responses);
+  setFunnelRow(els.funnelPitched, els.funnelPitchedBar, els.funnelPitchedRate, stats.pitched, stats.decisionMakers);
+  setFunnelRow(els.funnelBooked, els.funnelBookedBar, els.funnelBookedRate, stats.booked, stats.pitched);
+
+  const dailyTarget = state.campaign?.progress?.dailyTarget || state.campaign?.dailyTarget || 200;
+  const progressTotal = Math.max(1, dailyTarget);
+  const sessionPercent = Math.max(0, Math.min(100, (stats.totalCalls / progressTotal) * 100));
+  if (els.sessionProgressBar) els.sessionProgressBar.style.setProperty("--value", `${sessionPercent}%`);
+  if (els.sessionProgressText) els.sessionProgressText.textContent = `${stats.totalCalls} / ${progressTotal}`;
+
+  const sortedOutcomes = [...outcomeCounts.entries()].sort((a, b) => b[1] - a[1]);
+  if (!sortedOutcomes.length) {
+    const empty = document.createElement("div");
+    empty.className = "outcome-summary-empty";
+    empty.textContent = "No outcomes in this period.";
+    els.outcomeSummaryList.replaceChildren(empty);
+    return;
+  }
+
+  const max = Math.max(...sortedOutcomes.map(([, count]) => count));
+  const fragment = document.createDocumentFragment();
+  sortedOutcomes.slice(0, 8).forEach(([outcome, count]) => {
+    const row = document.createElement("div");
+    row.className = "outcome-summary-row";
+    const label = document.createElement("span");
+    label.textContent = outcomeLabels[outcome] || outcome;
+    const value = document.createElement("strong");
+    value.textContent = String(count);
+    const bar = document.createElement("i");
+    bar.style.width = `${Math.max(8, (count / max) * 100)}%`;
+    row.append(label, value, bar);
+    fragment.append(row);
+  });
+  els.outcomeSummaryList.replaceChildren(fragment);
+}
+
+function renderRecorder() {
+  const warningOff = state.callActive && els.autoRecordToggle.checked && !state.recording && !state.recordingScheduled && !state.armed;
+  els.recordBtn.classList.toggle("is-recording", state.recording);
+  els.recordBtn.classList.toggle("is-queued", state.recordingScheduled);
+  els.recordBtn.classList.toggle("is-armed", state.armed && !state.recording && !state.recordingScheduled);
+  els.recordBtn.classList.toggle("is-off-warning", warningOff);
+  els.recorderMetric.closest(".metric")?.classList.toggle("recorder-warning", warningOff);
+  renderSystemStatus();
+
+  if (state.recordingScheduled) {
+    els.recorderMetric.textContent = "Queued";
+    els.recordBtnLabel.textContent = "Recording Starting";
+    els.recordBtn.disabled = true;
+    return;
+  }
+  if (state.recording) {
+    els.recorderMetric.textContent = "Recording";
+    els.recordBtnLabel.textContent = "Recording Live";
+    els.recordBtn.disabled = true;
+    return;
+  }
+  if (state.armed) {
+    els.recorderMetric.textContent = "Armed";
+    els.armRecorderBtn.textContent = "Recorder Armed";
+    els.recordBtnLabel.textContent = "Recorder Ready";
+    els.recordBtn.disabled = true;
+    return;
+  }
+  if (warningOff) {
+    els.recorderMetric.textContent = "Off";
+    els.armRecorderBtn.textContent = "Arm Recorder";
+    els.recordBtnLabel.textContent = "Not Recording";
+    els.recordBtn.disabled = true;
+    return;
+  }
+  els.recorderMetric.textContent = "Off";
+  els.armRecorderBtn.textContent = "Arm Recorder";
+  els.recordBtnLabel.textContent = "Recorder Off";
+  els.recordBtn.disabled = true;
+}
+
+function renderSystemStatus() {
+  if (els.qualityRecording) {
+    els.qualityRecording.textContent = state.recording
+      ? "Recording live"
+      : state.recordingScheduled
+        ? "Starts soon"
+        : state.armed
+          ? "Armed"
+          : "Off";
+  }
+  if (els.qualityTranscript) {
+    els.qualityTranscript.textContent = state.recording || state.recordingScheduled
+      ? "Waiting for save"
+      : state.activeRecording?.path
+        ? "Ready on Recordings page"
+        : "Waiting for clip";
+  }
+  if (els.qualityClip) {
+    els.qualityClip.textContent = state.pendingRecording
+      ? "Saving"
+      : state.activeRecording?.fileName
+        ? String(state.activeRecording.fileName).split(/[\\/]/).pop()
+        : "None";
+  }
+}
+
+function renderLatestClip() {
+  if (!els.latestClipPanel || !els.latestClipAudio || !els.latestClipName) return;
+  const recording = state.activeRecording;
+  const path = recording?.path || "";
+  if (!path) {
+    els.latestClipPanel.classList.add("hidden");
+    els.latestClipAudio.removeAttribute("src");
+    els.latestClipName.textContent = "No recording yet";
+    return;
+  }
+
+  const fileName = recording.fileName || String(path).split(/[\\/]/).pop() || "Recording";
+  const relative = relativeRecordingPath(path);
+  els.latestClipName.textContent = fileName;
+  els.latestClipPanel.classList.remove("hidden");
+  if (relative) {
+    els.latestClipAudio.src = `/api/recording-audio?path=${encodeURIComponent(relative)}`;
+  } else {
+    els.latestClipAudio.removeAttribute("src");
+  }
+}
+
+function renderAttemptStatus() {
+  const message =
+    state.lastActionMessage ||
+    (state.callActive ? "Call in progress. End the Zoom call, then click End Attempt." : "Ready to call.");
+  els.attemptStatus.textContent = message;
+  els.attemptStatus.className = `attempt-status ${state.lastActionTone || "idle"}`;
+  els.stopCallBtn.classList.toggle("attempt-live", state.callActive);
+  els.stopCallBtn.classList.toggle("attempt-ended", state.attemptEnded);
+  els.stopCallBtn.textContent = state.attemptEnded ? "Attempt Ended" : "End Attempt";
+}
+
+function isGatekeeperOutcome(outcome) {
+  return outcome === "gatekeeper" || gatekeeperDetailOutcomes.has(outcome);
+}
+
+function renderOutcomeButtons() {
+  document.querySelectorAll(".outcome-btn").forEach((button) => {
+    const outcome = button.dataset.outcome || "";
+    const active =
+      outcome === state.selectedOutcome ||
+      (outcome === "gatekeeper" && gatekeeperDetailOutcomes.has(state.selectedOutcome));
+    button.classList.toggle("selected", active);
+    button.disabled = false;
+  });
+  els.gatekeeperDetailOptions?.classList.toggle("expanded", isGatekeeperOutcome(state.selectedOutcome));
+  const label = state.selectedOutcome ? outcomeLabels[state.selectedOutcome] || state.selectedOutcome : "No outcome selected";
+  els.selectedOutcomeLabel.textContent = label;
+  els.clearOutcomeBtn.disabled = !state.currentLead || (!state.selectedOutcome && !els.callbackInput.value && !els.meetingInput.value);
+  renderFollowupFields();
+}
+
+function renderFollowupFields() {
+  const isCallback = state.selectedOutcome === "callback";
+  const isBooked = state.selectedOutcome === "booked";
+  els.callbackFollowup.classList.toggle("hidden", !isCallback);
+  els.meetingFollowup.classList.toggle("hidden", !isBooked);
+  document.querySelector(".followup-shell")?.classList.toggle("is-collapsed", state.followupCollapsed);
+  els.followupCollapseBtn?.setAttribute("aria-expanded", String(!state.followupCollapsed));
+  if (!isCallback) {
+    els.callbackInput.value = "";
+    els.callbackReasonInput.value = "";
+  }
+  if (!isBooked) {
+    els.meetingInput.value = "";
+    els.meetingNoteInput.value = "";
+  }
+  syncTimeSelect(els.callbackInput, els.callbackTimeSelect);
+  syncTimeSelect(els.meetingInput, els.meetingTimeSelect);
+}
+
+function renderNoteTools() {
+  els.notesInput?.classList.toggle("large-note-text", state.noteLargeText);
+  els.noteTextBtn?.classList.toggle("active", state.noteLargeText);
+  if (els.noteAttachmentLabel) {
+    els.noteAttachmentLabel.classList.toggle("hidden", !state.noteAttachmentName);
+    els.noteAttachmentLabel.textContent = state.noteAttachmentName ? `Attached reference: ${state.noteAttachmentName}` : "";
+  }
+}
+
+function toggleFollowupCollapse() {
+  state.followupCollapsed = !state.followupCollapsed;
+  renderFollowupFields();
+}
+
+function toggleNoteTextSize() {
+  state.noteLargeText = !state.noteLargeText;
+  renderNoteTools();
+  els.notesInput?.focus();
+}
+
+function insertAtCursor(input, text) {
+  if (!input) return;
+  const start = input.selectionStart ?? input.value.length;
+  const end = input.selectionEnd ?? input.value.length;
+  input.value = `${input.value.slice(0, start)}${text}${input.value.slice(end)}`;
+  const next = start + text.length;
+  input.focus();
+  input.setSelectionRange(next, next);
+  queueFollowupSave();
+}
+
+function insertNoteBullet() {
+  const input = els.notesInput;
+  if (!input) return;
+  const start = input.selectionStart ?? input.value.length;
+  const prefix = start > 0 && input.value[start - 1] !== "\n" ? "\n- " : "- ";
+  insertAtCursor(input, prefix);
+}
+
+function attachNoteReference(file) {
+  if (!file) return;
+  state.noteAttachmentName = file.name;
+  const line = `[Attachment reference: ${file.name}]`;
+  if (!els.notesInput.value.includes(line)) {
+    const spacer = els.notesInput.value.trim() ? "\n" : "";
+    els.notesInput.value = `${els.notesInput.value}${spacer}${line}`;
+  }
+  renderNoteTools();
+  queueFollowupSave();
+}
+
+function renderRecordingStatus() {
+  if (state.callActive && els.autoRecordToggle.checked && !state.armed && !state.recording && !state.recordingScheduled) {
+    els.recordingStatus.textContent = "Warning: this call is not being recorded. Arm recorder before dialing.";
+    els.recordingStatus.classList.add("warning");
+    return;
+  }
+  els.recordingStatus.classList.remove("warning");
+  if (state.pendingRecording) {
+    els.recordingStatus.textContent = "Saving recording";
+    return;
+  }
+  if (state.recordingScheduled) {
+    els.recordingStatus.textContent = `Recording will start ${state.recordingDelayMs / 1000}s after Call Zoom.`;
+    return;
+  }
+  if (state.recording) {
+    els.recordingStatus.textContent = "Recording current attempt";
+    return;
+  }
+  if (state.activeRecording?.path) {
+    els.recordingStatus.textContent = state.activeRecording.path;
+    return;
+  }
+  if (state.armed) {
+    els.recordingStatus.textContent = "Recorder armed. Stay on Console while calling; leaving this page can stop capture.";
+    return;
+  }
+  els.recordingStatus.textContent = "Arm recorder once, choose Entire screen, and enable system audio.";
+}
+
+async function refreshConsoleData({ quiet = true } = {}) {
+  if (state.recording || state.recordingScheduled || state.pendingRecording) return;
+  const selectedId = state.currentLead?.id || "";
+  try {
+    await refreshState();
+    await loadCampaigns({ keepSelection: true });
+    filterLeads();
+    if (selectedId) {
+      const selectedIndex = state.filtered.findIndex((lead) => lead.id === selectedId);
+      if (selectedIndex >= 0) state.selectedIndex = selectedIndex;
+    }
+    state.currentLead = state.filtered[state.selectedIndex] || null;
+    render();
+  } catch (error) {
+    if (!quiet) showError(error.message);
+  }
+}
+
+function startLiveRefresh() {
+  clearInterval(state.liveRefreshTimer);
+  state.liveRefreshTimer = setInterval(() => {
+    refreshConsoleData().catch(() => {});
+  }, 15000);
+}
+
+function render() {
+  filterLeads();
+  renderQueuePanel();
+  renderQueueSource();
+  renderLeadList();
+  renderCurrentLead();
+  renderLeadHistory();
+  renderStats();
+  renderRecorder();
+  renderLatestClip();
+  renderAttemptStatus();
+  renderOutcomeButtons();
+  renderNoteTools();
+  renderCampaignSummary();
+}
+
+function renderQueuePanel() {
+  els.workspace?.classList.toggle("queue-collapsed", state.queuePanelCollapsed);
+  if (els.queuePanelToggle) {
+    els.queuePanelToggle.setAttribute("aria-expanded", String(!state.queuePanelCollapsed));
+    els.queuePanelToggle.querySelector("span").textContent = state.queuePanelCollapsed ? "Show queue controls" : "Hide queue controls";
+  }
+}
+
+async function selectLead(index) {
+  if (state.recording) {
+    showError("Stop the active recording before changing leads.");
+    return;
+  }
+  state.selectedIndex = Math.max(0, Math.min(index, state.filtered.length - 1));
+  state.currentLead = state.filtered[state.selectedIndex] || null;
+  state.phoneOverride = "";
+  setHistoryModal(false);
+  cancelScheduledRecording();
+  clearInterval(state.timerInterval);
+  els.timerMetric.textContent = "00:00";
+  resetAttemptState("Ready to call.");
+  showError("");
+  render();
+}
+
+async function loadConfig() {
+  state.config = await api("/api/config");
+  state.deepLink = parseConsoleDeepLink();
+  const prefs = readConsolePrefs();
+  els.leadFileLabel.textContent = state.config.leadFile;
+  els.sheetSelect.replaceChildren(
+    ...state.config.sheets.map((sheet) => {
+      const option = document.createElement("option");
+      option.value = sheet.name;
+      option.textContent = `${sheet.name} (${sheet.callableCount})`;
+      return option;
+    }),
+  );
+  state.sheet =
+    state.config.sheets.find((sheet) => sheet.name === state.config.defaultSheet)?.name || state.config.sheets[0]?.name || "";
+  if (!state.deepLink && prefs.sheet && state.config.sheets.some((sheet) => sheet.name === prefs.sheet)) {
+    state.sheet = prefs.sheet;
+  }
+  if (state.deepLink?.sheetName && state.config.sheets.some((sheet) => sheet.name === state.deepLink.sheetName)) {
+    state.sheet = state.deepLink.sheetName;
+  }
+  els.sheetSelect.value = state.sheet;
+  if (prefs.queueMode && [...els.queueMode.options].some((option) => option.value === prefs.queueMode)) {
+    els.queueMode.value = prefs.queueMode;
+  }
+  if (typeof prefs.search === "string") {
+    els.searchInput.value = prefs.search;
+  }
+  if (typeof prefs.searchAllSheets === "boolean" && els.searchAllSheetsToggle) {
+    els.searchAllSheetsToggle.checked = prefs.searchAllSheets;
+  }
+  if (prefs.queueSortBy && els.queueSortBy && [...els.queueSortBy.options].some((option) => option.value === prefs.queueSortBy)) {
+    els.queueSortBy.value = prefs.queueSortBy;
+  }
+  if (prefs.queueSortDir && els.queueSortDir && [...els.queueSortDir.options].some((option) => option.value === prefs.queueSortDir)) {
+    els.queueSortDir.value = prefs.queueSortDir;
+  }
+  if (typeof prefs.dmNameOnly === "boolean" && els.dmNameOnlyToggle) {
+    els.dmNameOnlyToggle.checked = prefs.dmNameOnly;
+  }
+  if (prefs.queueSource === "manual") {
+    state.queueSource = "manual";
+  }
+}
+
+async function loadCampaigns({ keepSelection = false } = {}) {
+  const payload = await api("/api/campaigns");
+  state.campaigns = payload.campaigns || [];
+  const linked = state.deepLink?.campaignId || "";
+  const prefs = readConsolePrefs();
+  state.activeCampaignId = keepSelection
+    ? state.activeCampaignId
+    : linked || prefs.campaignId || payload.activeCampaignId || "";
+  if (state.activeCampaignId && !state.campaigns.some((campaign) => campaign.id === state.activeCampaignId)) {
+    state.activeCampaignId = "";
+  }
+  state.campaign = state.campaigns.find((campaign) => campaign.id === state.activeCampaignId) || null;
+  els.campaignSelect.replaceChildren(
+    (() => {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = state.sheet || "No campaign";
+      return option;
+    })(),
+    ...state.campaigns
+      .filter((campaign) => campaign.status !== "archived")
+      .map((campaign) => {
+        const option = document.createElement("option");
+        const progress = campaign.progress || {};
+        option.value = campaign.id;
+        option.textContent = `${campaign.name} (${progress.todayCalls || 0}/${progress.dailyTarget || campaign.dailyTarget || 0} today)`;
+        return option;
+      }),
+  );
+  els.campaignSelect.value = state.activeCampaignId;
+  renderCampaignSummary();
+}
+
+
+async function ensureAllSheetLeads() {
+  if (state.allSheetLeads.length) return;
+  const payload = await api("/api/leads-dashboard");
+  state.allSheetLeads = (payload.sheets || []).flatMap((sheet) => sheet.leads || []);
+}
+async function loadLeads() {
+  if (!state.sheet && !state.activeCampaignId) return;
+  let payload;
+  if (state.activeCampaignId) {
+    payload = await api(`/api/campaign-leads?campaignId=${encodeURIComponent(state.activeCampaignId)}`);
+    state.campaign = payload.campaign || state.campaign;
+    state.leads = payload.leads || [];
+    els.sheetSelect.disabled = true;
+  } else {
+    payload = await api(`/api/leads?sheet=${encodeURIComponent(state.sheet)}`);
+    state.leads = payload.leads || [];
+    state.leadState = payload.state?.leadState || {};
+    state.campaign = null;
+    els.sheetSelect.disabled = false;
+  }
+  if (els.searchAllSheetsToggle?.checked) await ensureAllSheetLeads();
+  const logsPayload = await api("/api/logs");
+  state.logs = logsPayload.logs || [];
+  state.leadState = logsPayload.leadState || state.leadState || {};
+  state.selectedIndex = 0;
+  render();
+
+  if (state.deepLink?.leadId) {
+    let linkedIndex = state.filtered.findIndex((lead) => lead.id === state.deepLink.leadId);
+    if (linkedIndex < 0) {
+      els.queueMode.value = "all";
+      render();
+      linkedIndex = state.filtered.findIndex((lead) => lead.id === state.deepLink.leadId);
+    }
+    if (linkedIndex >= 0) {
+      state.selectedIndex = linkedIndex;
+      state.currentLead = state.filtered[state.selectedIndex] || null;
+      state.phoneOverride = state.deepLink.phone || "";
+      render();
+      if (state.deepLink.autoCall && !state.autoCallHandled) {
+        state.autoCallHandled = true;
+        window.setTimeout(() => dialCurrentLead(), 250);
+      }
+    }
+  }
+  saveConsolePrefs();
+}
+
+async function refreshState() {
+  const payload = await api("/api/logs");
+  state.leadState = payload.leadState || {};
+  state.logs = payload.logs || [];
+}
+
+async function nextLead() {
+  const oldLeadId = state.currentLead?.id;
+  const oldIndex = state.selectedIndex;
+  writeNoteDraft();
+  if (!(await saveSelectedOutcomeBeforeLeaving())) return;
+  filterLeads();
+  if (!state.filtered.length) return;
+  const visibleIndex = state.filtered.findIndex((lead) => lead.id === oldLeadId);
+  const targetIndex = visibleIndex >= 0 ? visibleIndex + 1 : oldIndex;
+  if (targetIndex >= state.filtered.length) {
+    const filter = activeFilterSummary();
+    setAttemptStatus(
+      filter
+        ? `No next lead inside the current ${filter} view. Clear search or change queue mode to continue.`
+        : "You are already on the last visible lead.",
+      "idle",
+    );
+    render();
+    return;
+  }
+  return selectLead(targetIndex);
+}
+
+function previousLead() {
+  const oldLeadId = state.currentLead?.id;
+  const oldIndex = state.selectedIndex;
+  filterLeads();
+  if (!state.filtered.length) return;
+  const visibleIndex = state.filtered.findIndex((lead) => lead.id === oldLeadId);
+  const targetIndex = visibleIndex >= 0 ? visibleIndex - 1 : oldIndex - 1;
+  if (targetIndex < 0) {
+    const filter = activeFilterSummary();
+    setAttemptStatus(
+      filter
+        ? `No previous lead inside the current ${filter} view. Clear search or change queue mode to continue.`
+        : "You are already on the first visible lead.",
+      "idle",
+    );
+    render();
+    return;
+  }
+  return selectLead(targetIndex);
+}
+
+async function callNextLead() {
+  if ((state.recording || state.recordingScheduled || state.pendingRecording) && !state.selectedOutcome) {
+    showError("Select an outcome first so the current recording can be stopped and saved before calling the next lead.");
+    return;
+  }
+  const oldLeadId = state.currentLead?.id;
+  const oldIndex = state.selectedIndex;
+  writeNoteDraft();
+  if (!(await saveSelectedOutcomeBeforeLeaving())) return;
+  filterLeads();
+  if (!state.filtered.length) return;
+  const visibleIndex = state.filtered.findIndex((lead) => lead.id === oldLeadId);
+  const targetIndex = visibleIndex >= 0 ? visibleIndex + 1 : oldIndex;
+  if (targetIndex >= state.filtered.length) {
+    const filter = activeFilterSummary();
+    setAttemptStatus(
+      filter
+        ? `No next lead inside the current ${filter} view. Clear search or change queue mode before Call Next.`
+        : "No next lead is available in the current queue.",
+      "idle",
+    );
+    render();
+    return;
+  }
+  await selectLead(targetIndex);
+  await dialCurrentLead();
+}
+
+async function armRecorder() {
+  showError("");
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    showError("Screen audio capture is not available in this browser.");
+    return;
+  }
+
+  try {
+    const displayStream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      },
+    });
+    let micStream = null;
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+    } catch (error) {
+      showError("Microphone was not added. The clip will use shared screen/system audio only.");
+    }
+
+    const context = new AudioContext();
+    const destination = context.createMediaStreamDestination();
+    let sources = 0;
+
+    if (displayStream.getAudioTracks().length) {
+      context.createMediaStreamSource(displayStream).connect(destination);
+      sources += 1;
+    }
+    if (micStream?.getAudioTracks().length) {
+      context.createMediaStreamSource(micStream).connect(destination);
+      sources += 1;
+    }
+    if (!sources) {
+      displayStream.getTracks().forEach((track) => track.stop());
+      micStream?.getTracks().forEach((track) => track.stop());
+      await context.close();
+      showError("No audio source was shared. Arm again and enable system audio.");
+      return;
+    }
+
+    displayStream.getVideoTracks().forEach((track) => {
+      track.addEventListener("ended", () => {
+        state.armed = false;
+        renderRecorder();
+      });
+    });
+
+    state.displayStream = displayStream;
+    state.micStream = micStream;
+    state.audioContext = context;
+    state.recordingStream = destination.stream;
+    state.armed = true;
+    renderRecorder();
+    showError(displayStream.getAudioTracks().length ? "" : "System audio was not shared. Re-arm if Zoom audio is missing.");
+  } catch (error) {
+    showError(error.message || "Recorder setup was cancelled.");
+  }
+}
+
+function supportedMimeType() {
+  const options = ["audio/webm;codecs=opus", "audio/webm", "video/webm;codecs=opus", "video/webm"];
+  return options.find((item) => MediaRecorder.isTypeSupported(item)) || "";
+}
+
+function startRecording() {
+  cancelScheduledRecording();
+  if (!state.armed || !state.recordingStream) {
+    showError("Arm the recorder first.");
+    return;
+  }
+  if (state.recording) return;
+
+  showError("");
+  state.chunks = [];
+  state.activeRecording = null;
+  const mimeType = supportedMimeType();
+  const recorder = new MediaRecorder(state.recordingStream, mimeType ? { mimeType } : undefined);
+  recorder.addEventListener("dataavailable", (event) => {
+    if (event.data && event.data.size) state.chunks.push(event.data);
+  });
+  recorder.start(1000);
+  state.mediaRecorder = recorder;
+  state.recording = true;
+  renderRecorder();
+  renderRecordingStatus();
+}
+
+function stopRecording() {
+  cancelScheduledRecording();
+  if (!state.recording || !state.mediaRecorder) {
+    return Promise.resolve(state.activeRecording);
+  }
+
+  const lead = state.currentLead;
+  const startedAt = localStamp(new Date(state.callStartedAt || Date.now()));
+
+  state.pendingRecording = new Promise((resolve, reject) => {
+    state.mediaRecorder.addEventListener(
+      "stop",
+      async () => {
+        try {
+          const mimeType = state.mediaRecorder?.mimeType || "audio/webm";
+          const extension = mimeType.includes("webm") ? "webm" : "dat";
+          const blob = new Blob(state.chunks, { type: mimeType });
+          const result = await fetch("/api/recordings", {
+            method: "POST",
+            headers: {
+              "Content-Type": mimeType,
+              "X-VC-Company": encodeURIComponent(lead?.businessName || "lead"),
+              "X-VC-Phone": encodeURIComponent(state.phoneOverride || lead?.phoneDial || lead?.phone || ""),
+              "X-VC-Started-At": startedAt,
+              "X-VC-Extension": extension,
+            },
+            body: blob,
+          });
+          const payload = await result.json();
+          if (!result.ok) throw new Error(payload.error || "Recording upload failed.");
+          state.activeRecording = payload;
+          resolve(payload);
+        } catch (error) {
+          reject(error);
+        } finally {
+          state.pendingRecording = null;
+          renderRecordingStatus();
+        }
+      },
+      { once: true },
+    );
+    state.mediaRecorder.stop();
+  });
+
+  state.recording = false;
+  renderRecorder();
+  renderRecordingStatus();
+  return state.pendingRecording;
+}
+
+function scheduleAutoRecording() {
+  cancelScheduledRecording();
+
+  if (!els.autoRecordToggle.checked) {
+    renderRecordingStatus();
+    return;
+  }
+
+  if (!state.armed || !state.recordingStream) {
+    showError("Recorder is not armed. Click Arm Recorder once, choose Entire screen, and enable system audio.");
+    renderRecordingStatus();
+    return;
+  }
+
+  state.recordingScheduled = true;
+  renderRecorder();
+  renderRecordingStatus();
+  state.pendingRecordingStartTimer = setTimeout(() => {
+    state.pendingRecordingStartTimer = null;
+    state.recordingScheduled = false;
+    if (state.callStartedAt && state.armed && !state.recording) {
+      startRecording();
+    } else {
+      renderRecorder();
+      renderRecordingStatus();
+    }
+  }, state.recordingDelayMs);
+}
+
+async function endCurrentAttempt() {
+  cancelScheduledRecording();
+
+  try {
+    if (state.recording) {
+      await stopRecording();
+    }
+    if (state.pendingRecording) {
+      await state.pendingRecording;
+    }
+    stopTimer();
+    state.callStartedAt = null;
+    state.callActive = false;
+    state.attemptEnded = true;
+    setAttemptStatus("Attempt ended. Select the call outcome to save it, then move to the next lead.", "ended");
+    renderRecorder();
+    renderRecordingStatus();
+    renderAttemptStatus();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+async function dialCurrentLead() {
+  const lead = state.currentLead;
+  if (!lead) return;
+  const phone = state.phoneOverride || lead.phoneDial || cleanPhone(lead.phone);
+  if (!phone) {
+    showError("This lead has no callable phone number.");
+    return;
+  }
+
+  startTimer();
+  state.callActive = true;
+  state.attemptEnded = false;
+  state.selectedOutcome = "";
+  state.activeRecording = null;
+  setAttemptStatus("Call in progress. Recording will run automatically if the recorder is armed.", "live");
+  scheduleAutoRecording();
+  render();
+
+  window.location.href = `zoomphonecall://${phone}`;
+}
+
+async function finalizeActiveCapture() {
+  cancelScheduledRecording();
+  if (state.recording) {
+    state.activeRecording = await stopRecording();
+  }
+  if (state.pendingRecording) {
+    state.activeRecording = await state.pendingRecording;
+  }
+  stopTimer();
+  state.callStartedAt = null;
+  state.callActive = false;
+  state.attemptEnded = true;
+  renderRecorder();
+  renderRecordingStatus();
+  renderAttemptStatus();
+}
+
+async function selectOutcome(outcome) {
+  state.selectedOutcome = outcome;
+  state.outcomeDirty = true;
+  if (outcome === "callback" && !els.callbackInput.value) {
+    setFollowupDate(els.callbackInput, els.callbackTimeSelect, 1, false);
+  }
+  queueNotesAutosave();
+  try {
+    if (state.callActive || state.recording || state.recordingScheduled || state.pendingRecording) {
+      setAttemptStatus(`Selected: ${outcomeLabels[outcome] || outcome}. Stopping recording.`, "saving");
+      await finalizeActiveCapture();
+    }
+    setAttemptStatus(`Selected: ${outcomeLabels[outcome] || outcome}. Click Next Lead to save this attempt.`, "idle");
+  } catch (error) {
+    showError(error.message);
+    setAttemptStatus("Recording was not stopped. Check the error and try again.", "error");
+  }
+  renderOutcomeButtons();
+}
+
+async function clearOutcomeStatus() {
+  const lead = state.currentLead;
+  if (!lead) return;
+  if (state.recording || state.recordingScheduled || state.pendingRecording) {
+    showError("Finish the current recording before clearing this outcome.");
+    return;
+  }
+  showError("");
+  state.selectedOutcome = "";
+  state.outcomeDirty = false;
+  els.callbackInput.value = "";
+  els.callbackReasonInput.value = "";
+  els.meetingInput.value = "";
+  els.meetingNoteInput.value = "";
+  queueNotesAutosave();
+  setAttemptStatus("Outcome cleared. Notes were kept.", "idle");
+  renderOutcomeButtons();
+}
+function buildAttemptNotes() {
+  const parts = [];
+  const baseNote = els.notesInput.value.trim();
+  if (baseNote) parts.push(baseNote);
+  if (state.selectedOutcome === "callback") {
+    const reason = els.callbackReasonInput.value.trim();
+    if (reason) parts.push(`Callback reason: ${reason}`);
+  }
+  if (state.selectedOutcome === "booked") {
+    const meetingNote = els.meetingNoteInput.value.trim();
+    if (meetingNote) parts.push(`Meeting note: ${meetingNote}`);
+  }
+  return parts.join("\n\n");
+}
+
+function queueFollowupSave() {
+  clearTimeout(state.followupSaveTimer);
+  state.followupSaveTimer = setTimeout(() => {
+    persistFollowup().catch((error) => {
+      showError(error.message);
+      setAttemptStatus("Follow-up details were not saved. Check the error and try again.", "error");
+    });
+  }, 450);
+}
+
+async function persistFollowup() {
+  const lead = state.currentLead;
+  if (!lead || state.outcomeSavePending || !state.selectedOutcome) return;
+  if (!["callback", "booked"].includes(state.selectedOutcome)) return;
+  const current = getLeadState(lead);
+  if (!current.lastOutcome) return;
+  const result = await api("/api/lead-followup", {
+    method: "POST",
+    body: JSON.stringify({
+      leadId: lead.id,
+      callbackAt: els.callbackInput.value,
+      meetingAt: els.meetingInput.value,
+      notes: buildAttemptNotes(),
+      updateNotes: true,
+    }),
+  });
+  state.leadState = result.state.leadState || {};
+  state.logs = result.state.logs || [];
+  setAttemptStatus("Follow-up details saved.", "saved");
+  renderLeadHistory();
+  renderCurrentLead();
+  renderStats();
+}
+
+async function saveAttempt(outcomeOverride = "") {
+  const lead = state.currentLead;
+  if (!lead) return false;
+  if (state.outcomeSavePending) return false;
+  const outcome = outcomeOverride || state.selectedOutcome;
+  if (!outcome) {
+    setAttemptStatus("Select an outcome before saving the attempt.", "error");
+    return false;
+  }
+  state.outcomeSavePending = true;
+  showError("");
+  setAttemptStatus(`Saving attempt as ${outcomeLabels[outcome] || outcome}.`, "saving");
+  renderOutcomeButtons();
+
+  try {
+    cancelScheduledRecording();
+    let recording = state.activeRecording;
+    if (state.recording) {
+      recording = await stopRecording();
+    }
+    if (state.pendingRecording) {
+      recording = await state.pendingRecording;
+    }
+    stopTimer();
+
+    const payload = {
+      leadId: lead.id,
+      sheetName: lead.sheetName,
+      rowNumber: lead.rowNumber,
+      businessName: lead.businessName,
+      decisionMakerName: lead.decisionMakerName || "",
+      decisionMakerRole: lead.decisionMakerRole || "",
+      decisionMakers: lead.decisionMakers || [],
+      category: lead.category,
+      address: lead.address,
+      phone: state.phoneOverride || lead.phoneDial || lead.phone,
+      website: lead.website,
+      googleRating: lead.googleRating,
+      googleMapsUrl: lead.googleMapsUrl,
+      outcome,
+      notes: buildAttemptNotes(),
+      callbackAt: els.callbackInput.value,
+      meetingAt: els.meetingInput.value,
+      durationSec: durationSec() || state.lastAttemptDurationSec,
+      recordingFile: recording?.fileName || "",
+      recordingPath: recording?.path || "",
+      campaignId: state.activeCampaignId || "",
+    };
+    const result = await api("/api/logs", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    state.leadState = result.state.leadState || {};
+    state.logs = result.state.logs || [];
+    await loadCampaigns({ keepSelection: true });
+    clearNoteDraft(lead);
+    state.activeRecording = null;
+    state.callStartedAt = null;
+    state.callActive = false;
+    state.attemptEnded = false;
+    state.phoneOverride = "";
+    state.lastAttemptDurationSec = "";
+    state.selectedOutcome = outcome;
+    state.outcomeDirty = false;
+    els.timerMetric.textContent = "00:00";
+    setAttemptStatus(`Saved: ${outcomeLabels[outcome] || outcome}.`, "saved");
+    renderLeadList();
+    renderCurrentLead();
+    renderLeadHistory();
+    renderStats();
+    renderRecorder();
+    renderRecordingStatus();
+    renderOutcomeButtons();
+    renderCampaignSummary();
+    return true;
+  } catch (error) {
+    showError(error.message);
+    setAttemptStatus("Outcome was not saved. Check the error and try again.", "error");
+    return false;
+  } finally {
+    state.outcomeSavePending = false;
+    renderOutcomeButtons();
+  }
+}
+
+async function skipLead() {
+  const lead = state.currentLead;
+  if (!lead) return;
+  cancelScheduledRecording();
+  if (state.recording) {
+    await stopRecording();
+  }
+  stopTimer();
+  await api("/api/logs", {
+    method: "POST",
+    body: JSON.stringify({
+      leadId: lead.id,
+      sheetName: lead.sheetName,
+      rowNumber: lead.rowNumber,
+      businessName: lead.businessName,
+      decisionMakerName: lead.decisionMakerName || "",
+      decisionMakerRole: lead.decisionMakerRole || "",
+      decisionMakers: lead.decisionMakers || [],
+      category: lead.category,
+      address: lead.address,
+      phone: state.phoneOverride || lead.phoneDial || lead.phone,
+      website: lead.website,
+      googleRating: lead.googleRating,
+      googleMapsUrl: lead.googleMapsUrl,
+      outcome: "skipped",
+      notes: els.notesInput.value.trim(),
+      durationSec: durationSec(),
+      campaignId: state.activeCampaignId || "",
+    }),
+  });
+  await refreshState();
+  await loadCampaigns({ keepSelection: true });
+  state.phoneOverride = "";
+  nextLead();
+}
+
+function openDownload(path) {
+  window.open(path, "_blank", "noopener,noreferrer");
+}
+
+async function openRecordingsFolder() {
+  try {
+    await api("/api/open-folder", {
+      method: "POST",
+      body: JSON.stringify({ path: state.config?.recordingsDir || "" }),
+    });
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+async function openRecording(path) {
+  try {
+    await api("/api/open-recording", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    });
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+function bindEvents() {
+  els.queuePanelToggle?.addEventListener("click", () => {
+    state.queuePanelCollapsed = !state.queuePanelCollapsed;
+    localStorage.setItem("voicecake.queuePanelCollapsed", String(state.queuePanelCollapsed));
+    renderQueuePanel();
+  });
+  els.campaignSelect.addEventListener("change", async () => {
+    state.activeCampaignId = els.campaignSelect.value;
+    state.campaign = state.campaigns.find((campaign) => campaign.id === state.activeCampaignId) || null;
+    state.selectedIndex = 0;
+    state.phoneOverride = "";
+    saveConsolePrefs();
+    await loadLeads();
+  });
+  els.sheetSelect.addEventListener("change", async () => {
+    state.sheet = els.sheetSelect.value;
+    state.activeCampaignId = "";
+    els.campaignSelect.value = "";
+    saveConsolePrefs();
+    await loadLeads();
+  });
+  els.searchInput.addEventListener("input", () => {
+    state.selectedIndex = 0;
+    saveConsolePrefs();
+    render();
+  });
+  els.searchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && clearSearchContext()) {
+      event.preventDefault();
+    }
+  });
+  els.searchAllSheetsToggle?.addEventListener("change", async () => {
+    if (els.searchAllSheetsToggle.checked) await ensureAllSheetLeads();
+    state.selectedIndex = 0;
+    saveConsolePrefs();
+    render();
+  });  els.queueMode.addEventListener("change", () => {
+    state.selectedIndex = 0;
+    saveConsolePrefs();
+    render();
+  });
+  els.queueSortBy?.addEventListener("change", () => {
+    state.selectedIndex = 0;
+    saveConsolePrefs();
+    render();
+  });
+  els.queueSortDir?.addEventListener("change", () => {
+    state.selectedIndex = 0;
+    saveConsolePrefs();
+    render();
+  });
+  els.dmNameOnlyToggle?.addEventListener("change", () => {
+    state.selectedIndex = 0;
+    saveConsolePrefs();
+    render();
+  });  els.sheetQueueTab?.addEventListener("click", () => setQueueSource("sheet"));
+  els.manualQueueTab?.addEventListener("click", () => setQueueSource("manual"));
+  els.manualPhoneUseBtn?.addEventListener("click", useManualPhone);
+  els.manualPhoneInput?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      useManualPhone();
+    }
+  });
+  els.queueScrollUpBtn?.addEventListener("click", () => {
+    els.leadList?.scrollBy({ top: -320, behavior: "smooth" });
+  });
+  els.queueScrollDownBtn?.addEventListener("click", () => {
+    els.leadList?.scrollBy({ top: 320, behavior: "smooth" });
+  });
+  els.autoRecordToggle.addEventListener("change", () => {
+    renderRecorder();
+    renderRecordingStatus();
+  });
+  els.notesInput.addEventListener("input", queueNotesAutosave);
+  els.callbackTodayBtn?.addEventListener("click", () => setFollowupDate(els.callbackInput, els.callbackTimeSelect, 0));
+  els.callbackTomorrowBtn?.addEventListener("click", () => setFollowupDate(els.callbackInput, els.callbackTimeSelect, 1));
+  els.callbackTimeSelect?.addEventListener("change", () => setFollowupTime(els.callbackInput, els.callbackTimeSelect));
+  els.callbackInput?.addEventListener("change", () => {
+    syncTimeSelect(els.callbackInput, els.callbackTimeSelect);
+    queueFollowupSave();
+  });
+  els.callbackReasonInput?.addEventListener("input", queueFollowupSave);
+  els.meetingTodayBtn?.addEventListener("click", () => setFollowupDate(els.meetingInput, els.meetingTimeSelect, 0));
+  els.meetingTomorrowBtn?.addEventListener("click", () => setFollowupDate(els.meetingInput, els.meetingTimeSelect, 1));
+  els.meetingTimeSelect?.addEventListener("change", () => setFollowupTime(els.meetingInput, els.meetingTimeSelect));
+  els.meetingInput?.addEventListener("change", () => {
+    syncTimeSelect(els.meetingInput, els.meetingTimeSelect);
+    queueFollowupSave();
+  });
+  els.meetingNoteInput?.addEventListener("input", queueFollowupSave);
+  els.followupCollapseBtn?.addEventListener("click", toggleFollowupCollapse);
+  els.noteTextBtn?.addEventListener("click", toggleNoteTextSize);
+  els.noteListBtn?.addEventListener("click", insertNoteBullet);
+  els.noteAttachBtn?.addEventListener("click", () => els.noteAttachmentInput?.click());
+  els.noteAttachmentInput?.addEventListener("change", () => {
+    attachNoteReference(els.noteAttachmentInput.files?.[0]);
+    els.noteAttachmentInput.value = "";
+  });
+  els.statsRange?.addEventListener("change", renderStats);
+  els.leadHistoryToggle?.addEventListener("click", () => {
+    setHistoryModal(true);
+  });
+  els.leadHistoryClose?.addEventListener("click", () => setHistoryModal(false));
+  els.leadHistoryModalBackdrop?.addEventListener("click", () => setHistoryModal(false));
+  els.armRecorderBtn.addEventListener("click", armRecorder);
+  els.callBtn.addEventListener("click", dialCurrentLead);
+  els.recordBtn.addEventListener("click", async () => {
+    if (state.recordingScheduled) {
+      cancelScheduledRecording();
+      renderRecorder();
+      renderRecordingStatus();
+      return;
+    }
+    if (state.recording) {
+      try {
+        await stopRecording();
+      } catch (error) {
+        showError(error.message);
+      }
+    } else {
+      startRecording();
+    }
+  });
+  els.stopCallBtn.addEventListener("click", endCurrentAttempt);
+  document.querySelectorAll(".outcome-btn").forEach((button) => {
+    button.addEventListener("click", () => selectOutcome(button.dataset.outcome));
+  });
+  els.clearOutcomeBtn.addEventListener("click", clearOutcomeStatus);
+  els.prevBtn.addEventListener("click", previousLead);
+  els.nextBtn.addEventListener("click", nextLead);
+  els.callNextBtn.addEventListener("click", callNextLead);
+  els.exportCsvBtn.addEventListener("click", () => openDownload("/api/export/logs.csv"));
+  els.exportXlsxBtn.addEventListener("click", () => openDownload("/api/export/updated.xlsx"));
+  els.openRecordingsBtn.addEventListener("click", () => {
+    if (!confirmRecorderNavigation()) return;
+    window.location.href = "/recordings";
+  });
+  els.openLatestClipBtn?.addEventListener("click", () => {
+    if (state.activeRecording?.path) {
+      openRecording(state.activeRecording.path);
+    }
+  });
+
+  window.addEventListener("keydown", (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (String(window.getSelection?.() || "").trim()) return;
+    if (event.key === "Escape" && state.historyModalOpen) {
+      setHistoryModal(false);
+      return;
+    }
+    const tag = document.activeElement?.tagName?.toLowerCase();
+    if (["input", "textarea", "select"].includes(tag)) return;
+    if (event.key >= "1" && event.key <= "9") {
+      const button = document.querySelector(`.outcome-btn span:first-child`);
+      const indexed = [...document.querySelectorAll(".outcome-btn")].find((item) => item.textContent.trim().startsWith(event.key));
+      indexed?.click();
+    }
+    if (event.key.toLowerCase() === "c") dialCurrentLead();
+    if (event.key.toLowerCase() === "r") {
+      if (state.recordingScheduled) {
+        cancelScheduledRecording();
+        renderRecorder();
+        renderRecordingStatus();
+      } else if (state.recording) stopRecording().catch((error) => showError(error.message));
+      else startRecording();
+    }
+    if (event.key === "ArrowRight") nextLead();
+    if (event.key.toLowerCase() === "n") callNextLead();
+    if (event.key === "ArrowLeft") previousLead();
+    if (event.key === "Escape" && !state.historyModalOpen && document.activeElement === els.searchInput) clearSearchContext();
+  });
+
+  document.querySelectorAll(".vc-sidebar a").forEach((link) => {
+    link.addEventListener("click", (event) => {
+      if (!confirmRecorderNavigation()) {
+        event.preventDefault();
+      }
+    });
+  });
+
+  window.addEventListener("beforeunload", (event) => {
+    if (!isRecorderNavigationRisk()) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+}
+
+async function init() {
+  populateTimeSelect(els.callbackTimeSelect);
+  populateTimeSelect(els.meetingTimeSelect);
+  bindEvents();
+  try {
+    await loadConfig();
+    await loadCampaigns();
+    await loadLeads();
+    startLiveRefresh();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
+init();

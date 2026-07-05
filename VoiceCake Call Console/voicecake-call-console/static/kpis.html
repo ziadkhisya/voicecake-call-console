@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VoiceCake KPIs</title>
+    <link rel="icon" href="data:," />
+    <script>
+      (() => {
+        try {
+          const theme = localStorage.getItem("voicecake.theme") || "light";
+          const collapsed = true;
+          document.documentElement.dataset.vcTheme = theme;
+          document.documentElement.classList.toggle("vc-nav-collapsed", collapsed);
+        } catch (_) {
+          document.documentElement.dataset.vcTheme = "light";
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body class="vc-body kpi-body">
+    <main class="vc-shell">
+      <aside class="vc-sidebar">
+        <div class="vc-side-brand">
+          <span class="vc-brand-mark">VC</span>
+          <div>
+            <strong>VoiceCake</strong>
+            <span>Outbound ops</span>
+          </div>
+        </div>
+
+        <nav class="vc-nav" aria-label="Main navigation">
+          <span>Main menu</span>
+          <a href="/">Console</a>
+          <a href="/campaigns">Campaigns</a>
+          <a class="active" href="/kpis">KPIs</a>
+          <a href="/leads">Leads</a>
+          <a href="/logs">Logs</a>
+          <a href="/recordings">Recordings</a>
+        </nav>
+
+        <div class="vc-side-note">
+          <span>System</span>
+          <strong>Cold-call funnel</strong>
+          <p>Attempts, access, pitch, resonance, booking, and follow-up health.</p>
+        </div>
+      </aside>
+
+      <section class="vc-main kpi-main">
+        <header class="kpi-page-head">
+          <div>
+            <span class="kpi-eyebrow">Analytics room</span>
+            <h1>Cold calling KPIs</h1>
+            <p id="kpiSubtitle">Loading funnel data</p>
+          </div>
+          <div class="kpi-head-actions">
+            <button id="kpiResetBtn" class="kpi-soft-btn" type="button">Reset</button>
+            <button id="kpiApplyBtn" class="kpi-primary-btn" type="button">Apply filters</button>
+          </div>
+        </header>
+
+        <section class="kpi-filter-bar" aria-label="KPI filters">
+          <label>
+            <span>From</span>
+            <input id="kpiFromDate" type="date" />
+          </label>
+          <label>
+            <span>To</span>
+            <input id="kpiToDate" type="date" />
+          </label>
+          <label>
+            <span>Group by</span>
+            <select id="kpiPeriod">
+              <option value="day">Days</option>
+              <option value="week">Weeks</option>
+              <option value="month">Months</option>
+            </select>
+          </label>
+          <label>
+            <span>Campaign</span>
+            <select id="kpiCampaignFilter">
+              <option value="">All campaigns</option>
+            </select>
+          </label>
+          <label>
+            <span>Sheet</span>
+            <select id="kpiSheetFilter">
+              <option value="">All sheets</option>
+            </select>
+          </label>
+          <label>
+            <span>Category</span>
+            <select id="kpiCategoryFilter">
+              <option value="">All categories</option>
+            </select>
+          </label>
+          <label>
+            <span>Phone type</span>
+            <select id="kpiPhoneTypeFilter">
+              <option value="">All types</option>
+            </select>
+          </label>
+        </section>
+
+        <div id="kpiError" class="kpi-error hidden"></div>
+
+        <section id="kpiCards" class="kpi-card-row" aria-label="Headline KPIs">
+          <article class="kpi-card skeleton"></article>
+          <article class="kpi-card skeleton"></article>
+          <article class="kpi-card skeleton"></article>
+        </section>
+
+        <section class="kpi-analytics-grid">
+          <article class="kpi-chart-card">
+            <div class="kpi-panel-head">
+              <div>
+                <span>Trend</span>
+                <strong>Funnel rates over time</strong>
+              </div>
+              <div class="kpi-legend">
+                <span><i></i> Response</span>
+                <span><i></i> Pitch</span>
+                <span><i></i> Booking</span>
+              </div>
+            </div>
+            <div id="kpiTrendChart" class="kpi-trend-chart"></div>
+          </article>
+
+          <article class="kpi-funnel-card">
+            <div class="kpi-panel-head">
+              <div>
+                <span>Drop-off</span>
+                <strong>Call to booking funnel</strong>
+              </div>
+            </div>
+            <div id="kpiFunnel" class="kpi-funnel"></div>
+          </article>
+        </section>
+
+        <section class="kpi-groups-section">
+          <div class="kpi-section-title">
+            <span>Diagnostic layers</span>
+            <h2>Where the cold-call process is winning or leaking</h2>
+          </div>
+          <div id="kpiGroups" class="kpi-groups-grid"></div>
+        </section>
+
+        <section class="kpi-breakdown-grid">
+          <article class="kpi-table-card">
+            <div class="kpi-panel-head">
+              <div>
+                <span>Campaigns</span>
+                <strong>Campaign performance</strong>
+              </div>
+            </div>
+            <div class="kpi-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Calls</th>
+                    <th>Resp.</th>
+                    <th>Pitch</th>
+                    <th>Book</th>
+                  </tr>
+                </thead>
+                <tbody id="kpiCampaignRows"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="kpi-table-card">
+            <div class="kpi-panel-head">
+              <div>
+                <span>Lists</span>
+                <strong>Sheet performance</strong>
+              </div>
+            </div>
+            <div class="kpi-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Sheet</th>
+                    <th>Calls</th>
+                    <th>Resp.</th>
+                    <th>Pitch</th>
+                    <th>Book</th>
+                  </tr>
+                </thead>
+                <tbody id="kpiSheetRows"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="kpi-table-card wide">
+            <div class="kpi-panel-head">
+              <div>
+                <span>Categories</span>
+                <strong>Business category performance</strong>
+              </div>
+            </div>
+            <div class="kpi-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Category</th>
+                    <th>Calls</th>
+                    <th>Response rate</th>
+                    <th>DM pitched</th>
+                    <th>Resonated</th>
+                    <th>Booked</th>
+                  </tr>
+                </thead>
+                <tbody id="kpiCategoryRows"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="kpi-table-card">
+            <div class="kpi-panel-head">
+              <div>
+                <span>Outcomes</span>
+                <strong>Outcome mix</strong>
+              </div>
+            </div>
+            <div id="kpiOutcomeMix" class="kpi-outcome-mix"></div>
+          </article>
+        </section>
+      </section>
+    </main>
+
+    <script src="/static/shell.js"></script>
+    <script src="/static/kpis.js"></script>
+  </body>
+</html>

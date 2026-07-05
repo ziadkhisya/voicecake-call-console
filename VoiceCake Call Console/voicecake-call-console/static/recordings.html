@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VoiceCake Recordings</title>
+    <link rel="icon" href="data:," />
+    <script>
+      (() => {
+        try {
+          const theme = localStorage.getItem("voicecake.theme") || "light";
+          const collapsed = true;
+          document.documentElement.dataset.vcTheme = theme;
+          document.documentElement.classList.toggle("vc-nav-collapsed", collapsed);
+        } catch (_) {
+          document.documentElement.dataset.vcTheme = "light";
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body class="vc-body">
+    <main class="vc-shell">
+      <aside class="vc-sidebar">
+        <div class="vc-side-brand">
+          <span class="vc-brand-mark">VC</span>
+          <div>
+            <strong>VoiceCake</strong>
+            <span>Outbound ops</span>
+          </div>
+        </div>
+        <nav class="vc-nav" aria-label="Main navigation">
+          <span>Main menu</span>
+          <a href="/">Console</a>
+          <a href="/campaigns">Campaigns</a>
+          <a href="/kpis">KPIs</a>
+          <a href="/leads">Leads</a>
+          <a href="/logs">Logs</a>
+          <a class="active" href="/recordings">Recordings</a>
+        </nav>
+        <div class="vc-side-note">
+          <span>System</span>
+          <strong>Call audio</strong>
+          <p>Play recordings, review quality, and jump back into the lead cycle.</p>
+        </div>
+      </aside>
+
+      <section class="vc-main recordings-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">VC</span>
+          <div>
+            <span class="brand-kicker">Call audio</span>
+            <h1>Recordings</h1>
+            <p id="recordingsSubtitle">Loading recordings</p>
+          </div>
+        </div>
+        <div class="top-actions">
+          <button id="recordingsOpenFolderBtn" class="ghost-btn" type="button">Open Folder</button>
+        </div>
+      </header>
+
+      <section class="recordings-layout">
+        <aside class="recordings-filters">
+          <label class="field">
+            <span>Search</span>
+            <input id="recordingSearchInput" type="search" placeholder="Business, phone, note" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>Outcome</span>
+            <select id="recordingOutcomeFilter">
+              <option value="">All outcomes</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Sheet</span>
+            <select id="recordingSheetFilter">
+              <option value="">All sheets</option>
+            </select>
+          </label>
+          <div class="date-grid">
+            <label class="field">
+              <span>From</span>
+              <input id="recordingFromDate" type="date" />
+            </label>
+            <label class="field">
+              <span>To</span>
+              <input id="recordingToDate" type="date" />
+            </label>
+          </div>
+          <label class="field">
+            <span>Source</span>
+            <select id="recordingSourceFilter">
+              <option value="">All recordings</option>
+              <option value="log">Linked to logs</option>
+              <option value="file">Unlinked files</option>
+              <option value="missing">Missing files</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Review</span>
+            <select id="recordingReviewFilter">
+              <option value="">All review states</option>
+              <option value="unreviewed">Unreviewed</option>
+              <option value="reviewed">Reviewed</option>
+              <option value="good_call">Good call</option>
+              <option value="needs_coaching">Needs coaching</option>
+              <option value="bad_audio">Bad audio</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Transcript</span>
+            <select id="recordingTranscriptFilter">
+              <option value="">All transcript states</option>
+              <option value="done">Transcribed</option>
+              <option value="queued">Queued</option>
+              <option value="transcribing">Transcribing</option>
+              <option value="failed">Failed</option>
+              <option value="skipped">Skipped</option>
+              <option value="none">Not queued</option>
+            </select>
+          </label>
+          <button id="clearRecordingFiltersBtn" class="secondary-btn" type="button">Clear filters</button>
+          <section class="transcription-settings-box">
+            <div class="history-head">
+              <span>Automation</span>
+              <strong>Transcription</strong>
+            </div>
+            <label class="check-row">
+              <input id="autoTranscribeToggle" type="checkbox" />
+              <span>Auto-transcribe useful calls</span>
+            </label>
+            <label class="field">
+              <span>Provider</span>
+              <select id="transcriptionProviderSelect">
+                <option value="groq">Groq first</option>
+                <option value="local">Local only</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Groq model</span>
+              <select id="groqModelSelect">
+                <option value="whisper-large-v3">Whisper Large v3</option>
+                <option value="whisper-large-v3-turbo">Whisper Large v3 Turbo</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Groq key 1</span>
+              <input id="groqKeyOneInput" type="password" placeholder="Saved key stays active" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>Groq key 2</span>
+              <input id="groqKeyTwoInput" type="password" placeholder="Optional backup key" autocomplete="off" />
+            </label>
+            <div class="date-grid">
+              <label class="field">
+                <span>Minimum seconds</span>
+                <input id="transcriptionMinDurationInput" type="number" min="0" step="5" />
+              </label>
+              <label class="field">
+                <span>Local model</span>
+                <select id="localModelSelect">
+                  <option value="large-v3">Large v3</option>
+                  <option value="large-v3-turbo">Large v3 Turbo</option>
+                  <option value="medium.en">Medium.en</option>
+                </select>
+              </label>
+            </div>
+            <label class="check-row">
+              <input id="localFallbackToggle" type="checkbox" />
+              <span>Use local fallback if Groq fails</span>
+            </label>
+            <label class="check-row">
+              <input id="discardDeadRecordingsToggle" type="checkbox" />
+              <span>Move dead-call recordings to discarded</span>
+            </label>
+            <button id="saveTranscriptionSettingsBtn" class="secondary-btn" type="button">Save Transcription</button>
+            <p id="transcriptionSettingsStatus" class="settings-status">Groq keys are stored only on this PC.</p>
+          </section>
+        </aside>
+
+        <section class="recordings-main">
+          <section class="recordings-kpis">
+            <div class="stat-tile">
+              <span>Visible</span>
+              <strong id="recordingsVisibleCount">0</strong>
+            </div>
+            <div class="stat-tile">
+              <span>Linked calls</span>
+              <strong id="recordingsLinkedCount">0</strong>
+            </div>
+            <div class="stat-tile">
+              <span>Total size</span>
+              <strong id="recordingsTotalSize">0 B</strong>
+            </div>
+            <div class="stat-tile">
+              <span>Missing</span>
+              <strong id="recordingsMissingCount">0</strong>
+            </div>
+            <div class="stat-tile">
+              <span>Transcribed</span>
+              <strong id="recordingsTranscribedCount">0</strong>
+            </div>
+          </section>
+
+          <section class="recordings-cleanup-bar">
+            <div>
+              <span>Cleanup selection</span>
+              <strong id="recordingSelectionSummary">0 selected / 0 B</strong>
+            </div>
+            <div class="cleanup-actions">
+              <button id="selectVisibleRecordingsBtn" class="ghost-btn" type="button">Select Visible</button>
+              <button id="clearRecordingSelectionBtn" class="ghost-btn" type="button">Clear Selection</button>
+              <button id="deleteSelectedRecordingsBtn" class="danger-btn" type="button">Delete Selected</button>
+            </div>
+          </section>
+
+          <div id="recordingsList" class="recordings-list"></div>
+        </section>
+
+        <aside class="recording-player-panel">
+          <div class="history-head">
+            <span>Selected recording</span>
+            <strong id="playerBusiness">Select a recording</strong>
+          </div>
+          <dl class="history-meta player-meta">
+            <div>
+              <dt>Outcome</dt>
+              <dd id="playerOutcome">-</dd>
+            </div>
+            <div>
+              <dt>Time</dt>
+              <dd id="playerTime">-</dd>
+            </div>
+            <div>
+              <dt>Size</dt>
+              <dd id="playerSize">-</dd>
+            </div>
+          </dl>
+          <audio id="recordingAudio" class="recording-audio" controls preload="metadata"></audio>
+          <div class="player-controls">
+            <button id="back10Btn" class="secondary-btn" type="button">-10s</button>
+            <button id="back5Btn" class="secondary-btn" type="button">-5s</button>
+            <button id="forward5Btn" class="secondary-btn" type="button">+5s</button>
+            <button id="forward10Btn" class="secondary-btn" type="button">+10s</button>
+          </div>
+          <div class="player-actions">
+            <button id="openSelectedRecordingBtn" class="ghost-btn" type="button">Open File</button>
+            <button id="openSelectedFolderBtn" class="ghost-btn" type="button">Open Folder</button>
+            <button id="openRecordingLeadBtn" class="ghost-btn" type="button">Open Lead</button>
+            <button id="callRecordingLeadBtn" class="ghost-btn" type="button">Call Lead</button>
+          </div>
+          <div class="transcript-box">
+            <div class="history-head">
+              <span>Transcript</span>
+              <strong id="transcriptStatus">Not queued</strong>
+            </div>
+            <div class="player-actions transcript-actions">
+              <button id="transcribeNowBtn" class="ghost-btn" type="button">Transcribe Now</button>
+              <button id="retryTranscriptBtn" class="ghost-btn" type="button">Retry</button>
+              <button id="downloadTranscriptTxtBtn" class="ghost-btn" type="button">TXT</button>
+              <button id="downloadTranscriptSrtBtn" class="ghost-btn" type="button">SRT</button>
+            </div>
+            <p id="transcriptMeta" class="transcript-meta">Select a recording to inspect its transcript state.</p>
+            <pre id="transcriptText" class="transcript-text">No transcript loaded.</pre>
+          </div>
+          <div class="recording-review-box">
+            <label class="field">
+              <span>Review status</span>
+              <select id="recordingReviewStatus">
+                <option value="">Unreviewed</option>
+                <option value="reviewed">Reviewed</option>
+                <option value="good_call">Good call</option>
+                <option value="needs_coaching">Needs coaching</option>
+                <option value="bad_audio">Bad audio</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Review notes</span>
+              <textarea id="recordingReviewNotes" rows="3" placeholder="Coaching notes, audio issues, useful moments"></textarea>
+            </label>
+            <button id="saveRecordingReviewBtn" class="secondary-btn" type="button">Save Review</button>
+          </div>
+          <div class="player-notes">
+            <span>Notes</span>
+            <p id="playerNotes">Select a recording to inspect its call notes and playback.</p>
+          </div>
+        </aside>
+      </section>
+      </section>
+    </main>
+
+    <script src="/static/shell.js"></script>
+    <script src="/static/recordings.js"></script>
+  </body>
+</html>
