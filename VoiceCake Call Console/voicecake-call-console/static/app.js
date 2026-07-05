@@ -31,6 +31,7 @@ const state = {
   activeRecording: null,
   pendingRecording: null,
   phoneOverride: "",
+  decisionMakerIndexByLead: {},
   deepLink: null,
   autoCallHandled: false,
   campaigns: [],
@@ -615,83 +616,99 @@ function selectedPhoneOption(lead) {
   return phones.find((phone) => phone.primary && phone.dial) || phones.find((phone) => phone.dial) || phones[0];
 }
 
+function contactLeadKey(lead) {
+  return lead?.id || `${lead?.sheetName || ""}:${lead?.rowNumber || ""}` || "current";
+}
+
+function boundedContactIndex(map, lead, total) {
+  if (!total) return 0;
+  const key = contactLeadKey(lead);
+  const index = Number(map[key] || 0);
+  if (index >= 0 && index < total) return index;
+  map[key] = 0;
+  return 0;
+}
+
+function selectedPhoneIndex(lead, phones) {
+  if (!phones.length) return -1;
+  const override = cleanPhone(state.phoneOverride);
+  if (override) {
+    const overrideIndex = phones.findIndex((phone) => phone.dial === override || cleanPhone(phone.value) === override);
+    if (overrideIndex >= 0) return overrideIndex;
+  }
+  const primaryIndex = phones.findIndex((phone) => phone.primary && phone.dial);
+  if (primaryIndex >= 0) return primaryIndex;
+  const dialIndex = phones.findIndex((phone) => phone.dial);
+  return dialIndex >= 0 ? dialIndex : 0;
+}
+
+function contactCycleButton(current, total, label, disabled, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "lead-cycle-btn";
+  button.textContent = `${current}/${total}`;
+  button.disabled = disabled;
+  button.title = disabled ? `Only one ${label} available` : `Show next ${label}`;
+  button.setAttribute("aria-label", button.title);
+  if (!disabled) button.addEventListener("click", onClick);
+  return button;
+}
+
 function renderLeadPersonValue(target, lead) {
   if (!target) return;
   const decisionMakers = leadDecisionMakers(lead);
-  if (!decisionMakers.length) {
-    target.textContent = "-";
-    return;
-  }
+  const total = Math.max(decisionMakers.length, 1);
   const wrap = document.createElement("div");
   wrap.className = "lead-value-picker";
+  if (!decisionMakers.length) {
+    const main = document.createElement("span");
+    main.className = "lead-value-primary";
+    main.textContent = "-";
+    wrap.append(main, contactCycleButton(0, 0, "decision maker", true, () => {}));
+    target.replaceChildren(wrap);
+    return;
+  }
+  const index = boundedContactIndex(state.decisionMakerIndexByLead, lead, decisionMakers.length);
+  const active = decisionMakers[index];
   const main = document.createElement("span");
   main.className = "lead-value-primary";
-  main.textContent = decisionMakers[0].name || decisionMakerText(decisionMakers[0]);
-  main.title = decisionMakerText(decisionMakers[0]);
-  wrap.append(main);
-  const extra = decisionMakers.slice(1);
-  if (extra.length) {
-    const menu = document.createElement("details");
-    menu.className = "lead-more-menu";
-    const summary = document.createElement("summary");
-    summary.textContent = `+${extra.length}`;
-    summary.title = `${extra.length} more decision maker${extra.length === 1 ? "" : "s"}`;
-    summary.setAttribute("aria-label", summary.title);
-    const list = document.createElement("div");
-    list.className = "lead-more-list";
-    extra.forEach((dm) => {
-      const item = document.createElement("span");
-      item.className = "lead-more-item";
-      item.textContent = decisionMakerText(dm);
-      list.append(item);
-    });
-    menu.append(summary, list);
-    wrap.append(menu);
-  }
+  main.textContent = decisionMakerText(active);
+  main.title = decisionMakerText(active);
+  const button = contactCycleButton(index + 1, total, "decision maker", decisionMakers.length <= 1, () => {
+    state.decisionMakerIndexByLead[contactLeadKey(lead)] = (index + 1) % decisionMakers.length;
+    renderCurrentLead();
+  });
+  wrap.append(main, button);
   target.replaceChildren(wrap);
 }
 
 function renderLeadPhoneValue(target, lead) {
   if (!target) return;
   const phones = leadPhoneOptions(lead);
-  const selected = selectedPhoneOption(lead);
-  if (!selected) {
-    target.textContent = "-";
-    return;
-  }
   const wrap = document.createElement("div");
   wrap.className = "lead-value-picker";
+  if (!phones.length) {
+    const main = document.createElement("span");
+    main.className = "lead-value-primary mono-value";
+    main.textContent = "-";
+    wrap.append(main, contactCycleButton(0, 0, "phone number", true, () => {}));
+    target.replaceChildren(wrap);
+    return;
+  }
+  const index = selectedPhoneIndex(lead, phones);
+  const selected = phones[index] || selectedPhoneOption(lead) || phones[0];
   const main = document.createElement("span");
   main.className = "lead-value-primary mono-value";
   main.textContent = selected.value || selected.dial || "-";
-  wrap.append(main);
-  const choices = phones.filter((phone) => (phone.dial || phone.value) !== (selected.dial || selected.value));
-  if (choices.length) {
-    const menu = document.createElement("details");
-    menu.className = "lead-more-menu phone-more-menu";
-    const summary = document.createElement("summary");
-    summary.textContent = `+${choices.length}`;
-    summary.title = `${choices.length} more phone number${choices.length === 1 ? "" : "s"}`;
-    summary.setAttribute("aria-label", summary.title);
-    const list = document.createElement("div");
-    list.className = "lead-more-list";
-    choices.forEach((phone) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "lead-more-item lead-phone-option";
-      button.textContent = `${phone.value || phone.dial} ${phone.type ? `(${phone.type})` : ""}`.trim();
-      button.addEventListener("click", () => {
-        state.phoneOverride = phone.dial || cleanPhone(phone.value);
-        if (els.manualPhoneInput) els.manualPhoneInput.value = state.phoneOverride;
-        menu.open = false;
-        renderCurrentLead();
-        setAttemptStatus(`Selected phone: ${phone.value || phone.dial}`, "idle");
-      });
-      list.append(button);
-    });
-    menu.append(summary, list);
-    wrap.append(menu);
-  }
+  main.title = [selected.value || selected.dial, selected.type].filter(Boolean).join(" - ");
+  const button = contactCycleButton(index + 1, phones.length, "phone number", phones.length <= 1, () => {
+    const next = phones[(index + 1) % phones.length];
+    state.phoneOverride = next.dial || cleanPhone(next.value);
+    if (els.manualPhoneInput) els.manualPhoneInput.value = state.phoneOverride;
+    renderCurrentLead();
+    setAttemptStatus(`Selected phone: ${next.value || next.dial}`, "idle");
+  });
+  wrap.append(main, button);
   target.replaceChildren(wrap);
 }
 
