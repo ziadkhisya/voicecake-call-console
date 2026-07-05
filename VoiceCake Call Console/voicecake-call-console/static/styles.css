@@ -9188,3 +9188,319 @@ html[data-vc-theme="dark"] .console-v2-body .session-progress-line {
     grid-template-columns: 296px minmax(0, 1fr) 344px;
   }
 }
+
+/* Codex responsive pass: keep the console usable in Chrome, launcher, laptop, and wide-monitor windows. */
+.console-v2-body,
+.console-v2-body .console-v2-shell,
+.console-v2-body .console-v2-main,
+.console-v2-body .console-command-bar,
+.console-v2-body .console-workspace,
+.console-v2-body .console-workspace > *,
+.console-v2-body .console-call-panel,
+.console-v2-body .console-lead-card,
+.console-v2-body .call-controls-card,
+.console-v2-body .console-outcome-panel,
+.console-v2-body .notes-panel,
+.console-v2-body .followup-shell,
+.console-v2-body .console-stats-panel {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.console-v2-body {
+  overflow-x: hidden;
+}
+
+.console-v2-body .console-v2-shell,
+html.vc-nav-collapsed .console-v2-shell {
+  width: 100%;
+  max-width: 100%;
+  grid-template-columns: 76px minmax(0, 1fr);
+}
+
+.console-v2-body .console-v2-main {
+  overflow: hidden;
+}
+
+.console-v2-body .console-command-bar {
+  height: auto;
+  min-height: 72px;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: flex-start;
+  gap: 10px 14px;
+  padding: 10px clamp(14px, 1.6vw, 28px);
+}
+
+.console-v2-body .console-command-left {
+  flex: 1 1 610px;
+  min-width: 0;
+  height: auto;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.console-v2-body .console-title-block {
+  flex: 0 1 150px;
+  min-width: 126px;
+}
+
+.console-v2-body .console-campaign-chip,
+.console-v2-body .console-live-pill {
+  flex: 1 1 160px;
+  min-width: 142px;
+  max-width: 230px;
+}
+
+.console-v2-body .console-command-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.console-v2-body .console-command-actions .ghost-btn {
+  white-space: nowrap;
+}
+
+.console-v2-body .console-workspace,
+.console-v2-body .console-workspace.queue-collapsed {
+  width: 100%;
+  height: calc(100dvh - 72px);
+  grid-template-columns:
+    clamp(260px, 20vw, 304px)
+    minmax(0, 1fr)
+    clamp(292px, 22vw, 368px);
+  gap: clamp(8px, 0.9vw, 14px);
+  padding: clamp(8px, 0.9vw, 14px);
+  overflow: hidden;
+}
+
+.console-v2-body .console-workspace.queue-collapsed {
+  grid-template-columns:
+    56px
+    minmax(0, 1fr)
+    clamp(292px, 22vw, 368px);
+}
+
+.console-v2-body .console-queue-panel,
+.console-v2-body .console-call-panel,
+.console-v2-body .console-stats-panel {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+}
+
+.console-v2-body .console-call-panel,
+.console-v2-body .lead-list,
+.console-v2-body .console-stats-panel {
+  scrollbar-gutter: stable;
+}
+
+.console-v2-body .lead-header,
+.console-v2-body .lead-link-row,
+.console-v2-body .notes-toolbar {
+  flex-wrap: wrap;
+}
+
+.console-v2-body .lead-details {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.console-v2-body .lead-details dd,
+.console-v2-body .lead-header h2,
+.console-v2-body .command-campaign-select,
+.console-v2-body .console-campaign-chip strong,
+.console-v2-body .stats-head h2 {
+  overflow-wrap: anywhere;
+}
+
+.console-v2-body .console-action-row {
+  grid-template-columns: repeat(5, minmax(92px, 1fr));
+}
+
+.console-v2-body .outcome-groups {
+  grid-template-columns: repeat(auto-fit, minmax(138px, 1fr));
+}
+
+.console-v2-body .console-entry-grid {
+  height: auto;
+  min-height: 156px;
+  grid-template-columns: minmax(240px, 0.9fr) minmax(280px, 1.1fr);
+}
+
+@media (max-width: 1360px) {
+  .console-v2-body .console-workspace,
+  .console-v2-body .console-workspace.queue-collapsed {
+    height: auto;
+    min-height: calc(100dvh - 72px);
+    grid-template-columns: minmax(248px, 300px) minmax(0, 1fr);
+    overflow: visible;
+  }
+
+  .console-v2-body .console-v2-main {
+    overflow: auto;
+  }
+
+  .console-v2-body .console-stats-panel {
+    grid-column: 1 / -1;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .console-v2-body .console-stats-panel .stats-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1180px) {
+  .console-v2-body .console-command-bar {
+    display: grid;
+    grid-template-columns: 1fr;
+    align-content: flex-start;
+  }
+
+  .console-v2-body .console-command-left,
+  .console-v2-body .console-command-actions {
+    width: 100%;
+    max-width: 100%;
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .console-v2-body .console-command-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    justify-content: stretch;
+  }
+
+  .console-v2-body .console-command-actions .ghost-btn {
+    width: 100%;
+  }
+
+  .console-v2-body .console-workspace,
+  .console-v2-body .console-workspace.queue-collapsed {
+    grid-template-columns: 1fr;
+  }
+
+  .console-v2-body .console-queue-panel,
+  .console-v2-body .console-call-panel,
+  .console-v2-body .console-stats-panel {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .console-v2-body .lead-list {
+    max-height: min(42dvh, 360px);
+  }
+
+  .console-v2-body .console-action-row {
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  }
+
+  .console-v2-body .console-entry-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 980px) {
+  .console-v2-body .console-v2-shell,
+  html.vc-nav-collapsed .console-v2-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .console-v2-body .vc-sidebar {
+    position: sticky;
+    top: 0;
+    width: 100%;
+    min-height: auto;
+    height: auto;
+    padding: 10px 12px;
+    display: grid;
+    grid-template-columns: 46px 46px minmax(0, 1fr);
+    gap: 8px;
+    align-items: center;
+    border-right: 0;
+    border-bottom: 1px solid var(--ref-line);
+  }
+
+  .console-v2-body .vc-side-brand,
+  .console-v2-body .vc-sidebar-actions {
+    width: auto;
+    margin: 0;
+  }
+
+  .console-v2-body .vc-sidebar-actions {
+    position: static;
+    display: flex;
+  }
+
+  html.vc-nav-collapsed .console-v2-body .vc-nav {
+    width: 100%;
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  html.vc-nav-collapsed .console-v2-body .vc-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  html.vc-nav-collapsed .console-v2-body .vc-nav a {
+    flex: 0 0 58px;
+  }
+
+  .console-v2-body .console-command-bar {
+    align-items: stretch;
+  }
+
+  .console-v2-body .console-command-left,
+  .console-v2-body .console-command-actions {
+    width: 100%;
+    flex: 1 1 100%;
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+
+  .console-v2-body .console-stats-panel .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .console-v2-body .console-command-bar,
+  .console-v2-body .console-workspace,
+  .console-v2-body .console-workspace.queue-collapsed {
+    padding-inline: 10px;
+  }
+
+  .console-v2-body .console-command-left,
+  .console-v2-body .console-command-actions,
+  .console-v2-body .console-action-row,
+  .console-v2-body .outcome-groups,
+  .console-v2-body .lead-details,
+  .console-v2-body .console-stats-panel .stats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .console-v2-body .console-command-actions,
+  .console-v2-body .console-action-row,
+  .console-v2-body .outcome-groups {
+    display: grid;
+  }
+
+  .console-v2-body .console-command-actions .ghost-btn,
+  .console-v2-body .console-campaign-chip,
+  .console-v2-body .console-live-pill {
+    width: 100%;
+    max-width: none;
+  }
+
+  .console-v2-body .lead-details div {
+    border-right: 0;
+  }
+}
