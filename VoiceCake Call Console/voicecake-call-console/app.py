@@ -2290,7 +2290,7 @@ def summarize_state(state: dict[str, Any] | None = None) -> dict[str, Any]:
     if state is None:
         state = load_state()
     return {
-        "logs": state.get("logs", [])[-50:],
+        "logs": state.get("logs", []),
         "leadState": state.get("leadState", {}),
         "leadAnnotations": state.get("leadAnnotations", {}),
         "logReviews": state.get("logReviews", {}),
