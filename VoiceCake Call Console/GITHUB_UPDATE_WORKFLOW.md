@@ -23,6 +23,8 @@ Use this once the project is connected to GitHub.
 
 ## Daily Workflow
 
+GitHub is now the required code update path. Do not send app-code zip files back and forth.
+
 ### Before Editing
 
 Pull the latest version from GitHub.
@@ -60,3 +62,21 @@ Then launch VoiceCake normally.
 ## Important
 
 Do not use GitHub to sync live data. GitHub is for code updates. The live `VoiceCake_Data` folder should be backed up separately and eventually migrated to a real hosted database/storage system.
+
+## Codex Rule
+
+When Codex makes backend, UI, script, or safe documentation changes in this repository, Codex should normally finish by committing and pushing those safe changes to GitHub.
+
+Codex must not commit:
+
+- `VoiceCake_Data/`
+- recordings
+- transcripts
+- exports
+- local databases
+- Chrome profiles/cache
+- handoff packages
+- generated screenshots/temp files
+- private business reference docs
+
+Before pushing, Codex should check `git status --short` and verify that only safe code/docs/scripts are staged.
