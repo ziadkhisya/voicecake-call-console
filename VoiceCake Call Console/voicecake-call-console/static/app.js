@@ -538,16 +538,38 @@ function firstFilled(...values) {
   return values.find((value) => value !== "" && value !== null && value !== undefined);
 }
 
+function normalizeDecisionMakerPart(value, fallbackRole = "") {
+  let text = String(value || "").trim();
+  if (!text) return null;
+  text = text.replace(/^\s*(?:decision\s*maker|dm)?\s*\d+\s*[-:.)]\s*/i, "").trim();
+  const roleMatch = text.match(/\(([^()]+)\)\s*$/);
+  const role = roleMatch ? roleMatch[1].trim() : String(fallbackRole || "").trim();
+  const name = (roleMatch ? text.slice(0, roleMatch.index) : text)
+    .replace(/\s*[-–—]\s*(?:director|owner|manager|partner|founder|ceo|md|decision maker)\s*$/i, "")
+    .trim();
+  if (!name && !role) return null;
+  return { name, role };
+}
+
+function splitDecisionMakerCell(name, role = "") {
+  const rawName = String(name || "").trim();
+  const rawRole = String(role || "").trim();
+  if (!rawName) return rawRole ? [{ name: "", role: rawRole }] : [];
+  const normalized = rawName
+    .replace(/\s*(?:\|\||\/{2,})\s*/g, " | ")
+    .replace(/\s*\|\s*/g, " | ")
+    .replace(/\s*[\r\n;]+\s*/g, " | ");
+  const parts = normalized.includes(" | ") ? normalized.split(" | ") : [normalized];
+  return parts.map((part) => normalizeDecisionMakerPart(part, rawRole)).filter(Boolean);
+}
+
 function leadDecisionMakers(lead) {
-  const decisionMakers = (lead?.decisionMakers || []).filter((dm) => dm?.name || dm?.role).map((dm) => ({
-    name: String(dm.name || "").trim(),
-    role: String(dm.role || "").trim(),
-  }));
+  const decisionMakers = [];
+  (lead?.decisionMakers || []).filter((dm) => dm?.name || dm?.role).forEach((dm) => {
+    decisionMakers.push(...splitDecisionMakerCell(dm.name, dm.role));
+  });
   if (!decisionMakers.length && (lead?.decisionMakerName || lead?.decisionMakerRole)) {
-    decisionMakers.push({
-      name: String(lead.decisionMakerName || "").trim(),
-      role: String(lead.decisionMakerRole || "").trim(),
-    });
+    decisionMakers.push(...splitDecisionMakerCell(lead.decisionMakerName, lead.decisionMakerRole));
   }
   const seen = new Set();
   return decisionMakers.filter((dm) => {
