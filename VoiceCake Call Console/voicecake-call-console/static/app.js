@@ -537,6 +537,164 @@ function firstFilled(...values) {
   return values.find((value) => value !== "" && value !== null && value !== undefined);
 }
 
+function leadDecisionMakers(lead) {
+  const decisionMakers = (lead?.decisionMakers || []).filter((dm) => dm?.name || dm?.role).map((dm) => ({
+    name: String(dm.name || "").trim(),
+    role: String(dm.role || "").trim(),
+  }));
+  if (!decisionMakers.length && (lead?.decisionMakerName || lead?.decisionMakerRole)) {
+    decisionMakers.push({
+      name: String(lead.decisionMakerName || "").trim(),
+      role: String(lead.decisionMakerRole || "").trim(),
+    });
+  }
+  const seen = new Set();
+  return decisionMakers.filter((dm) => {
+    const key = `${dm.name.toLowerCase()}|${dm.role.toLowerCase()}`;
+    if (!key.trim() || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function decisionMakerText(dm) {
+  if (!dm) return "-";
+  return [dm.name, dm.role ? `(${dm.role})` : ""].filter(Boolean).join(" ") || "-";
+}
+
+function decisionMakerLabel(lead) {
+  const decisionMakers = leadDecisionMakers(lead);
+  if (!decisionMakers.length) return "-";
+  const shown = decisionMakers.slice(0, 2).map(decisionMakerText);
+  return shown.join("; ") + (decisionMakers.length > shown.length ? ` +${decisionMakers.length - shown.length} more` : "");
+}
+
+function leadPhoneOptions(lead) {
+  const phones = [];
+  (lead?.phoneNumbers || []).forEach((phone) => {
+    const value = String(phone?.value || phone?.dial || "").trim();
+    const dial = cleanPhone(phone?.dial || value);
+    if (!value && !dial) return;
+    phones.push({
+      value: value || dial,
+      dial,
+      type: String(phone?.type || phone?.label || "Phone").trim() || "Phone",
+      primary: Boolean(phone?.primary),
+    });
+  });
+  const fallback = cleanPhone(lead?.phoneDial || lead?.phone || "");
+  if (fallback && !phones.some((phone) => phone.dial === fallback || phone.value === lead?.phone)) {
+    phones.unshift({
+      value: String(lead?.phone || fallback).trim(),
+      dial: fallback,
+      type: "Primary",
+      primary: true,
+    });
+  }
+  const seen = new Set();
+  return phones.filter((phone) => {
+    const key = phone.dial || phone.value;
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function selectedPhoneOption(lead) {
+  const phones = leadPhoneOptions(lead);
+  if (!phones.length) return null;
+  const override = cleanPhone(state.phoneOverride);
+  if (override) {
+    return phones.find((phone) => phone.dial === override || cleanPhone(phone.value) === override) || {
+      value: state.phoneOverride,
+      dial: override,
+      type: "Selected",
+      primary: false,
+    };
+  }
+  return phones.find((phone) => phone.primary && phone.dial) || phones.find((phone) => phone.dial) || phones[0];
+}
+
+function renderLeadPersonValue(target, lead) {
+  if (!target) return;
+  const decisionMakers = leadDecisionMakers(lead);
+  if (!decisionMakers.length) {
+    target.textContent = "-";
+    return;
+  }
+  const wrap = document.createElement("div");
+  wrap.className = "lead-value-picker";
+  const main = document.createElement("span");
+  main.className = "lead-value-primary";
+  main.textContent = decisionMakers[0].name || decisionMakerText(decisionMakers[0]);
+  main.title = decisionMakerText(decisionMakers[0]);
+  wrap.append(main);
+  const extra = decisionMakers.slice(1);
+  if (extra.length) {
+    const menu = document.createElement("details");
+    menu.className = "lead-more-menu";
+    const summary = document.createElement("summary");
+    summary.textContent = `+${extra.length}`;
+    summary.title = `${extra.length} more decision maker${extra.length === 1 ? "" : "s"}`;
+    summary.setAttribute("aria-label", summary.title);
+    const list = document.createElement("div");
+    list.className = "lead-more-list";
+    extra.forEach((dm) => {
+      const item = document.createElement("span");
+      item.className = "lead-more-item";
+      item.textContent = decisionMakerText(dm);
+      list.append(item);
+    });
+    menu.append(summary, list);
+    wrap.append(menu);
+  }
+  target.replaceChildren(wrap);
+}
+
+function renderLeadPhoneValue(target, lead) {
+  if (!target) return;
+  const phones = leadPhoneOptions(lead);
+  const selected = selectedPhoneOption(lead);
+  if (!selected) {
+    target.textContent = "-";
+    return;
+  }
+  const wrap = document.createElement("div");
+  wrap.className = "lead-value-picker";
+  const main = document.createElement("span");
+  main.className = "lead-value-primary mono-value";
+  main.textContent = selected.value || selected.dial || "-";
+  wrap.append(main);
+  const choices = phones.filter((phone) => (phone.dial || phone.value) !== (selected.dial || selected.value));
+  if (choices.length) {
+    const menu = document.createElement("details");
+    menu.className = "lead-more-menu phone-more-menu";
+    const summary = document.createElement("summary");
+    summary.textContent = `+${choices.length}`;
+    summary.title = `${choices.length} more phone number${choices.length === 1 ? "" : "s"}`;
+    summary.setAttribute("aria-label", summary.title);
+    const list = document.createElement("div");
+    list.className = "lead-more-list";
+    choices.forEach((phone) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "lead-more-item lead-phone-option";
+      button.textContent = `${phone.value || phone.dial} ${phone.type ? `(${phone.type})` : ""}`.trim();
+      button.addEventListener("click", () => {
+        state.phoneOverride = phone.dial || cleanPhone(phone.value);
+        if (els.manualPhoneInput) els.manualPhoneInput.value = state.phoneOverride;
+        menu.open = false;
+        renderCurrentLead();
+        setAttemptStatus(`Selected phone: ${phone.value || phone.dial}`, "idle");
+      });
+      list.append(button);
+    });
+    menu.append(summary, list);
+    wrap.append(menu);
+  }
+  target.replaceChildren(wrap);
+}
+
 function numericValue(...values) {
   const value = firstFilled(...values);
   if (value === undefined) return 0;
@@ -780,9 +938,9 @@ function renderCurrentLead() {
   if (!lead) {
     els.leadMeta.textContent = "No lead selected";
     els.companyName.textContent = "No leads in queue";
-    els.leadDecisionMakerLine.textContent = "Decision maker: -";
-    els.decisionMakerValue.textContent = "-";
-    els.phoneValue.textContent = "-";
+    if (els.leadDecisionMakerLine) els.leadDecisionMakerLine.textContent = "";
+    els.decisionMakerValue.replaceChildren("-");
+    els.phoneValue.replaceChildren("-");
     els.categoryValue.textContent = "-";
     els.ratingValue.textContent = "-";
     els.addressValue.textContent = "-";
@@ -799,10 +957,9 @@ function renderCurrentLead() {
 
   els.leadMeta.textContent = `${lead.sheetName} · Row ${lead.rowNumber}`;
   els.companyName.textContent = lead.businessName || "Unnamed lead";
-  const dm = decisionMakerLabel(lead);
-  els.leadDecisionMakerLine.textContent = `Decision maker: ${dm}`;
-  els.decisionMakerValue.textContent = dm;
-  els.phoneValue.textContent = state.phoneOverride || lead.phone || "-";
+  if (els.leadDecisionMakerLine) els.leadDecisionMakerLine.textContent = "";
+  renderLeadPersonValue(els.decisionMakerValue, lead);
+  renderLeadPhoneValue(els.phoneValue, lead);
   els.categoryValue.textContent = reviewsLabel(lead);
   els.ratingValue.textContent = ratingLabel(lead);
   els.addressValue.textContent = lead.address || "-";
@@ -2139,6 +2296,14 @@ async function openRecording(path) {
 }
 
 function bindEvents() {
+  document.addEventListener("toggle", (event) => {
+    const menu = event.target;
+    if (!(menu instanceof HTMLDetailsElement) || !menu.matches(".lead-more-menu") || !menu.open) return;
+    document.querySelectorAll(".lead-more-menu[open]").forEach((openMenu) => {
+      if (openMenu !== menu) openMenu.open = false;
+    });
+  }, true);
+
   els.queuePanelToggle?.addEventListener("click", () => {
     state.queuePanelCollapsed = !state.queuePanelCollapsed;
     localStorage.setItem("voicecake.queuePanelCollapsed", String(state.queuePanelCollapsed));

@@ -9305,7 +9305,12 @@ html.vc-nav-collapsed .console-v2-shell {
 }
 
 .console-v2-body .lead-details {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns:
+    minmax(180px, 1.35fr)
+    minmax(170px, 1.2fr)
+    minmax(110px, 0.75fr)
+    minmax(100px, 0.7fr)
+    minmax(170px, 1.25fr);
 }
 
 .console-v2-body .lead-details dd,
@@ -9314,6 +9319,103 @@ html.vc-nav-collapsed .console-v2-shell {
 .console-v2-body .console-campaign-chip strong,
 .console-v2-body .stats-head h2 {
   overflow-wrap: anywhere;
+}
+
+.console-v2-body .lead-value-picker {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.console-v2-body .lead-value-primary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-v2-body .mono-value {
+  font-family: var(--mono);
+}
+
+.console-v2-body .lead-more-menu {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.console-v2-body .lead-more-menu summary {
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  border: 1px solid var(--ref-line);
+  border-radius: 999px;
+  background: var(--ref-panel-soft);
+  color: var(--ref-accent-strong);
+  font-size: 11px;
+  font-weight: 760;
+  line-height: 1;
+  cursor: pointer;
+  list-style: none;
+  white-space: nowrap;
+}
+
+.console-v2-body .lead-more-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.console-v2-body .lead-more-menu[open] summary {
+  border-color: color-mix(in srgb, var(--ref-accent) 45%, var(--ref-line));
+  background: var(--ref-accent-soft);
+}
+
+.console-v2-body .lead-more-list {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 0;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 36px));
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--ref-line);
+  border-radius: 8px;
+  background: var(--ref-panel);
+  box-shadow: 0 16px 38px rgba(16, 24, 20, 0.16);
+}
+
+.console-v2-body .lead-more-item {
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ref-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 720;
+  line-height: 1.2;
+  text-align: left;
+  white-space: normal;
+}
+
+.console-v2-body .lead-phone-option {
+  width: 100%;
+  cursor: pointer;
+}
+
+.console-v2-body .lead-phone-option:hover,
+.console-v2-body .lead-phone-option:focus-visible {
+  border-color: color-mix(in srgb, var(--ref-accent) 36%, var(--ref-line));
+  background: var(--ref-accent-soft);
+  color: var(--ref-accent-strong);
+  outline: none;
 }
 
 .console-v2-body .console-action-row {
@@ -9467,6 +9569,10 @@ html.vc-nav-collapsed .console-v2-shell {
   }
 
   .console-v2-body .console-stats-panel .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .console-v2-body .lead-details {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
