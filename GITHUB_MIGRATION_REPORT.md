@@ -48,14 +48,28 @@ GitHub should not contain:
 
 The local folder is initialized as a Git repository but had no commits before this migration. The intended first commit should include only code, scripts, and safe documentation.
 
-## Remaining External Step
+## GitHub Repository
 
-The connected GitHub app can read/write existing repositories, but it does not expose repository creation. Chrome was opened to create the repository, but GitHub required sign-in.
-
-After GitHub sign-in or after an empty private repository is created, connect this local repository to:
+The private GitHub repository was created at:
 
 ```text
-https://github.com/ziadkhisya/voicecake-call-console.git
+https://github.com/ziadkhisya/voicecake-call-console
 ```
 
-Then push the prepared local commit.
+The local repository was connected to:
+
+```text
+git@github.com:ziadkhisya/voicecake-call-console.git
+```
+
+The first clean project commit was pushed to `main`.
+
+## Local Push Access
+
+This PC uses a repository-scoped SSH deploy key stored in the ignored live data folder:
+
+```text
+VoiceCake Call Console/VoiceCake_Data/runtime/voicecake_call_console_deploy_key
+```
+
+The deploy key has write access to this repository only. It is intentionally not committed to GitHub.
