@@ -1726,7 +1726,8 @@ async function refreshPerformanceStats({ quiet = true } = {}) {
   state.statsRefreshing = true;
   if (els.statsRefreshBtn) {
     els.statsRefreshBtn.disabled = true;
-    els.statsRefreshBtn.textContent = "Refreshing";
+    els.statsRefreshBtn.classList.add("is-refreshing");
+    els.statsRefreshBtn.setAttribute("aria-busy", "true");
   }
   try {
     const payload = await api(`/api/kpis?${query}`);
@@ -1740,7 +1741,8 @@ async function refreshPerformanceStats({ quiet = true } = {}) {
     state.statsRefreshing = false;
     if (els.statsRefreshBtn) {
       els.statsRefreshBtn.disabled = false;
-      els.statsRefreshBtn.textContent = "Refresh";
+      els.statsRefreshBtn.classList.remove("is-refreshing");
+      els.statsRefreshBtn.removeAttribute("aria-busy");
     }
   }
 }

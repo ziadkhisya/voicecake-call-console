@@ -455,7 +455,11 @@
                   <option value="last_week">Last week</option>
                   <option value="all">All time</option>
                 </select>
-                <button id="statsRefreshBtn" class="stats-refresh-btn" type="button" aria-label="Refresh performance">Refresh</button>
+                <button id="statsRefreshBtn" class="stats-refresh-btn" type="button" aria-label="Refresh performance" title="Refresh performance">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.68M20 4v4.68h-4.68" />
+                  </svg>
+                </button>
               </div>
             </div>
 
@@ -626,7 +630,7 @@
     </div>
 
     <script src="/static/shell.js?v=20260705-sidebar-v1"></script>
-    <script src="/static/app.js?v=20260706-performance-refresh-v1"></script>
+    <script src="/static/app.js?v=20260706-performance-refresh-v2"></script>
   </body>
 </html>
 
