@@ -20,13 +20,23 @@ http://127.0.0.1:8765
 
 ## Calling
 
-The `Call Zoom` button launches Zoom Phone through:
+Use the `Platform` selector in Call controls to choose the calling app before pressing the call button.
+
+Zoom Phone launches through:
 
 ```text
 zoomphonecall://PHONE_NUMBER
 ```
 
-## Recording With Zoom Desktop
+Quo launches through the Windows phone-link handler:
+
+```text
+tel:PHONE_NUMBER
+```
+
+For Quo calling, install the Quo Windows desktop app and set it as the default app for phone links/`tel:` links in Windows. Quo's public API supports call lookup, recordings, transcripts, summaries, and call webhooks, but it does not currently expose a documented endpoint for starting outbound calls directly.
+
+## Recording With Desktop Calling Apps
 
 Click `Arm Recorder` once at the start of the call block from Chrome or Edge. Select the entire screen and enable system audio. The console mixes shared system audio with the microphone, saves each clip, and converts it to MP3 with ffmpeg when available.
 

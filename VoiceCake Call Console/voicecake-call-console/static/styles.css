@@ -6472,6 +6472,26 @@ html.vc-nav-collapsed .console-v2-shell {
   gap: 12px;
 }
 
+.call-provider-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.call-provider-field span {
+  color: var(--c-subtle);
+  font-size: 10px;
+  font-weight: 850;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.call-provider-field select {
+  width: 138px;
+  min-height: 34px;
+}
+
 .lead-chip-row {
   display: flex;
   align-items: center;
@@ -8513,6 +8533,19 @@ html.vc-nav-collapsed .console-v2-body .vc-nav a::after {
 
 .console-v2-body .call-controls-head {
   margin-bottom: 8px;
+}
+
+.console-v2-body .call-provider-field span {
+  color: var(--ref-soft);
+  font-family: var(--font);
+  font-weight: 760;
+  letter-spacing: 0.07em;
+}
+
+.console-v2-body .call-provider-field select {
+  width: 132px;
+  min-height: 32px;
+  background: var(--ref-panel-soft);
 }
 
 .console-v2-body .attempt-status {

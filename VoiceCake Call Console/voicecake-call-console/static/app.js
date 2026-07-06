@@ -32,6 +32,7 @@ const state = {
   activeRecording: null,
   pendingRecording: null,
   phoneOverride: "",
+  callProvider: localStorage.getItem("voicecake.callProvider") || "zoom",
   decisionMakerIndexByLead: {},
   deepLink: null,
   autoCallHandled: false,
@@ -92,7 +93,9 @@ const els = {
   websiteLink: document.querySelector("#websiteLink"),
   mapsLink: document.querySelector("#mapsLink"),
   armRecorderBtn: document.querySelector("#armRecorderBtn"),
+  callProviderSelect: document.querySelector("#callProviderSelect"),
   callBtn: document.querySelector("#callBtn"),
+  callBtnLabel: document.querySelector("#callBtnLabel"),
   recordBtn: document.querySelector("#recordBtn"),
   recordBtnLabel: document.querySelector("#recordBtnLabel"),
   stopCallBtn: document.querySelector("#stopCallBtn"),
@@ -448,9 +451,11 @@ function saveConsolePrefs() {
         queueSortDir: els.queueSortDir?.value || "desc",
         dmNameOnly: Boolean(els.dmNameOnlyToggle?.checked),
         queueSource: state.queueSource || "sheet",
+        callProvider: state.callProvider || "zoom",
       }),
     );
     localStorage.setItem("voicecake.console.queueSource", state.queueSource || "sheet");
+    localStorage.setItem("voicecake.callProvider", state.callProvider || "zoom");
   } catch (_) {
     // Local storage can fail in restricted browser modes. The console still works without persistence.
   }
@@ -566,6 +571,26 @@ function cleanPhone(phone) {
   const digits = value.replace(/\D/g, "");
   if (!digits) return "";
   return hasPlus ? `+${digits}` : digits;
+}
+
+function activeCallProvider() {
+  return state.callProvider === "quo" ? "quo" : "zoom";
+}
+
+function callProviderLabel(provider = activeCallProvider()) {
+  return provider === "quo" ? "Quo" : "Zoom";
+}
+
+function callProviderDialUrl(phone, provider = activeCallProvider()) {
+  if (provider === "quo") return `tel:${phone}`;
+  return `zoomphonecall://${phone}`;
+}
+
+function renderCallProvider() {
+  const provider = activeCallProvider();
+  state.callProvider = provider;
+  if (els.callProviderSelect) els.callProviderSelect.value = provider;
+  if (els.callBtnLabel) els.callBtnLabel.textContent = `Call ${callProviderLabel(provider)}`;
 }
 
 function parseConsoleDeepLink() {
@@ -1829,9 +1854,10 @@ function renderLatestClip() {
 }
 
 function renderAttemptStatus() {
+  const providerLabel = callProviderLabel();
   const message =
     state.lastActionMessage ||
-    (state.callActive ? "Call in progress. End the Zoom call, then click End Attempt." : "Ready to call.");
+    (state.callActive ? `Call in progress. End the ${providerLabel} call, then click End Attempt.` : "Ready to call.");
   els.attemptStatus.textContent = message;
   els.attemptStatus.className = `attempt-status ${state.lastActionTone || "idle"}`;
   els.stopCallBtn.classList.toggle("attempt-live", state.callActive);
@@ -2075,6 +2101,7 @@ function render() {
   renderStats();
   renderRecorder();
   renderLatestClip();
+  renderCallProvider();
   renderAttemptStatus();
   renderOutcomeButtons();
   renderNoteTools();
@@ -2146,6 +2173,10 @@ async function loadConfig() {
   if (typeof prefs.dmNameOnly === "boolean" && els.dmNameOnlyToggle) {
     els.dmNameOnlyToggle.checked = prefs.dmNameOnly;
   }
+  if (prefs.callProvider === "quo" || prefs.callProvider === "zoom") {
+    state.callProvider = prefs.callProvider;
+  }
+  renderCallProvider();
   if (prefs.queueSource === "manual") {
     state.queueSource = "manual";
   }
@@ -2519,15 +2550,17 @@ async function dialCurrentLead() {
   }
 
   startTimer();
+  const provider = activeCallProvider();
+  const providerLabel = callProviderLabel(provider);
   state.callActive = true;
   state.attemptEnded = false;
   state.selectedOutcome = "";
   state.activeRecording = null;
-  setAttemptStatus("Call in progress. Recording will run automatically if the recorder is armed.", "live");
+  setAttemptStatus(`${providerLabel} call in progress. Recording will run automatically if the recorder is armed.`, "live");
   scheduleAutoRecording();
   render();
 
-  window.location.href = `zoomphonecall://${phone}`;
+  window.location.href = callProviderDialUrl(phone, provider);
 }
 
 async function finalizeActiveCapture() {
@@ -2922,6 +2955,12 @@ function bindEvents() {
   els.autoRecordToggle.addEventListener("change", () => {
     renderRecorder();
     renderRecordingStatus();
+  });
+  els.callProviderSelect?.addEventListener("change", () => {
+    state.callProvider = els.callProviderSelect.value === "quo" ? "quo" : "zoom";
+    saveConsolePrefs();
+    renderCallProvider();
+    setAttemptStatus(`Calling platform set to ${callProviderLabel()}.`, "saved");
   });
   els.notesInput.addEventListener("input", queueNotesAutosave);
   els.callbackDateBtn?.addEventListener("click", (event) => {

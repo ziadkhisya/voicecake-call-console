@@ -317,6 +317,13 @@
             <section class="call-controls-card">
               <div class="call-controls-head">
                 <span>Call controls</span>
+                <label class="call-provider-field" for="callProviderSelect">
+                  <span>Platform</span>
+                  <select id="callProviderSelect" aria-label="Calling platform">
+                    <option value="zoom">Zoom Phone</option>
+                    <option value="quo">Quo</option>
+                  </select>
+                </label>
                 <div id="attemptStatus" class="attempt-status idle" role="status">Ready to call.</div>
               </div>
               <div class="action-row console-action-row">
@@ -326,7 +333,7 @@
                 </button>
                 <button id="callBtn" class="primary-btn control-btn call-zoom-btn" type="button">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11v10H4V7Zm11 3 5-3v10l-5-3"/></svg>
-                  Call Zoom
+                  <span id="callBtnLabel">Call Zoom</span>
                 </button>
                 <button id="recordBtn" class="record-state-btn control-btn" type="button" disabled>
                   <span class="record-dot" aria-hidden="true"></span>
