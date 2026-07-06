@@ -355,79 +355,94 @@
                 </div>
               </div>
 
-              <div class="outcome-groups">
-                <div class="outcome-group">
-                  <span>No contact</span>
-                  <button class="outcome-btn" data-outcome="no_answer" type="button"><span>1</span>No Answer</button>
-                  <button class="outcome-btn" data-outcome="voicemail" type="button"><span>2</span>Voicemail</button>
-                  <button class="outcome-btn negative" data-outcome="wrong_number" type="button">Wrong Number</button>
-                  <button class="outcome-btn negative" data-outcome="number_not_working" type="button">Number Not Working</button>
-                </div>
-                <div class="outcome-group">
-                  <span>Access</span>
-                  <button class="outcome-btn" data-outcome="gatekeeper" type="button"><span>3</span>GK Blocked</button>
-                  <div class="gatekeeper-detail-options" data-gatekeeper-details>
-                    <button class="outcome-btn gatekeeper-detail-btn" data-outcome="gatekeeper_dm_unavailable" type="button">DM Unavailable</button>
-                    <button class="outcome-btn gatekeeper-detail-btn" data-outcome="gatekeeper_took_message" type="button">GK Took Message</button>
-                    <button class="outcome-btn gatekeeper-detail-btn" data-outcome="gatekeeper_requested_email" type="button">GK Asked Email</button>
+              <div class="outcome-workflow">
+                <div class="outcome-picker">
+                  <div class="outcome-branch-list" aria-label="Outcome branch">
+                    <button class="outcome-branch-btn active" data-outcome-branch="no_contact" type="button">No contact</button>
+                    <button class="outcome-branch-btn" data-outcome-branch="access" type="button">Access</button>
+                    <button class="outcome-branch-btn" data-outcome-branch="pitch" type="button">Pitch</button>
+                    <button class="outcome-branch-btn" data-outcome-branch="result" type="button">Result</button>
+                    <button class="outcome-branch-btn" data-outcome-branch="admin" type="button">Admin</button>
+                    <button class="outcome-branch-btn" data-outcome-branch="follow_up" type="button">Follow-up</button>
+                  </div>
+
+                  <div class="outcome-groups">
+                    <div class="outcome-group" data-outcome-group="no_contact">
+                      <span>No contact</span>
+                      <button class="outcome-btn" data-outcome="no_answer" type="button"><span>1</span>No Answer</button>
+                      <button class="outcome-btn" data-outcome="voicemail" type="button"><span>2</span>Voicemail</button>
+                      <button class="outcome-btn negative" data-outcome="wrong_number" type="button">Wrong Number</button>
+                      <button class="outcome-btn negative" data-outcome="number_not_working" type="button">Number Not Working</button>
+                    </div>
+                    <div class="outcome-group hidden" data-outcome-group="access">
+                      <span>Access</span>
+                      <button class="outcome-btn" data-outcome="gatekeeper" type="button"><span>3</span>GK Blocked</button>
+                      <div class="gatekeeper-detail-options" data-gatekeeper-details>
+                        <button class="outcome-btn gatekeeper-detail-btn" data-outcome="gatekeeper_dm_unavailable" type="button">DM Unavailable</button>
+                        <button class="outcome-btn gatekeeper-detail-btn" data-outcome="gatekeeper_took_message" type="button">GK Took Message</button>
+                        <button class="outcome-btn gatekeeper-detail-btn" data-outcome="gatekeeper_requested_email" type="button">GK Asked Email</button>
+                      </div>
+                    </div>
+                    <div class="outcome-group hidden" data-outcome-group="pitch">
+                      <span>Pitch</span>
+                      <button class="outcome-btn negative" data-outcome="not_interested_before_pitch" type="button"><span>6</span>No Interest Pre-Pitch</button>
+                      <button class="outcome-btn negative" data-outcome="not_interested_after_pitch" type="button"><span>7</span>No Interest Post-Pitch</button>
+                      <button class="outcome-btn negative" data-outcome="wrong_dm_name" type="button">Wrong DM Name</button>
+                    </div>
+                    <div class="outcome-group hidden" data-outcome-group="result">
+                      <span>Result</span>
+                      <button class="outcome-btn positive" data-outcome="resonated_not_booked" type="button"><span>8</span>Resonated No Book</button>
+                      <button class="outcome-btn positive" data-outcome="booked" type="button"><span>9</span>Booked</button>
+                    </div>
+                    <div class="outcome-group hidden" data-outcome-group="admin">
+                      <span>Admin</span>
+                      <button class="outcome-btn negative" data-outcome="dnc" type="button">Do Not Call</button>
+                      <button class="outcome-btn negative" data-outcome="disqualified" type="button">Disqualified</button>
+                    </div>
+                    <div class="outcome-group hidden" data-outcome-group="follow_up">
+                      <span>Follow-up</span>
+                      <button class="outcome-btn callback" data-outcome="callback" type="button"><span>4</span>Callback</button>
+                    </div>
                   </div>
                 </div>
-                <div class="outcome-group">
-                  <span>Pitch</span>
-                  <button class="outcome-btn negative" data-outcome="not_interested_before_pitch" type="button"><span>6</span>No Interest Pre-Pitch</button>
-                  <button class="outcome-btn negative" data-outcome="not_interested_after_pitch" type="button"><span>7</span>No Interest Post-Pitch</button>
-                  <button class="outcome-btn negative" data-outcome="wrong_dm_name" type="button">Wrong DM Name</button>
-                </div>
-                <div class="outcome-group">
-                  <span>Result</span>
-                  <button class="outcome-btn positive" data-outcome="resonated_not_booked" type="button"><span>8</span>Resonated No Book</button>
-                  <button class="outcome-btn positive" data-outcome="booked" type="button"><span>9</span>Booked</button>
-                </div>
-                <div class="outcome-group">
-                  <span>Follow-up</span>
-                  <button class="outcome-btn callback" data-outcome="callback" type="button"><span>4</span>Callback</button>
-                  <button class="outcome-btn negative" data-outcome="dnc" type="button">DNC</button>
-                </div>
-              </div>
-            </section>
 
-            <section class="entry-grid console-entry-grid">
-              <div class="notes-panel">
-                <label class="field">
-                  <span>Call notes</span>
-                  <textarea id="notesInput" rows="7" placeholder="Objections, pains, next step"></textarea>
-                </label>
-                <div class="notes-toolbar">
-                  <button id="noteTextBtn" type="button" title="Toggle larger note text" aria-label="Toggle larger note text">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5h12v2M10 5v14m-3 0h6m4-8h3m-3 4h3m-3 4h3"/></svg>
-                    Tt
-                  </button>
-                  <button id="noteListBtn" type="button" title="Insert bullet" aria-label="Insert bullet">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
-                    List
-                  </button>
-                  <button id="noteAttachBtn" type="button" title="Attach file reference" aria-label="Attach file reference">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 11.5-8.6 8.6a5 5 0 0 1-7.1-7.1l9.2-9.2a3.4 3.4 0 0 1 4.8 4.8l-9.3 9.3a1.8 1.8 0 1 1-2.5-2.5l8.4-8.4"/></svg>
-                    Attach
-                  </button>
-                  <input id="noteAttachmentInput" class="visually-hidden" type="file" />
-                  <strong>Saved with attempt</strong>
-                </div>
-                <div id="noteAttachmentLabel" class="note-attachment-label hidden"></div>
-                <div class="recording-line">
-                  <span id="recordingStatus">No clip attached</span>
-                </div>
-                <div id="latestClipPanel" class="latest-clip-panel hidden">
-                  <div>
-                    <span>Latest clip</span>
-                    <strong id="latestClipName">No recording yet</strong>
+                <div class="notes-panel outcome-notes-panel">
+                  <label class="field">
+                    <span>Call notes</span>
+                    <textarea id="notesInput" rows="6" placeholder="Objections, pains, next step"></textarea>
+                  </label>
+                  <div class="notes-toolbar">
+                    <button id="noteTextBtn" type="button" title="Toggle larger note text" aria-label="Toggle larger note text">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5h12v2M10 5v14m-3 0h6m4-8h3m-3 4h3m-3 4h3"/></svg>
+                      Tt
+                    </button>
+                    <button id="noteListBtn" type="button" title="Insert bullet" aria-label="Insert bullet">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
+                      List
+                    </button>
+                    <button id="noteAttachBtn" type="button" title="Attach file reference" aria-label="Attach file reference">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 11.5-8.6 8.6a5 5 0 0 1-7.1-7.1l9.2-9.2a3.4 3.4 0 0 1 4.8 4.8l-9.3 9.3a1.8 1.8 0 1 1-2.5-2.5l8.4-8.4"/></svg>
+                      Attach
+                    </button>
+                    <input id="noteAttachmentInput" class="visually-hidden" type="file" />
+                    <strong>Saved with attempt</strong>
                   </div>
-                  <audio id="latestClipAudio" class="latest-clip-audio" controls preload="metadata"></audio>
-                  <button id="openLatestClipBtn" class="ghost-btn compact-btn" type="button">Open file</button>
+                  <div id="noteAttachmentLabel" class="note-attachment-label hidden"></div>
+                  <div class="recording-line">
+                    <span id="recordingStatus">No clip attached</span>
+                  </div>
+                  <div id="latestClipPanel" class="latest-clip-panel hidden">
+                    <div>
+                      <span>Latest clip</span>
+                      <strong id="latestClipName">No recording yet</strong>
+                    </div>
+                    <audio id="latestClipAudio" class="latest-clip-audio" controls preload="metadata"></audio>
+                    <button id="openLatestClipBtn" class="ghost-btn compact-btn" type="button">Open file</button>
+                  </div>
                 </div>
               </div>
 
-              <aside class="followup-shell">
+              <aside class="followup-shell hidden">
                 <div class="followup-shell-head">
                   <span>Follow-up</span>
                   <button id="followupCollapseBtn" class="followup-collapse-btn" type="button" aria-label="Collapse follow-up" aria-expanded="true">

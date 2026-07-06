@@ -9529,14 +9529,81 @@ html.vc-nav-collapsed .console-v2-shell {
   grid-template-columns: repeat(5, minmax(92px, 1fr));
 }
 
-.console-v2-body .outcome-groups {
-  grid-template-columns: repeat(auto-fit, minmax(138px, 1fr));
+.console-v2-body .outcome-workflow {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.9fr) minmax(320px, 1.1fr);
+  gap: 12px;
+  align-items: stretch;
 }
 
-.console-v2-body .console-entry-grid {
-  height: auto;
-  min-height: 156px;
-  grid-template-columns: minmax(240px, 0.9fr) minmax(280px, 1.1fr);
+.console-v2-body .outcome-picker {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+
+.console-v2-body .outcome-branch-list {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+
+.console-v2-body .outcome-branch-btn {
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--ref-line);
+  border-radius: 8px;
+  background: var(--ref-panel-soft);
+  color: var(--ref-muted);
+  font-size: 11px;
+  font-weight: 850;
+  text-align: left;
+}
+
+.console-v2-body .outcome-branch-btn:hover,
+.console-v2-body .outcome-branch-btn.active {
+  border-color: var(--ref-accent);
+  background: var(--ref-accent-soft);
+  color: var(--ref-accent-strong);
+}
+
+.console-v2-body .outcome-groups {
+  display: block;
+  min-width: 0;
+}
+
+.console-v2-body .outcome-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.console-v2-body .outcome-group.hidden,
+.console-v2-body .followup-shell.hidden {
+  display: none;
+}
+
+.console-v2-body .outcome-group > span {
+  grid-column: 1 / -1;
+}
+
+.console-v2-body .outcome-notes-panel {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.console-v2-body .outcome-notes-panel textarea {
+  height: 92px;
+  min-height: 92px;
+  max-height: 120px;
+}
+
+.console-v2-body .console-outcome-panel .followup-shell {
+  margin-top: 12px;
+  padding: 12px;
 }
 
 @media (max-width: 1360px) {
@@ -9613,6 +9680,14 @@ html.vc-nav-collapsed .console-v2-shell {
   .console-v2-body .console-entry-grid {
     grid-template-columns: 1fr;
   }
+
+  .console-v2-body .outcome-workflow {
+    grid-template-columns: 1fr;
+  }
+
+  .console-v2-body .outcome-picker {
+    grid-template-columns: 132px minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 980px) {
@@ -9681,6 +9756,20 @@ html.vc-nav-collapsed .console-v2-shell {
 
   .console-v2-body .lead-details {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .console-v2-body .outcome-picker {
+    grid-template-columns: 1fr;
+  }
+
+  .console-v2-body .outcome-branch-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .console-v2-body .outcome-group {
+    grid-template-columns: 1fr;
   }
 }
 

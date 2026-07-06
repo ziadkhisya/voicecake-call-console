@@ -14,6 +14,7 @@ const state = {
   lastActionMessage: "",
   lastActionTone: "idle",
   selectedOutcome: "",
+  outcomeBranch: "no_contact",
   lastAttemptDurationSec: "",
   timerInterval: null,
   recordingDelayMs: 5000,
@@ -235,6 +236,29 @@ const outcomeLabels = {
   gatekeeper_requested_email: "GK asked email",
   disqualified: "Disqualified",
   skipped: "Skipped",
+};
+
+const outcomeBranchByOutcome = {
+  no_answer: "no_contact",
+  voicemail: "no_contact",
+  wrong_number: "no_contact",
+  number_not_in_service: "no_contact",
+  number_not_working: "no_contact",
+  gatekeeper: "access",
+  gatekeeper_dm_unavailable: "access",
+  gatekeeper_took_message: "access",
+  gatekeeper_requested_email: "access",
+  dm_reached_no_pitch: "access",
+  not_interested_before_pitch: "pitch",
+  not_interested_after_pitch: "pitch",
+  wrong_dm_name: "pitch",
+  resonated_not_booked: "result",
+  interested: "result",
+  booked: "result",
+  not_interested: "pitch",
+  dnc: "admin",
+  disqualified: "admin",
+  callback: "follow_up",
 };
 
 const noResponseOutcomes = new Set(["no_answer", "voicemail", "busy", "number_not_in_service", "number_not_working"]);
@@ -1591,7 +1615,21 @@ function isGatekeeperOutcome(outcome) {
   return outcome === "gatekeeper" || gatekeeperDetailOutcomes.has(outcome);
 }
 
+function setOutcomeBranch(branch) {
+  state.outcomeBranch = branch || "no_contact";
+  document.querySelectorAll("[data-outcome-branch]").forEach((button) => {
+    const active = button.dataset.outcomeBranch === state.outcomeBranch;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  document.querySelectorAll("[data-outcome-group]").forEach((group) => {
+    group.classList.toggle("hidden", group.dataset.outcomeGroup !== state.outcomeBranch);
+  });
+}
+
 function renderOutcomeButtons() {
+  const selectedBranch = outcomeBranchByOutcome[state.selectedOutcome] || state.outcomeBranch || "no_contact";
+  setOutcomeBranch(selectedBranch);
   document.querySelectorAll(".outcome-btn").forEach((button) => {
     const outcome = button.dataset.outcome || "";
     const active =
@@ -1610,9 +1648,12 @@ function renderOutcomeButtons() {
 function renderFollowupFields() {
   const isCallback = state.selectedOutcome === "callback";
   const isBooked = state.selectedOutcome === "booked";
+  const showFollowup = isCallback || isBooked;
+  const shell = document.querySelector(".followup-shell");
+  shell?.classList.toggle("hidden", !showFollowup);
   els.callbackFollowup.classList.toggle("hidden", !isCallback);
   els.meetingFollowup.classList.toggle("hidden", !isBooked);
-  document.querySelector(".followup-shell")?.classList.toggle("is-collapsed", state.followupCollapsed);
+  shell?.classList.toggle("is-collapsed", showFollowup && state.followupCollapsed);
   els.followupCollapseBtn?.setAttribute("aria-expanded", String(!state.followupCollapsed));
   if (!isCallback) {
     els.callbackInput.value = "";
@@ -2245,6 +2286,8 @@ async function finalizeActiveCapture() {
 
 async function selectOutcome(outcome) {
   state.selectedOutcome = outcome;
+  state.outcomeBranch = outcomeBranchByOutcome[outcome] || state.outcomeBranch || "no_contact";
+  if (["callback", "booked"].includes(outcome)) state.followupCollapsed = false;
   state.outcomeDirty = true;
   if (outcome === "callback" && !els.callbackInput.value) {
     setFollowupDate(els.callbackInput, els.callbackTimeSelect, 1, false);
@@ -2647,6 +2690,11 @@ function bindEvents() {
   els.stopCallBtn.addEventListener("click", endCurrentAttempt);
   document.querySelectorAll(".outcome-btn").forEach((button) => {
     button.addEventListener("click", () => selectOutcome(button.dataset.outcome));
+  });
+  document.querySelectorAll("[data-outcome-branch]").forEach((button) => {
+    button.addEventListener("click", () => {
+      setOutcomeBranch(button.dataset.outcomeBranch || "no_contact");
+    });
   });
   els.clearOutcomeBtn.addEventListener("click", clearOutcomeStatus);
   els.prevBtn.addEventListener("click", previousLead);
