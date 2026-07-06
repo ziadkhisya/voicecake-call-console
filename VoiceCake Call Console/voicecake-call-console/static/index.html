@@ -444,16 +444,19 @@
           <aside class="stats-panel console-stats-panel">
             <div class="stats-head">
               <div>
-                <h2>Today's performance</h2>
+                <h2>Performance</h2>
                 <span id="statsSubtitle">No calls logged</span>
               </div>
-              <select id="statsRange" aria-label="Stats period">
-                <option value="today">Today</option>
-                <option value="yesterday">Yesterday</option>
-                <option value="this_week">This week</option>
-                <option value="last_week">Last week</option>
-                <option value="all">All time</option>
-              </select>
+              <div class="stats-controls">
+                <select id="statsRange" aria-label="Stats period">
+                  <option value="today">Today</option>
+                  <option value="yesterday">Yesterday</option>
+                  <option value="this_week">This week</option>
+                  <option value="last_week">Last week</option>
+                  <option value="all">All time</option>
+                </select>
+                <button id="statsRefreshBtn" class="stats-refresh-btn" type="button" aria-label="Refresh performance">Refresh</button>
+              </div>
             </div>
 
             <div class="stats-grid">
@@ -506,7 +509,7 @@
 
             <div class="funnel-card">
               <div class="outcome-summary-head">
-                <span>Funnel today</span>
+                <span id="funnelTitle">Funnel</span>
                 <a href="/kpis">Open KPIs</a>
               </div>
               <div class="funnel-row">
@@ -623,7 +626,7 @@
     </div>
 
     <script src="/static/shell.js?v=20260705-sidebar-v1"></script>
-    <script src="/static/app.js?v=20260705-lead-contact-v5"></script>
+    <script src="/static/app.js?v=20260706-performance-refresh-v1"></script>
   </body>
 </html>
 

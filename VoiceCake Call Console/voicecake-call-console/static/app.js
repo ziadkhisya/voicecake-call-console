@@ -45,6 +45,8 @@ const state = {
   noteAttachmentName: "",
   followupSaveTimer: null,
   outcomeSavePending: false,
+  statsPayload: null,
+  statsRefreshing: false,
 };
 
 const els = {
@@ -143,6 +145,7 @@ const els = {
   modalHistoryAddress: document.querySelector("#modalHistoryAddress"),
   leadHistoryList: document.querySelector("#leadHistoryList"),
   statsRange: document.querySelector("#statsRange"),
+  statsRefreshBtn: document.querySelector("#statsRefreshBtn"),
   statsSubtitle: document.querySelector("#statsSubtitle"),
   statTotalCalls: document.querySelector("#statTotalCalls"),
   statResponses: document.querySelector("#statResponses"),
@@ -176,6 +179,7 @@ const els = {
   funnelBooked: document.querySelector("#funnelBooked"),
   funnelBookedBar: document.querySelector("#funnelBookedBar"),
   funnelBookedRate: document.querySelector("#funnelBookedRate"),
+  funnelTitle: document.querySelector("#funnelTitle"),
   sessionProgressBar: document.querySelector("#sessionProgressBar"),
   sessionProgressText: document.querySelector("#sessionProgressText"),
   qualityRecording: document.querySelector("#qualityRecording"),
@@ -1075,6 +1079,26 @@ function dateRangeForPeriod(period) {
   return { from: null, to: null, label: "All time" };
 }
 
+function localDateParam(date) {
+  if (!date) return "";
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function statsKpiQuery(period) {
+  const range = dateRangeForPeriod(period);
+  const params = new URLSearchParams({ period: "day" });
+  if (!range.from || !range.to) {
+    params.set("range", "all_time");
+    params.set("allTime", "1");
+    return { range, query: params.toString() };
+  }
+  const inclusiveTo = new Date(range.to.getTime() - 1);
+  params.set("from", localDateParam(range.from));
+  params.set("to", localDateParam(inclusiveTo));
+  return { range, query: params.toString() };
+}
+
 function logDate(log) {
   const date = new Date(log.createdAt);
   return Number.isNaN(date.getTime()) ? null : date;
@@ -1291,10 +1315,92 @@ function setFunnelRow(countEl, barEl, rateEl, value, total) {
   if (rateEl) rateEl.textContent = rate(value, total);
 }
 
+function renderOutcomeMixFromKpis(rows) {
+  if (!rows?.length) {
+    const empty = document.createElement("div");
+    empty.className = "outcome-summary-empty";
+    empty.textContent = "No outcomes in this period.";
+    els.outcomeSummaryList.replaceChildren(empty);
+    return;
+  }
+  const max = Math.max(...rows.map((row) => Number(row.count) || 0), 1);
+  const fragment = document.createDocumentFragment();
+  rows.slice(0, 8).forEach((row) => {
+    const count = Number(row.count) || 0;
+    const item = document.createElement("div");
+    item.className = "outcome-summary-row";
+    const label = document.createElement("span");
+    label.textContent = row.label || outcomeLabels[row.key] || row.key || "Unknown";
+    const value = document.createElement("strong");
+    value.textContent = String(count);
+    const bar = document.createElement("i");
+    bar.style.width = `${Math.max(8, (count / max) * 100)}%`;
+    item.append(label, value, bar);
+    fragment.append(item);
+  });
+  els.outcomeSummaryList.replaceChildren(fragment);
+}
+
+function renderStatsFromKpis(payload, range) {
+  const summary = payload.summary || {};
+  const stats = {
+    totalCalls: Number(summary.totalCalls) || 0,
+    responses: Number(summary.responses) || 0,
+    callbacks: Number(summary.callbacks) || 0,
+    gatekeepers: Number(summary.gatekeepers) || 0,
+    decisionMakers: Number(summary.dmReached) || 0,
+    pitched: Number(summary.pitched) || 0,
+    resonated: Number(summary.resonated) || 0,
+    conversations: Number(summary.dmReached) || 0,
+    booked: Number(summary.booked) || 0,
+  };
+
+  els.statsSubtitle.textContent = `${range.label} · global · ${stats.totalCalls} logged call${stats.totalCalls === 1 ? "" : "s"}`;
+  if (els.funnelTitle) els.funnelTitle.textContent = `${range.label} funnel`;
+  setStat(els.statTotalCalls, els.rateTotalCalls, stats.totalCalls, "Logged attempts");
+  setStat(els.statResponses, els.rateResponses, stats.responses, `${rate(stats.responses, stats.totalCalls)} of calls`);
+  setStat(els.statCallbacks, els.rateCallbacks, stats.callbacks, `${rate(stats.callbacks, stats.responses)} of responses`);
+  setStat(els.statGatekeepers, els.rateGatekeepers, stats.gatekeepers, `${rate(stats.gatekeepers, stats.responses)} of responses`);
+  setStat(
+    els.statDecisionMakers,
+    els.rateDecisionMakers,
+    stats.decisionMakers,
+    `${rate(stats.decisionMakers, stats.responses)} of responses`,
+  );
+  setStat(els.statPitched, els.ratePitched, stats.pitched, `${rate(stats.pitched, stats.decisionMakers)} of DM reached`);
+  setStat(els.statResonated, els.rateResonated, stats.resonated, `${rate(stats.resonated, stats.pitched)} of pitched`);
+  setStat(
+    els.statConversations,
+    els.rateConversations,
+    stats.conversations,
+    `${rate(stats.conversations, stats.decisionMakers)} of DM reached`,
+  );
+  setStat(els.statBooked, els.rateBooked, stats.booked, `${rate(stats.booked, stats.pitched)} of pitched`);
+
+  if (els.funnelTotal) els.funnelTotal.textContent = String(stats.totalCalls);
+  setFunnelRow(els.funnelResponses, els.funnelResponsesBar, els.funnelResponsesRate, stats.responses, stats.totalCalls);
+  setFunnelRow(els.funnelDm, els.funnelDmBar, els.funnelDmRate, stats.decisionMakers, stats.responses);
+  setFunnelRow(els.funnelPitched, els.funnelPitchedBar, els.funnelPitchedRate, stats.pitched, stats.decisionMakers);
+  setFunnelRow(els.funnelBooked, els.funnelBookedBar, els.funnelBookedRate, stats.booked, stats.pitched);
+
+  const dailyTarget = state.campaign?.progress?.dailyTarget || state.campaign?.dailyTarget || 200;
+  const progressTotal = Math.max(1, dailyTarget);
+  const sessionPercent = Math.max(0, Math.min(100, (stats.totalCalls / progressTotal) * 100));
+  if (els.sessionProgressBar) els.sessionProgressBar.style.setProperty("--value", `${sessionPercent}%`);
+  if (els.sessionProgressText) els.sessionProgressText.textContent = `${stats.totalCalls} / ${progressTotal}`;
+
+  renderOutcomeMixFromKpis(payload.breakdowns?.outcomes || []);
+}
+
 function renderStats() {
   if (!els.statsRange) return;
 
   const { logs, range } = logsForStatsPeriod();
+  if (state.statsPayload?.period === els.statsRange.value) {
+    renderStatsFromKpis(state.statsPayload.payload, range);
+    return;
+  }
+
   const callLogs = logs.filter((log) => log.outcome !== "skipped");
   const outcomeCounts = new Map();
   const stats = {
@@ -1314,7 +1420,8 @@ function renderStats() {
     outcomeCounts.set(key, (outcomeCounts.get(key) || 0) + 1);
   }
 
-  els.statsSubtitle.textContent = `${range.label} · ${callLogs.length} logged call${callLogs.length === 1 ? "" : "s"}`;
+  els.statsSubtitle.textContent = `${range.label} · global · ${callLogs.length} logged call${callLogs.length === 1 ? "" : "s"}`;
+  if (els.funnelTitle) els.funnelTitle.textContent = `${range.label} funnel`;
   setStat(els.statTotalCalls, els.rateTotalCalls, stats.totalCalls, "Logged attempts");
   setStat(els.statResponses, els.rateResponses, stats.responses, `${rate(stats.responses, stats.totalCalls)} of calls`);
   setStat(els.statCallbacks, els.rateCallbacks, stats.callbacks, `${rate(stats.callbacks, stats.responses)} of responses`);
@@ -1598,6 +1705,7 @@ async function refreshConsoleData({ quiet = true } = {}) {
   const selectedId = state.currentLead?.id || "";
   try {
     await refreshState();
+    await refreshPerformanceStats({ quiet: true });
     await loadCampaigns({ keepSelection: true });
     filterLeads();
     if (selectedId) {
@@ -1608,6 +1716,32 @@ async function refreshConsoleData({ quiet = true } = {}) {
     render();
   } catch (error) {
     if (!quiet) showError(error.message);
+  }
+}
+
+async function refreshPerformanceStats({ quiet = true } = {}) {
+  if (!els.statsRange || state.statsRefreshing) return;
+  const period = els.statsRange.value || "today";
+  const { query } = statsKpiQuery(period);
+  state.statsRefreshing = true;
+  if (els.statsRefreshBtn) {
+    els.statsRefreshBtn.disabled = true;
+    els.statsRefreshBtn.textContent = "Refreshing";
+  }
+  try {
+    const payload = await api(`/api/kpis?${query}`);
+    state.statsPayload = { period, payload, refreshedAt: Date.now() };
+    renderStats();
+  } catch (error) {
+    state.statsPayload = null;
+    renderStats();
+    if (!quiet) showError(error.message);
+  } finally {
+    state.statsRefreshing = false;
+    if (els.statsRefreshBtn) {
+      els.statsRefreshBtn.disabled = false;
+      els.statsRefreshBtn.textContent = "Refresh";
+    }
   }
 }
 
@@ -2441,7 +2575,14 @@ function bindEvents() {
     attachNoteReference(els.noteAttachmentInput.files?.[0]);
     els.noteAttachmentInput.value = "";
   });
-  els.statsRange?.addEventListener("change", renderStats);
+  els.statsRange?.addEventListener("change", () => {
+    state.statsPayload = null;
+    renderStats();
+    refreshPerformanceStats({ quiet: false }).catch(() => {});
+  });
+  els.statsRefreshBtn?.addEventListener("click", () => {
+    refreshPerformanceStats({ quiet: false }).catch(() => {});
+  });
   els.leadHistoryToggle?.addEventListener("click", () => {
     setHistoryModal(true);
   });
@@ -2538,6 +2679,7 @@ async function init() {
     await loadConfig();
     await loadCampaigns();
     await loadLeads();
+    await refreshPerformanceStats({ quiet: true });
     startLiveRefresh();
   } catch (error) {
     showError(error.message);

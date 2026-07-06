@@ -9150,6 +9150,13 @@ html[data-vc-theme="dark"] .console-v2-body .session-progress-line {
   align-items: start;
 }
 
+.console-v2-body .stats-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .console-v2-body .stats-head > div {
   min-width: 0;
 }
@@ -9163,6 +9170,29 @@ html[data-vc-theme="dark"] .console-v2-body .session-progress-line {
   display: block;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+.console-v2-body .stats-refresh-btn {
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--ref-line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.console-v2-body .stats-refresh-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.console-v2-body .stats-refresh-btn:disabled {
+  cursor: progress;
+  opacity: 0.65;
 }
 
 .console-v2-body .gatekeeper-detail-options {

@@ -2490,12 +2490,32 @@ def parse_iso_datetime(value: Any) -> datetime | None:
     text = str(value).strip()
     if not text:
         return None
-    try:
-        if text.endswith("Z"):
-            text = f"{text[:-1]}+00:00"
-        return datetime.fromisoformat(text)
-    except ValueError:
-        return None
+    candidates = [text]
+    if text.endswith("Z"):
+        candidates.append(f"{text[:-1]}+00:00")
+    if "/" in text:
+        candidates.append(text.replace("/", "-"))
+    for candidate in candidates:
+        try:
+            return datetime.fromisoformat(candidate)
+        except ValueError:
+            pass
+    for fmt in (
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%d",
+        "%m/%d/%Y %H:%M:%S",
+        "%m/%d/%Y %H:%M",
+        "%m/%d/%Y",
+        "%d/%m/%Y %H:%M:%S",
+        "%d/%m/%Y %H:%M",
+        "%d/%m/%Y",
+    ):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            pass
+    return None
 
 
 def callback_due_label(value: str) -> tuple[str, str]:
@@ -3390,9 +3410,14 @@ def kpi_group_label(key: str, period: str) -> str:
 def kpi_filter_params(query: dict[str, list[str]]) -> dict[str, Any]:
     today = local_today().date()
     default_from = (today - timedelta(days=29)).isoformat()
+    range_key = str(query.get("range", [""])[0] or "").strip().lower()
+    all_time = range_key in {"all", "all_time"} or str(query.get("allTime", [""])[0] or "").strip().lower() in {"1", "true", "yes"}
+    raw_from = str(query.get("from", [default_from])[0] or "").strip()
+    raw_to = str(query.get("to", [today.isoformat()])[0] or "").strip()
     return {
-        "from": date_text(query.get("from", [default_from])[0], default_from),
-        "to": date_text(query.get("to", [today.isoformat()])[0], today.isoformat()),
+        "from": "" if all_time else date_text(raw_from, default_from),
+        "to": "" if all_time else date_text(raw_to, today.isoformat()),
+        "allTime": all_time,
         "period": str(query.get("period", ["day"])[0] or "day"),
         "campaignId": str(query.get("campaignId", [""])[0] or ""),
         "sheet": str(query.get("sheet", [""])[0] or ""),
@@ -3778,10 +3803,18 @@ def kpis_payload(query: dict[str, list[str]]) -> dict[str, Any]:
         if kpi_log_matches(log, filters, lead_map, phone_types, from_date=start, to_date=end)
     ]
     counts = kpi_metric_counts(logs)
-    days = inclusive_days(filters["from"], filters["to"])
+    if filters.get("allTime"):
+        log_days = [
+            parsed.date()
+            for parsed in (parse_iso_datetime(log.get("createdAt")) for log in logs)
+            if parsed
+        ]
+        days = ((max(log_days) - min(log_days)).days + 1) if log_days else 1
+    else:
+        days = inclusive_days(filters["from"], filters["to"])
 
     previous_counts = kpi_metric_counts([])
-    if start and end:
+    if start and end and not filters.get("allTime"):
         span = max(1, (end.date() - start.date()).days + 1)
         previous_end = start - timedelta(days=1)
         previous_start = previous_end - timedelta(days=span - 1)
