@@ -75,26 +75,103 @@ WORKBOOK_CACHE: dict[str, Any] = {}
 TRANSCRIPTION_WORKER_STARTED = False
 TRANSCRIPTION_WORKER_LOCK = threading.Lock()
 
-GATEKEEPER_OUTCOMES = {"gatekeeper", "gatekeeper_dm_unavailable", "gatekeeper_took_message", "gatekeeper_requested_email"}
-
-AUTO_TRANSCRIBE_OUTCOMES = {
+GATEKEEPER_OUTCOMES = {
     "gatekeeper",
+    "gatekeeper_blocked_no_transfer",
     "gatekeeper_dm_unavailable",
     "gatekeeper_took_message",
     "gatekeeper_requested_email",
+    "gatekeeper_callback_time_given",
+    "gatekeeper_email_given",
+    "gatekeeper_message_taken",
+    "gatekeeper_transferred_dm_not_reached",
+    "ivr_phone_tree_blocked",
+    "asked_call_head_office",
+}
+
+CALLBACK_OUTCOMES = {"callback", "dm_reached_busy_callback", "gatekeeper_callback_time_given", "gatekeeper_email_given"}
+BOOKED_OUTCOMES = {"booked", "demo_discovery_booked"}
+DM_REACHED_OUTCOMES = {
     "dm_reached_no_pitch",
+    "dm_reached_busy_callback",
+    "dm_reached_wants_email_info",
+    "dm_reached_internal_review",
+    "dm_reached_already_has_solution",
+    "dm_reached_not_interested",
+    "dm_reached_ai_skeptical",
+    "dm_reached_bad_fit",
     "not_interested_before_pitch",
     "not_interested_after_pitch",
     "resonated_not_booked",
     "interested",
     "callback",
     "booked",
+    "demo_discovery_booked",
+    "not_interested",
+}
+PITCHED_OUTCOMES = {
+    "dm_reached_wants_email_info",
+    "dm_reached_internal_review",
+    "dm_reached_already_has_solution",
+    "dm_reached_not_interested",
+    "dm_reached_ai_skeptical",
+    "dm_reached_bad_fit",
+    "not_interested_after_pitch",
+    "resonated_not_booked",
+    "interested",
+    "callback",
+    "booked",
+    "demo_discovery_booked",
+    "not_interested",
+}
+RESONATED_OUTCOMES = {"resonated_not_booked", "interested", "callback", "booked", "demo_discovery_booked"}
+
+AUTO_TRANSCRIBE_OUTCOMES = {
+    "gatekeeper",
+    "gatekeeper_blocked_no_transfer",
+    "gatekeeper_dm_unavailable",
+    "gatekeeper_took_message",
+    "gatekeeper_requested_email",
+    "gatekeeper_callback_time_given",
+    "gatekeeper_email_given",
+    "gatekeeper_message_taken",
+    "gatekeeper_transferred_dm_not_reached",
+    "ivr_phone_tree_blocked",
+    "asked_call_head_office",
+    "dm_reached_no_pitch",
+    "dm_reached_busy_callback",
+    "dm_reached_wants_email_info",
+    "dm_reached_internal_review",
+    "dm_reached_already_has_solution",
+    "dm_reached_not_interested",
+    "dm_reached_ai_skeptical",
+    "dm_reached_bad_fit",
+    "not_interested_before_pitch",
+    "not_interested_after_pitch",
+    "resonated_not_booked",
+    "interested",
+    "callback",
+    "booked",
+    "demo_discovery_booked",
     "dnc",
     "wrong_dm_name",
     "disqualified",
 }
 
-SKIP_AUTO_TRANSCRIBE_OUTCOMES = {"no_answer", "voicemail", "busy", "wrong_number", "number_not_in_service", "number_not_working", "skipped"}
+SKIP_AUTO_TRANSCRIBE_OUTCOMES = {
+    "not_called",
+    "no_answer",
+    "voicemail",
+    "busy",
+    "hung_up_disconnected",
+    "connection_issue_call_failed",
+    "wrong_number",
+    "number_not_in_service",
+    "number_not_working",
+    "bad_lead_no_contact_path",
+    "duplicate_remove",
+    "skipped",
+}
 GROQ_TRANSCRIPTION_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 LOCAL_MODEL_MAP = {
     "large-v3": "large-v3",
@@ -103,25 +180,45 @@ LOCAL_MODEL_MAP = {
 }
 
 OUTCOME_LABELS = {
+    "not_called": "Not Called",
     "no_answer": "No answer",
-    "voicemail": "Voicemail",
+    "voicemail": "Voicemail / Answer Machine",
     "busy": "Busy",
+    "hung_up_disconnected": "Hung Up / Disconnected",
+    "connection_issue_call_failed": "Connection Issue / Call Failed",
     "gatekeeper": "Gatekeeper",
+    "gatekeeper_blocked_no_transfer": "Gatekeeper - Blocked / No Transfer",
     "gatekeeper_dm_unavailable": "Gatekeeper - DM unavailable",
     "gatekeeper_took_message": "Gatekeeper - took message",
     "gatekeeper_requested_email": "Gatekeeper - asked for email",
+    "gatekeeper_callback_time_given": "Gatekeeper - Callback Time Given",
+    "gatekeeper_email_given": "Gatekeeper - Email Given / Send Info",
+    "gatekeeper_message_taken": "Gatekeeper - Message Taken",
+    "gatekeeper_transferred_dm_not_reached": "Gatekeeper - Transferred / DM Not Reached",
+    "ivr_phone_tree_blocked": "IVR / Bot / Phone Tree Blocked",
+    "asked_call_head_office": "Asked To Call Head Office / Main Office",
     "dm_reached_no_pitch": "DM reached, no pitch",
+    "dm_reached_busy_callback": "DM Reached - Busy / Call Back",
+    "dm_reached_wants_email_info": "DM Reached - Wants Email / Info First",
+    "dm_reached_internal_review": "DM Reached - Needs Internal Review / Partner Approval",
+    "dm_reached_already_has_solution": "DM Reached - Already Has Solution",
+    "dm_reached_not_interested": "DM Reached - Not Interested",
+    "dm_reached_ai_skeptical": "DM Reached - AI Skeptical / Against AI",
+    "dm_reached_bad_fit": "DM Reached - Bad Fit / Too Small",
     "not_interested_before_pitch": "Not interested before pitch",
     "not_interested_after_pitch": "Not interested after pitch",
     "resonated_not_booked": "Resonated, not booked",
     "interested": "Interested",
     "callback": "Callback",
     "booked": "Booked",
+    "demo_discovery_booked": "Demo / Discovery Booked",
     "not_interested": "Not interested",
     "dnc": "DNC",
     "wrong_number": "Wrong number",
-    "number_not_in_service": "Number not working",
+    "number_not_in_service": "Number not in service",
     "number_not_working": "Number not working",
+    "bad_lead_no_contact_path": "Bad Lead / No Contact Path",
+    "duplicate_remove": "Duplicate / Remove",
     "wrong_dm_name": "Wrong DM name",
     "disqualified": "Disqualified",
     "skipped": "Skipped",
@@ -230,13 +327,20 @@ CANONICAL_PHONE_FIELDS = (
 
 TERMINAL_OUTCOMES = {
     "booked",
+    "demo_discovery_booked",
     "not_interested",
     "not_interested_before_pitch",
     "not_interested_after_pitch",
+    "dm_reached_not_interested",
+    "dm_reached_already_has_solution",
+    "dm_reached_ai_skeptical",
+    "dm_reached_bad_fit",
     "dnc",
     "wrong_number",
     "number_not_in_service",
     "number_not_working",
+    "bad_lead_no_contact_path",
+    "duplicate_remove",
     "wrong_dm_name",
     "disqualified",
 }
@@ -2540,22 +2644,22 @@ def computed_next_action(
     if manual_action:
         return {"key": manual_action, "label": manual_action, "tone": "manual", "at": manual_at}
 
-    if meeting_at or last_outcome == "booked":
+    if meeting_at or last_outcome in BOOKED_OUTCOMES:
         return {"key": "booked", "label": "Booked", "tone": "positive", "at": meeting_at}
-    if last_outcome in {"dnc", "wrong_number", "number_not_in_service", "number_not_working", "disqualified", "not_interested", "not_interested_after_pitch"}:
+    if last_outcome in TERMINAL_OUTCOMES:
         return {"key": "closed", "label": "Closed", "tone": "negative", "at": ""}
-    if callback_at or last_outcome == "callback":
+    if callback_at or last_outcome in CALLBACK_OUTCOMES:
         label, tone = callback_due_label(callback_at)
         return {"key": "callback", "label": label, "tone": tone, "at": callback_at}
     if not callable_lead:
         return {"key": "missing_phone", "label": "Needs phone", "tone": "negative", "at": ""}
-    if last_outcome in {"resonated_not_booked", "interested"}:
+    if last_outcome in {"resonated_not_booked", "interested", "dm_reached_wants_email_info", "dm_reached_internal_review"}:
         return {"key": "send_proof", "label": "Send proof", "tone": "positive", "at": ""}
     if last_outcome == "dm_reached_no_pitch":
         return {"key": "dm_followup", "label": "Reconnect with DM", "tone": "warm", "at": ""}
-    if last_outcome == "gatekeeper":
+    if last_outcome in GATEKEEPER_OUTCOMES:
         return {"key": "gatekeeper_retry", "label": "Try around GK", "tone": "warm", "at": ""}
-    if last_outcome in {"no_answer", "voicemail", "busy"}:
+    if last_outcome in {"not_called", "no_answer", "voicemail", "busy", "hung_up_disconnected", "connection_issue_call_failed"}:
         return {"key": "retry", "label": "Retry", "tone": "neutral", "at": ""}
     if attempts <= 0:
         return {"key": "call_now", "label": "Call now", "tone": "positive", "at": ""}
@@ -2579,11 +2683,11 @@ def priority_payload(
         score += 20
     if attempts == 0:
         score += 8
-    if last_outcome == "callback":
+    if last_outcome in CALLBACK_OUTCOMES:
         score += 28
     if callback_at and callback_due_label(callback_at)[1] == "urgent":
         score += 18
-    if last_outcome in {"resonated_not_booked", "interested"}:
+    if last_outcome in {"resonated_not_booked", "interested", "dm_reached_wants_email_info", "dm_reached_internal_review"}:
         score += 24
     if last_outcome == "dm_reached_no_pitch":
         score += 14
@@ -2612,13 +2716,13 @@ def priority_payload(
 
 def recycling_queue_for_log(log: dict[str, Any]) -> dict[str, str]:
     outcome = str(log.get("outcome") or "")
-    if outcome in {"no_answer", "voicemail", "busy"}:
+    if outcome in {"not_called", "no_answer", "voicemail", "busy", "hung_up_disconnected", "connection_issue_call_failed"}:
         return {"key": "retry", "label": "Retry queue"}
-    if outcome == "callback":
+    if outcome in CALLBACK_OUTCOMES:
         return {"key": "callbacks", "label": "Callback queue"}
-    if outcome == "gatekeeper":
+    if outcome in GATEKEEPER_OUTCOMES:
         return {"key": "gatekeeper", "label": "Gatekeeper queue"}
-    if outcome in {"resonated_not_booked", "interested"}:
+    if outcome in {"resonated_not_booked", "interested", "dm_reached_wants_email_info", "dm_reached_internal_review"}:
         return {"key": "proof", "label": "Proof follow-up"}
     if outcome == "dm_reached_no_pitch":
         return {"key": "dm_followup", "label": "DM follow-up"}
@@ -2895,8 +2999,8 @@ def leads_dashboard_payload() -> dict[str, Any]:
             "callableLeads": sum(1 for lead in all_enriched if lead.get("callable")),
             "attemptedLeads": sum(1 for lead in all_enriched if int(lead.get("attempts") or 0) > 0),
             "freshLeads": sum(1 for lead in all_enriched if int(lead.get("attempts") or 0) == 0),
-            "callbacks": sum(1 for lead in all_enriched if lead.get("lastOutcome") == "callback"),
-            "booked": sum(1 for lead in all_enriched if lead.get("lastOutcome") == "booked"),
+            "callbacks": sum(1 for lead in all_enriched if lead.get("lastOutcome") in CALLBACK_OUTCOMES),
+            "booked": sum(1 for lead in all_enriched if lead.get("lastOutcome") in BOOKED_OUTCOMES),
         },
     }
 
@@ -3080,7 +3184,7 @@ def lead_matches_campaign_filters(lead: dict[str, Any], filters: dict[str, Any])
         matches_type = False
         if "fresh" in lead_types and attempts == 0:
             matches_type = True
-        if "callbacks" in lead_types and (action == "callback" or last_outcome == "callback"):
+        if "callbacks" in lead_types and (action == "callback" or last_outcome in CALLBACK_OUTCOMES):
             matches_type = True
         if "retry" in lead_types and action in {"retry", "gatekeeper_retry", "dm_followup", "send_proof"}:
             matches_type = True
@@ -3227,7 +3331,20 @@ def create_campaign(payload: dict[str, Any]) -> dict[str, Any]:
     return campaign_detail_payload(campaign["id"])
 
 
-NO_RESPONSE_OUTCOMES = {"no_answer", "voicemail", "busy", "number_not_in_service", "number_not_working", "skipped"}
+NO_RESPONSE_OUTCOMES = {
+    "not_called",
+    "no_answer",
+    "voicemail",
+    "busy",
+    "hung_up_disconnected",
+    "connection_issue_call_failed",
+    "wrong_number",
+    "number_not_in_service",
+    "number_not_working",
+    "bad_lead_no_contact_path",
+    "duplicate_remove",
+    "skipped",
+}
 
 
 def log_local_date(log: dict[str, Any]) -> str:
@@ -3244,13 +3361,13 @@ def campaign_progress(campaign: dict[str, Any], logs: list[dict[str, Any]]) -> d
     today_logs = [log for log in call_logs if log_local_date(log) == today_text]
     selected_count = safe_int(campaign.get("selectedCount"))
     unique_called = len({log.get("leadId") for log in call_logs if log.get("leadId")})
-    callbacks = [log for log in call_logs if log.get("outcome") == "callback"]
+    callbacks = [log for log in call_logs if log.get("outcome") in CALLBACK_OUTCOMES]
     callback_leads = {log.get("leadId") for log in callbacks if log.get("leadId")}
     callbacks_completed = len(
         {
             lead_id
             for lead_id in callback_leads
-            if any(log.get("leadId") == lead_id and log.get("outcome") not in {"callback", "skipped"} for log in call_logs)
+            if any(log.get("leadId") == lead_id and log.get("outcome") not in CALLBACK_OUTCOMES | {"skipped"} for log in call_logs)
         }
     )
     return {
@@ -3264,11 +3381,11 @@ def campaign_progress(campaign: dict[str, Any], logs: list[dict[str, Any]]) -> d
         "responses": len([log for log in call_logs if log.get("outcome") not in NO_RESPONSE_OUTCOMES]),
         "callbacks": len(callbacks),
         "callbacksCompleted": callbacks_completed,
-        "booked": len([log for log in call_logs if log.get("outcome") == "booked"]),
+        "booked": len([log for log in call_logs if log.get("outcome") in BOOKED_OUTCOMES]),
         "gatekeepers": len([log for log in call_logs if log.get("outcome") in GATEKEEPER_OUTCOMES]),
-        "dmReached": len([log for log in call_logs if log.get("outcome") in {"dm_reached_no_pitch", "not_interested_before_pitch", "not_interested_after_pitch", "resonated_not_booked", "interested", "callback", "booked"}]),
-        "pitched": len([log for log in call_logs if log.get("outcome") in {"not_interested_after_pitch", "resonated_not_booked", "interested", "callback", "booked"}]),
-        "resonated": len([log for log in call_logs if log.get("outcome") in {"resonated_not_booked", "interested", "callback", "booked"}]),
+        "dmReached": len([log for log in call_logs if log.get("outcome") in DM_REACHED_OUTCOMES]),
+        "pitched": len([log for log in call_logs if log.get("outcome") in PITCHED_OUTCOMES]),
+        "resonated": len([log for log in call_logs if log.get("outcome") in RESONATED_OUTCOMES]),
         "startDate": campaign.get("startDate"),
         "endDate": campaign.get("endDate"),
         "isActiveToday": campaign_active_today(campaign),
@@ -3337,26 +3454,10 @@ def update_campaign_status(payload: dict[str, Any]) -> dict[str, Any]:
     return campaign_detail_payload(campaign_id)
 
 
-KPI_NO_RESPONSE_OUTCOMES = {"no_answer", "voicemail", "busy", "number_not_in_service", "number_not_working"}
-KPI_DM_REACHED_OUTCOMES = {
-    "dm_reached_no_pitch",
-    "not_interested_before_pitch",
-    "not_interested_after_pitch",
-    "resonated_not_booked",
-    "interested",
-    "callback",
-    "booked",
-    "not_interested",
-}
-KPI_PITCHED_OUTCOMES = {
-    "not_interested_after_pitch",
-    "resonated_not_booked",
-    "interested",
-    "callback",
-    "booked",
-    "not_interested",
-}
-KPI_RESONATED_OUTCOMES = {"resonated_not_booked", "interested", "callback", "booked"}
+KPI_NO_RESPONSE_OUTCOMES = NO_RESPONSE_OUTCOMES - {"skipped"}
+KPI_DM_REACHED_OUTCOMES = DM_REACHED_OUTCOMES
+KPI_PITCHED_OUTCOMES = PITCHED_OUTCOMES
+KPI_RESONATED_OUTCOMES = RESONATED_OUTCOMES
 
 
 def kpi_percent(part: int | float, total: int | float) -> float:
@@ -3484,8 +3585,8 @@ def kpi_metric_counts(logs: list[dict[str, Any]]) -> dict[str, Any]:
     dm_reached = len([log for log in call_logs if log.get("outcome") in KPI_DM_REACHED_OUTCOMES])
     pitched = len([log for log in call_logs if log.get("outcome") in KPI_PITCHED_OUTCOMES])
     resonated = len([log for log in call_logs if log.get("outcome") in KPI_RESONATED_OUTCOMES])
-    booked = len([log for log in call_logs if log.get("outcome") == "booked"])
-    callbacks = [log for log in call_logs if log.get("outcome") == "callback" or log.get("callbackAt")]
+    booked = len([log for log in call_logs if log.get("outcome") in BOOKED_OUTCOMES])
+    callbacks = [log for log in call_logs if log.get("outcome") in CALLBACK_OUTCOMES or log.get("callbackAt")]
     callback_completed = 0
     for callback in callbacks:
         callback_lead = callback.get("leadId")
@@ -3494,7 +3595,7 @@ def kpi_metric_counts(logs: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         if any(
             log.get("leadId") == callback_lead
-            and log.get("outcome") not in {"callback", "skipped"}
+            and log.get("outcome") not in CALLBACK_OUTCOMES | {"skipped"}
             and (parse_iso_datetime(log.get("createdAt")) or callback_time) > callback_time
             for log in call_logs
         ):
@@ -3521,7 +3622,7 @@ def kpi_metric_counts(logs: list[dict[str, Any]]) -> dict[str, Any]:
         "dmReached": dm_reached,
         "pitched": pitched,
         "notInterestedBeforePitch": len([log for log in call_logs if log.get("outcome") == "not_interested_before_pitch"]),
-        "notInterestedAfterPitch": len([log for log in call_logs if log.get("outcome") in {"not_interested_after_pitch", "not_interested"}]),
+        "notInterestedAfterPitch": len([log for log in call_logs if log.get("outcome") in {"not_interested_after_pitch", "not_interested", "dm_reached_not_interested"}]),
         "resonated": resonated,
         "resonatedNotBooked": len([log for log in call_logs if log.get("outcome") == "resonated_not_booked"]),
         "booked": booked,

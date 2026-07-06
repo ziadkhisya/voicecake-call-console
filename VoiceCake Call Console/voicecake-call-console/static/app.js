@@ -14,7 +14,7 @@ const state = {
   lastActionMessage: "",
   lastActionTone: "idle",
   selectedOutcome: "",
-  outcomeBranch: "no_contact",
+  outcomeBranch: "call_status",
   lastAttemptDurationSec: "",
   timerInterval: null,
   recordingDelayMs: 5000,
@@ -100,12 +100,16 @@ const els = {
   notesInput: document.querySelector("#notesInput"),
   callbackFollowup: document.querySelector("#callbackFollowup"),
   callbackInput: document.querySelector("#callbackInput"),
+  callbackDateBtn: document.querySelector("#callbackDateBtn"),
+  callbackCalendar: document.querySelector("#callbackCalendar"),
   callbackTodayBtn: document.querySelector("#callbackTodayBtn"),
   callbackTomorrowBtn: document.querySelector("#callbackTomorrowBtn"),
   callbackTimeSelect: document.querySelector("#callbackTimeSelect"),
   callbackReasonInput: document.querySelector("#callbackReasonInput"),
   meetingFollowup: document.querySelector("#meetingFollowup"),
   meetingInput: document.querySelector("#meetingInput"),
+  meetingDateBtn: document.querySelector("#meetingDateBtn"),
+  meetingCalendar: document.querySelector("#meetingCalendar"),
   meetingTodayBtn: document.querySelector("#meetingTodayBtn"),
   meetingTomorrowBtn: document.querySelector("#meetingTomorrowBtn"),
   meetingTimeSelect: document.querySelector("#meetingTimeSelect"),
@@ -201,36 +205,65 @@ const els = {
 
 const consolePrefsKey = "voicecake.console.preferences";
 const gatekeeperDetailOutcomes = new Set(["gatekeeper_dm_unavailable", "gatekeeper_took_message", "gatekeeper_requested_email"]);
+const callbackOutcomes = new Set(["callback", "dm_reached_busy_callback", "gatekeeper_callback_time_given", "gatekeeper_email_given"]);
+const meetingOutcomes = new Set(["booked", "demo_discovery_booked"]);
 
 const terminalOutcomes = new Set([
   "booked",
+  "demo_discovery_booked",
   "not_interested",
   "not_interested_before_pitch",
   "not_interested_after_pitch",
+  "dm_reached_not_interested",
+  "dm_reached_already_has_solution",
+  "dm_reached_ai_skeptical",
+  "dm_reached_bad_fit",
   "dnc",
   "wrong_number",
   "number_not_in_service",
   "number_not_working",
+  "bad_lead_no_contact_path",
+  "duplicate_remove",
   "disqualified",
 ]);
 const outcomeLabels = {
+  not_called: "Not Called",
   no_answer: "No answer",
-  voicemail: "Voicemail",
+  voicemail: "Voicemail / Answer Machine",
   busy: "Busy",
+  hung_up_disconnected: "Hung Up / Disconnected",
+  connection_issue_call_failed: "Connection Issue / Call Failed",
   gatekeeper: "Gatekeeper",
+  gatekeeper_blocked_no_transfer: "Gatekeeper - Blocked / No Transfer",
   gatekeeper_dm_unavailable: "GK DM unavailable",
+  gatekeeper_callback_time_given: "Gatekeeper - Callback Time Given",
+  gatekeeper_email_given: "Gatekeeper - Email Given / Send Info",
+  gatekeeper_message_taken: "Gatekeeper - Message Taken",
+  gatekeeper_transferred_dm_not_reached: "Gatekeeper - Transferred / DM Not Reached",
+  ivr_phone_tree_blocked: "IVR / Bot / Phone Tree Blocked",
+  asked_call_head_office: "Asked To Call Head Office / Main Office",
   dm_reached_no_pitch: "DM reached, no pitch",
+  dm_reached_busy_callback: "DM Reached - Busy / Call Back",
+  dm_reached_wants_email_info: "DM Reached - Wants Email / Info First",
+  dm_reached_internal_review: "DM Reached - Needs Internal Review / Partner Approval",
+  dm_reached_already_has_solution: "DM Reached - Already Has Solution",
+  dm_reached_not_interested: "DM Reached - Not Interested",
+  dm_reached_ai_skeptical: "DM Reached - AI Skeptical / Against AI",
+  dm_reached_bad_fit: "DM Reached - Bad Fit / Too Small",
   not_interested_before_pitch: "Not interested before pitch",
   not_interested_after_pitch: "Not interested after pitch",
   resonated_not_booked: "Resonated, not booked",
   interested: "Interested",
   callback: "Callback",
   booked: "Booked",
+  demo_discovery_booked: "Demo / Discovery Booked",
   not_interested: "Not interested",
   dnc: "DNC",
   wrong_number: "Wrong number",
-  number_not_in_service: "Number not working",
+  number_not_in_service: "Number not in service",
   number_not_working: "Number not working",
+  bad_lead_no_contact_path: "Bad Lead / No Contact Path",
+  duplicate_remove: "Duplicate / Remove",
   wrong_dm_name: "Wrong DM name",
   gatekeeper_took_message: "GK took message",
   gatekeeper_requested_email: "GK asked email",
@@ -239,36 +272,83 @@ const outcomeLabels = {
 };
 
 const outcomeBranchByOutcome = {
-  no_answer: "no_contact",
-  voicemail: "no_contact",
-  wrong_number: "no_contact",
-  number_not_in_service: "no_contact",
-  number_not_working: "no_contact",
+  not_called: "call_status",
+  no_answer: "call_status",
+  voicemail: "call_status",
+  busy: "call_status",
+  hung_up_disconnected: "call_status",
+  connection_issue_call_failed: "call_status",
+  wrong_number: "bad_lead",
+  number_not_in_service: "bad_lead",
+  number_not_working: "bad_lead",
+  bad_lead_no_contact_path: "bad_lead",
+  duplicate_remove: "bad_lead",
   gatekeeper: "access",
+  gatekeeper_blocked_no_transfer: "access",
   gatekeeper_dm_unavailable: "access",
+  gatekeeper_transferred_dm_not_reached: "access",
+  ivr_phone_tree_blocked: "access",
+  asked_call_head_office: "access",
   gatekeeper_took_message: "access",
   gatekeeper_requested_email: "access",
-  dm_reached_no_pitch: "access",
-  not_interested_before_pitch: "pitch",
-  not_interested_after_pitch: "pitch",
-  wrong_dm_name: "pitch",
-  resonated_not_booked: "result",
-  interested: "result",
-  booked: "result",
-  not_interested: "pitch",
-  dnc: "admin",
-  disqualified: "admin",
+  dm_reached_no_pitch: "dm_reached",
+  dm_reached_busy_callback: "dm_reached",
+  dm_reached_wants_email_info: "dm_reached",
+  dm_reached_internal_review: "dm_reached",
+  wrong_dm_name: "dm_reached",
+  not_interested_before_pitch: "dm_reached",
+  not_interested_after_pitch: "pitch_result",
+  dm_reached_not_interested: "pitch_result",
+  dm_reached_already_has_solution: "pitch_result",
+  dm_reached_ai_skeptical: "pitch_result",
+  dm_reached_bad_fit: "pitch_result",
+  resonated_not_booked: "pitch_result",
+  interested: "pitch_result",
+  booked: "pitch_result",
+  demo_discovery_booked: "pitch_result",
+  not_interested: "pitch_result",
+  dnc: "bad_lead",
+  disqualified: "bad_lead",
   callback: "follow_up",
+  gatekeeper_callback_time_given: "follow_up",
+  gatekeeper_email_given: "follow_up",
+  gatekeeper_message_taken: "follow_up",
 };
 
-const noResponseOutcomes = new Set(["no_answer", "voicemail", "busy", "number_not_in_service", "number_not_working"]);
+const noResponseOutcomes = new Set([
+  "not_called",
+  "no_answer",
+  "voicemail",
+  "busy",
+  "hung_up_disconnected",
+  "connection_issue_call_failed",
+  "wrong_number",
+  "number_not_in_service",
+  "number_not_working",
+  "bad_lead_no_contact_path",
+  "duplicate_remove",
+]);
 const outcomeTraits = {
   gatekeeper: { response: true, gatekeeper: true },
+  gatekeeper_blocked_no_transfer: { response: true, gatekeeper: true },
   gatekeeper_dm_unavailable: { response: true, gatekeeper: true },
   gatekeeper_took_message: { response: true, gatekeeper: true, conversation: true },
   gatekeeper_requested_email: { response: true, gatekeeper: true, conversation: true },
+  gatekeeper_callback_time_given: { response: true, gatekeeper: true, callback: true, conversation: true },
+  gatekeeper_email_given: { response: true, gatekeeper: true, conversation: true },
+  gatekeeper_message_taken: { response: true, gatekeeper: true, conversation: true },
+  gatekeeper_transferred_dm_not_reached: { response: true, gatekeeper: true },
+  ivr_phone_tree_blocked: { response: true, gatekeeper: true },
+  asked_call_head_office: { response: true, gatekeeper: true },
   callback: { response: true, callback: true, decisionMaker: true, conversation: true },
   dm_reached_no_pitch: { response: true, decisionMaker: true },
+  dm_reached_busy_callback: { response: true, callback: true, decisionMaker: true, conversation: true },
+  dm_reached_wants_email_info: { response: true, decisionMaker: true, conversation: true },
+  dm_reached_internal_review: { response: true, decisionMaker: true, conversation: true },
+  dm_reached_already_has_solution: { response: true, decisionMaker: true, pitched: true, conversation: true },
+  dm_reached_not_interested: { response: true, decisionMaker: true, pitched: true, conversation: true },
+  dm_reached_ai_skeptical: { response: true, decisionMaker: true, pitched: true, conversation: true },
+  dm_reached_bad_fit: { response: true, decisionMaker: true, pitched: true, conversation: true },
   not_interested_before_pitch: { response: true, decisionMaker: true },
   not_interested_after_pitch: { response: true, decisionMaker: true, pitched: true, conversation: true },
   resonated_not_booked: {
@@ -286,8 +366,20 @@ const outcomeTraits = {
     conversation: true,
     booked: true,
   },
+  demo_discovery_booked: {
+    response: true,
+    decisionMaker: true,
+    pitched: true,
+    resonated: true,
+    conversation: true,
+    booked: true,
+  },
   dnc: { response: true },
-  wrong_number: { response: true },
+  hung_up_disconnected: {},
+  connection_issue_call_failed: {},
+  wrong_number: {},
+  bad_lead_no_contact_path: {},
+  duplicate_remove: {},
   number_not_in_service: {},
   number_not_working: {},
   wrong_dm_name: { response: true },
@@ -297,6 +389,14 @@ const outcomeTraits = {
   interested: { response: true, decisionMaker: true, pitched: true, resonated: true, conversation: true },
   not_interested: { response: true, decisionMaker: true, pitched: true, conversation: true },
 };
+
+function isCallbackOutcome(outcome) {
+  return callbackOutcomes.has(outcome);
+}
+
+function isMeetingOutcome(outcome) {
+  return meetingOutcomes.has(outcome);
+}
 
 function showError(message) {
   if (!message) {
@@ -503,6 +603,14 @@ function combineDateTime(dateText, timeText) {
   return `${dateText}T${timeText || "09:00"}`;
 }
 
+function datePart(input) {
+  return String(input?.value || "").split("T")[0] || input?.dataset.date || "";
+}
+
+function timePart(input) {
+  return String(input?.value || "").split("T")[1]?.slice(0, 5) || "";
+}
+
 function roundedNextTime() {
   const date = new Date();
   date.setMinutes(Math.ceil((date.getMinutes() + 10) / 15) * 15, 0, 0);
@@ -511,9 +619,9 @@ function roundedNextTime() {
 
 function populateTimeSelect(select) {
   if (!select) return;
-  const options = [new Option("Choose time", "")];
-  for (let hour = 7; hour <= 20; hour += 1) {
-    for (const minute of [0, 15, 30, 45]) {
+  const options = [new Option("Choose exact time", "")];
+  for (let hour = 6; hour <= 22; hour += 1) {
+    for (const minute of [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]) {
       const value = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
       options.push(new Option(value, value));
     }
@@ -521,25 +629,140 @@ function populateTimeSelect(select) {
   select.replaceChildren(...options);
 }
 
+function formatCalendarLabel(dateText) {
+  if (!dateText) return "Choose date";
+  const [year, month, day] = dateText.split("-").map(Number);
+  if (!year || !month || !day) return "Choose date";
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(year, month - 1, day));
+}
+
+function updateDateButton(input, button) {
+  if (!button) return;
+  button.textContent = formatCalendarLabel(datePart(input));
+}
+
 function syncTimeSelect(input, select) {
   if (!input || !select) return;
-  const time = String(input.value || "").split("T")[1]?.slice(0, 5) || "";
+  const time = timePart(input);
   select.value = [...select.options].some((option) => option.value === time) ? time : "";
+  if (input === els.callbackInput) updateDateButton(input, els.callbackDateBtn);
+  if (input === els.meetingInput) updateDateButton(input, els.meetingDateBtn);
 }
 
 function setFollowupDate(input, select, offsetDays = 0, shouldSave = true) {
   const date = new Date();
   date.setDate(date.getDate() + offsetDays);
-  const currentTime = String(input.value || "").split("T")[1]?.slice(0, 5) || select.value || roundedNextTime();
-  input.value = combineDateTime(localDateInput(date), currentTime);
+  input.dataset.date = localDateInput(date);
+  input.value = select.value ? combineDateTime(input.dataset.date, select.value) : "";
   syncTimeSelect(input, select);
   if (shouldSave) queueFollowupSave();
 }
 
 function setFollowupTime(input, select) {
-  const dateText = String(input.value || "").split("T")[0] || localDateInput();
-  input.value = combineDateTime(dateText, select.value || roundedNextTime());
+  const dateText = datePart(input);
+  input.value = dateText && select.value ? combineDateTime(dateText, select.value) : "";
+  if (dateText) input.dataset.date = dateText;
   syncTimeSelect(input, select);
+  queueFollowupSave();
+}
+
+function calendarMonthDate(input) {
+  const selected = datePart(input);
+  const [year, month] = selected ? selected.split("-").map(Number) : [];
+  const base = year && month ? new Date(year, month - 1, 1) : new Date();
+  return new Date(base.getFullYear(), base.getMonth(), 1);
+}
+
+function closeCalendars(except = null) {
+  [
+    [els.callbackCalendar, els.callbackDateBtn],
+    [els.meetingCalendar, els.meetingDateBtn],
+  ].forEach(([calendar, button]) => {
+    if (!calendar || calendar === except) return;
+    calendar.classList.add("hidden");
+    button?.setAttribute("aria-expanded", "false");
+  });
+}
+
+function renderCalendar(input, select, button, calendar) {
+  if (!input || !select || !button || !calendar) return;
+  const activeMonth = calendar.dataset.month
+    ? new Date(`${calendar.dataset.month}-01T00:00:00`)
+    : calendarMonthDate(input);
+  calendar.dataset.month = localDateInput(activeMonth).slice(0, 7);
+  const selectedDate = datePart(input);
+  const today = localDateInput();
+  const monthLabel = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(activeMonth);
+  const header = document.createElement("div");
+  header.className = "calendar-head";
+
+  const prev = document.createElement("button");
+  prev.type = "button";
+  prev.className = "calendar-nav-btn";
+  prev.dataset.calendarMove = "-1";
+  prev.setAttribute("aria-label", "Previous month");
+  prev.textContent = "<";
+
+  const title = document.createElement("strong");
+  title.textContent = monthLabel;
+
+  const next = document.createElement("button");
+  next.type = "button";
+  next.className = "calendar-nav-btn";
+  next.dataset.calendarMove = "1";
+  next.setAttribute("aria-label", "Next month");
+  next.textContent = ">";
+  header.append(prev, title, next);
+
+  const grid = document.createElement("div");
+  grid.className = "calendar-grid";
+  ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].forEach((day) => {
+    const label = document.createElement("span");
+    label.className = "calendar-weekday";
+    label.textContent = day;
+    grid.append(label);
+  });
+
+  const firstDay = new Date(activeMonth.getFullYear(), activeMonth.getMonth(), 1);
+  const offset = (firstDay.getDay() + 6) % 7;
+  const daysInMonth = new Date(activeMonth.getFullYear(), activeMonth.getMonth() + 1, 0).getDate();
+  for (let index = 0; index < offset; index += 1) {
+    grid.append(document.createElement("span"));
+  }
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const date = new Date(activeMonth.getFullYear(), activeMonth.getMonth(), day);
+    const value = localDateInput(date);
+    const dayButton = document.createElement("button");
+    dayButton.type = "button";
+    dayButton.className = "calendar-day-btn";
+    dayButton.dataset.date = value;
+    dayButton.textContent = String(day);
+    dayButton.classList.toggle("today", value === today);
+    dayButton.classList.toggle("selected", value === selectedDate);
+    grid.append(dayButton);
+  }
+  calendar.replaceChildren(header, grid);
+}
+
+function openCalendar(input, select, button, calendar) {
+  if (!input || !select || !button || !calendar) return;
+  closeCalendars(calendar);
+  calendar.dataset.month = datePart(input)?.slice(0, 7) || localDateInput().slice(0, 7);
+  renderCalendar(input, select, button, calendar);
+  calendar.classList.remove("hidden");
+  button.setAttribute("aria-expanded", "true");
+}
+
+function chooseCalendarDate(input, select, button, calendar, dateText) {
+  input.dataset.date = dateText;
+  input.value = select.value ? combineDateTime(dateText, select.value) : "";
+  updateDateButton(input, button);
+  closeCalendars();
   queueFollowupSave();
 }
 
@@ -796,7 +1019,7 @@ function ratingLabel(lead) {
 
 function isCallbackLead(lead) {
   const current = getLeadState(lead);
-  return current.lastOutcome === "callback";
+  return isCallbackOutcome(current.lastOutcome);
 }
 
 function hasImportedPriorActivity(lead) {
@@ -1020,8 +1243,10 @@ function renderCurrentLead() {
     els.addressValue.textContent = "-";
     els.notesInput.value = "";
     els.callbackInput.value = "";
+    els.callbackInput.dataset.date = "";
     els.callbackReasonInput.value = "";
     els.meetingInput.value = "";
+    els.meetingInput.dataset.date = "";
     els.meetingNoteInput.value = "";
     state.selectedOutcome = "";
     setLink(els.websiteLink, "", "Website");
@@ -1044,6 +1269,8 @@ function renderCurrentLead() {
   if (!preservePendingOutcome) {
     els.callbackInput.value = current.callbackAt || "";
     els.meetingInput.value = current.meetingAt || "";
+    els.callbackInput.dataset.date = datePart(els.callbackInput);
+    els.meetingInput.dataset.date = datePart(els.meetingInput);
     els.callbackReasonInput.value = "";
     els.meetingNoteInput.value = "";
     state.noteAttachmentName = "";
@@ -1176,10 +1403,10 @@ function dateLabel(value) {
 
 function callbackStatus(history, lead) {
   const current = getLeadState(lead);
-  const callbackLog = history.find((log) => log.callbackAt || log.outcome === "callback");
+  const callbackLog = history.find((log) => log.callbackAt || isCallbackOutcome(log.outcome));
   const callbackAt = current.callbackAt || callbackLog?.callbackAt || "";
   if (callbackAt) return `Callback due ${dateLabel(callbackAt) || callbackAt}`;
-  if (current.lastOutcome === "callback" || callbackLog?.outcome === "callback") return "Callback due not set";
+  if (isCallbackOutcome(current.lastOutcome) || isCallbackOutcome(callbackLog?.outcome)) return "Callback due not set";
   return "No callback set";
 }
 
@@ -1227,7 +1454,7 @@ function historyAttemptCard(log) {
   notes.textContent = log.notes || "No notes.";
 
   item.append(head, meta, notes);
-  if (log.callbackAt || log.meetingAt || log.outcome === "callback") {
+    if (log.callbackAt || log.meetingAt || isCallbackOutcome(log.outcome) || isMeetingOutcome(log.outcome)) {
     const followUp = document.createElement("div");
     followUp.className = "mini-history-followup";
     const callbackCopy = log.callbackAt ? `Callback: ${dateLabel(log.callbackAt) || log.callbackAt}` : "Callback: time not set";
@@ -1616,7 +1843,7 @@ function isGatekeeperOutcome(outcome) {
 }
 
 function setOutcomeBranch(branch) {
-  state.outcomeBranch = branch || "no_contact";
+  state.outcomeBranch = branch || "call_status";
   document.querySelectorAll("[data-outcome-branch]").forEach((button) => {
     const active = button.dataset.outcomeBranch === state.outcomeBranch;
     button.classList.toggle("active", active);
@@ -1628,7 +1855,7 @@ function setOutcomeBranch(branch) {
 }
 
 function renderOutcomeButtons() {
-  const selectedBranch = outcomeBranchByOutcome[state.selectedOutcome] || state.outcomeBranch || "no_contact";
+  const selectedBranch = outcomeBranchByOutcome[state.selectedOutcome] || state.outcomeBranch || "call_status";
   setOutcomeBranch(selectedBranch);
   document.querySelectorAll(".outcome-btn").forEach((button) => {
     const outcome = button.dataset.outcome || "";
@@ -1646,22 +1873,26 @@ function renderOutcomeButtons() {
 }
 
 function renderFollowupFields() {
-  const isCallback = state.selectedOutcome === "callback";
-  const isBooked = state.selectedOutcome === "booked";
+  const isCallback = isCallbackOutcome(state.selectedOutcome);
+  const isBooked = isMeetingOutcome(state.selectedOutcome);
   const showFollowup = isCallback || isBooked;
   const shell = document.querySelector(".followup-shell");
   shell?.classList.toggle("hidden", !showFollowup);
   els.callbackFollowup.classList.toggle("hidden", !isCallback);
   els.meetingFollowup.classList.toggle("hidden", !isBooked);
-  shell?.classList.toggle("is-collapsed", showFollowup && state.followupCollapsed);
-  els.followupCollapseBtn?.setAttribute("aria-expanded", String(!state.followupCollapsed));
+  shell?.classList.remove("is-collapsed");
+  els.followupCollapseBtn?.setAttribute("aria-expanded", "true");
   if (!isCallback) {
     els.callbackInput.value = "";
+    els.callbackInput.dataset.date = "";
     els.callbackReasonInput.value = "";
+    updateDateButton(els.callbackInput, els.callbackDateBtn);
   }
   if (!isBooked) {
     els.meetingInput.value = "";
+    els.meetingInput.dataset.date = "";
     els.meetingNoteInput.value = "";
+    updateDateButton(els.meetingInput, els.meetingDateBtn);
   }
   syncTimeSelect(els.callbackInput, els.callbackTimeSelect);
   syncTimeSelect(els.meetingInput, els.meetingTimeSelect);
@@ -2286,12 +2517,9 @@ async function finalizeActiveCapture() {
 
 async function selectOutcome(outcome) {
   state.selectedOutcome = outcome;
-  state.outcomeBranch = outcomeBranchByOutcome[outcome] || state.outcomeBranch || "no_contact";
-  if (["callback", "booked"].includes(outcome)) state.followupCollapsed = false;
+  state.outcomeBranch = outcomeBranchByOutcome[outcome] || state.outcomeBranch || "call_status";
+  if (isCallbackOutcome(outcome) || isMeetingOutcome(outcome)) state.followupCollapsed = false;
   state.outcomeDirty = true;
-  if (outcome === "callback" && !els.callbackInput.value) {
-    setFollowupDate(els.callbackInput, els.callbackTimeSelect, 1, false);
-  }
   queueNotesAutosave();
   try {
     if (state.callActive || state.recording || state.recordingScheduled || state.pendingRecording) {
@@ -2317,8 +2545,10 @@ async function clearOutcomeStatus() {
   state.selectedOutcome = "";
   state.outcomeDirty = false;
   els.callbackInput.value = "";
+  els.callbackInput.dataset.date = "";
   els.callbackReasonInput.value = "";
   els.meetingInput.value = "";
+  els.meetingInput.dataset.date = "";
   els.meetingNoteInput.value = "";
   queueNotesAutosave();
   setAttemptStatus("Outcome cleared. Notes were kept.", "idle");
@@ -2328,11 +2558,11 @@ function buildAttemptNotes() {
   const parts = [];
   const baseNote = els.notesInput.value.trim();
   if (baseNote) parts.push(baseNote);
-  if (state.selectedOutcome === "callback") {
+  if (isCallbackOutcome(state.selectedOutcome)) {
     const reason = els.callbackReasonInput.value.trim();
     if (reason) parts.push(`Callback reason: ${reason}`);
   }
-  if (state.selectedOutcome === "booked") {
+  if (isMeetingOutcome(state.selectedOutcome)) {
     const meetingNote = els.meetingNoteInput.value.trim();
     if (meetingNote) parts.push(`Meeting note: ${meetingNote}`);
   }
@@ -2352,7 +2582,7 @@ function queueFollowupSave() {
 async function persistFollowup() {
   const lead = state.currentLead;
   if (!lead || state.outcomeSavePending || !state.selectedOutcome) return;
-  if (!["callback", "booked"].includes(state.selectedOutcome)) return;
+  if (!isCallbackOutcome(state.selectedOutcome) && !isMeetingOutcome(state.selectedOutcome)) return;
   const current = getLeadState(lead);
   if (!current.lastOutcome) return;
   const result = await api("/api/lead-followup", {
@@ -2631,6 +2861,44 @@ function bindEvents() {
     renderRecordingStatus();
   });
   els.notesInput.addEventListener("input", queueNotesAutosave);
+  els.callbackDateBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openCalendar(els.callbackInput, els.callbackTimeSelect, els.callbackDateBtn, els.callbackCalendar);
+  });
+  els.meetingDateBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openCalendar(els.meetingInput, els.meetingTimeSelect, els.meetingDateBtn, els.meetingCalendar);
+  });
+  els.callbackCalendar?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const moveButton = event.target.closest("[data-calendar-move]");
+    if (moveButton) {
+      const current = new Date(`${els.callbackCalendar.dataset.month || localDateInput().slice(0, 7)}-01T00:00:00`);
+      current.setMonth(current.getMonth() + Number(moveButton.dataset.calendarMove || 0));
+      els.callbackCalendar.dataset.month = localDateInput(current).slice(0, 7);
+      renderCalendar(els.callbackInput, els.callbackTimeSelect, els.callbackDateBtn, els.callbackCalendar);
+      return;
+    }
+    const dayButton = event.target.closest("[data-date]");
+    if (dayButton) chooseCalendarDate(els.callbackInput, els.callbackTimeSelect, els.callbackDateBtn, els.callbackCalendar, dayButton.dataset.date);
+  });
+  els.meetingCalendar?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const moveButton = event.target.closest("[data-calendar-move]");
+    if (moveButton) {
+      const current = new Date(`${els.meetingCalendar.dataset.month || localDateInput().slice(0, 7)}-01T00:00:00`);
+      current.setMonth(current.getMonth() + Number(moveButton.dataset.calendarMove || 0));
+      els.meetingCalendar.dataset.month = localDateInput(current).slice(0, 7);
+      renderCalendar(els.meetingInput, els.meetingTimeSelect, els.meetingDateBtn, els.meetingCalendar);
+      return;
+    }
+    const dayButton = event.target.closest("[data-date]");
+    if (dayButton) chooseCalendarDate(els.meetingInput, els.meetingTimeSelect, els.meetingDateBtn, els.meetingCalendar, dayButton.dataset.date);
+  });
+  document.addEventListener("click", () => closeCalendars());
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeCalendars();
+  });
   els.callbackTodayBtn?.addEventListener("click", () => setFollowupDate(els.callbackInput, els.callbackTimeSelect, 0));
   els.callbackTomorrowBtn?.addEventListener("click", () => setFollowupDate(els.callbackInput, els.callbackTimeSelect, 1));
   els.callbackTimeSelect?.addEventListener("change", () => setFollowupTime(els.callbackInput, els.callbackTimeSelect));
@@ -2693,7 +2961,7 @@ function bindEvents() {
   });
   document.querySelectorAll("[data-outcome-branch]").forEach((button) => {
     button.addEventListener("click", () => {
-      setOutcomeBranch(button.dataset.outcomeBranch || "no_contact");
+      setOutcomeBranch(button.dataset.outcomeBranch || "call_status");
     });
   });
   els.clearOutcomeBtn.addEventListener("click", clearOutcomeStatus);
@@ -2769,6 +3037,8 @@ function bindEvents() {
 async function init() {
   populateTimeSelect(els.callbackTimeSelect);
   populateTimeSelect(els.meetingTimeSelect);
+  updateDateButton(els.callbackInput, els.callbackDateBtn);
+  updateDateButton(els.meetingInput, els.meetingDateBtn);
   bindEvents();
   syncExportCustomDates();
   try {

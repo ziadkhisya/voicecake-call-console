@@ -9603,7 +9603,145 @@ html.vc-nav-collapsed .console-v2-shell {
 
 .console-v2-body .console-outcome-panel .followup-shell {
   margin-top: 12px;
-  padding: 12px;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--ref-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.console-v2-body .outcome-notes-panel .followup-shell-head {
+  min-height: auto;
+  margin-bottom: 8px;
+  padding: 0;
+  border: 0;
+}
+
+.console-v2-body .outcome-notes-panel .followup-panel {
+  margin-top: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.console-v2-body .outcome-notes-panel .followup-head {
+  margin-bottom: 8px;
+}
+
+.console-v2-body .followup-schedule-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(132px, 0.55fr);
+  gap: 8px;
+  align-items: end;
+}
+
+.console-v2-body .followup-date-field {
+  position: relative;
+}
+
+.console-v2-body .date-picker-btn {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--ref-line);
+  border-radius: 8px;
+  background: var(--ref-panel);
+  color: var(--ref-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 760;
+  text-align: left;
+}
+
+.console-v2-body .date-picker-btn:hover,
+.console-v2-body .date-picker-btn[aria-expanded="true"] {
+  border-color: var(--ref-accent);
+  color: var(--ref-accent-strong);
+}
+
+.console-v2-body .calendar-popover {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(286px, calc(100vw - 32px));
+  padding: 10px;
+  border: 1px solid var(--ref-line);
+  border-radius: 8px;
+  background: var(--ref-panel);
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.14);
+}
+
+.console-v2-body .calendar-popover.hidden {
+  display: none;
+}
+
+.console-v2-body .calendar-head {
+  display: grid;
+  grid-template-columns: 32px 1fr 32px;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.console-v2-body .calendar-head strong {
+  color: var(--ref-ink);
+  font-size: 12px;
+  font-weight: 850;
+  text-align: center;
+}
+
+.console-v2-body .calendar-nav-btn,
+.console-v2-body .calendar-day-btn {
+  border: 1px solid var(--ref-line);
+  border-radius: 7px;
+  background: var(--ref-panel-soft);
+  color: var(--ref-ink);
+  font-size: 12px;
+  font-weight: 780;
+}
+
+.console-v2-body .calendar-nav-btn {
+  width: 32px;
+  height: 30px;
+}
+
+.console-v2-body .calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.console-v2-body .calendar-weekday {
+  color: var(--ref-muted);
+  font-size: 9px;
+  font-weight: 850;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.console-v2-body .calendar-day-btn {
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 0;
+}
+
+.console-v2-body .calendar-nav-btn:hover,
+.console-v2-body .calendar-day-btn:hover {
+  border-color: var(--ref-accent);
+  color: var(--ref-accent-strong);
+}
+
+.console-v2-body .calendar-day-btn.today {
+  border-color: var(--ref-warning);
+}
+
+.console-v2-body .calendar-day-btn.selected {
+  border-color: var(--ref-accent);
+  background: var(--ref-accent);
+  color: #ffffff;
 }
 
 @media (max-width: 1360px) {
@@ -9769,6 +9907,10 @@ html.vc-nav-collapsed .console-v2-shell {
   }
 
   .console-v2-body .outcome-group {
+    grid-template-columns: 1fr;
+  }
+
+  .console-v2-body .followup-schedule-grid {
     grid-template-columns: 1fr;
   }
 }

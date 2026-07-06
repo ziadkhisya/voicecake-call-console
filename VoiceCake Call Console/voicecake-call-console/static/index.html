@@ -358,50 +358,62 @@
               <div class="outcome-workflow">
                 <div class="outcome-picker">
                   <div class="outcome-branch-list" aria-label="Outcome branch">
-                    <button class="outcome-branch-btn active" data-outcome-branch="no_contact" type="button">No contact</button>
+                    <button class="outcome-branch-btn active" data-outcome-branch="call_status" type="button">Call status</button>
+                    <button class="outcome-branch-btn" data-outcome-branch="bad_lead" type="button">Bad lead</button>
                     <button class="outcome-branch-btn" data-outcome-branch="access" type="button">Access</button>
-                    <button class="outcome-branch-btn" data-outcome-branch="pitch" type="button">Pitch</button>
-                    <button class="outcome-branch-btn" data-outcome-branch="result" type="button">Result</button>
-                    <button class="outcome-branch-btn" data-outcome-branch="admin" type="button">Admin</button>
+                    <button class="outcome-branch-btn" data-outcome-branch="dm_reached" type="button">DM reached</button>
+                    <button class="outcome-branch-btn" data-outcome-branch="pitch_result" type="button">Pitch/result</button>
                     <button class="outcome-branch-btn" data-outcome-branch="follow_up" type="button">Follow-up</button>
                   </div>
 
                   <div class="outcome-groups">
-                    <div class="outcome-group" data-outcome-group="no_contact">
-                      <span>No contact</span>
+                    <div class="outcome-group" data-outcome-group="call_status">
+                      <span>Call status</span>
+                      <button class="outcome-btn" data-outcome="not_called" type="button">Not Called</button>
                       <button class="outcome-btn" data-outcome="no_answer" type="button"><span>1</span>No Answer</button>
-                      <button class="outcome-btn" data-outcome="voicemail" type="button"><span>2</span>Voicemail</button>
+                      <button class="outcome-btn" data-outcome="voicemail" type="button"><span>2</span>Voicemail / Answer Machine</button>
+                      <button class="outcome-btn" data-outcome="hung_up_disconnected" type="button">Hung Up / Disconnected</button>
+                      <button class="outcome-btn negative" data-outcome="connection_issue_call_failed" type="button">Connection Issue / Call Failed</button>
+                    </div>
+                    <div class="outcome-group hidden" data-outcome-group="bad_lead">
+                      <span>Bad lead</span>
                       <button class="outcome-btn negative" data-outcome="wrong_number" type="button">Wrong Number</button>
-                      <button class="outcome-btn negative" data-outcome="number_not_working" type="button">Number Not Working</button>
+                      <button class="outcome-btn negative" data-outcome="number_not_in_service" type="button">Number Not In Service</button>
+                      <button class="outcome-btn negative" data-outcome="bad_lead_no_contact_path" type="button">Bad Lead / No Contact Path</button>
+                      <button class="outcome-btn negative" data-outcome="duplicate_remove" type="button">Duplicate / Remove</button>
+                      <button class="outcome-btn negative" data-outcome="dnc" type="button">Do Not Call</button>
                     </div>
                     <div class="outcome-group hidden" data-outcome-group="access">
                       <span>Access</span>
-                      <button class="outcome-btn" data-outcome="gatekeeper" type="button"><span>3</span>GK Blocked</button>
-                      <div class="gatekeeper-detail-options" data-gatekeeper-details>
-                        <button class="outcome-btn gatekeeper-detail-btn" data-outcome="gatekeeper_dm_unavailable" type="button">DM Unavailable</button>
-                        <button class="outcome-btn gatekeeper-detail-btn" data-outcome="gatekeeper_took_message" type="button">GK Took Message</button>
-                        <button class="outcome-btn gatekeeper-detail-btn" data-outcome="gatekeeper_requested_email" type="button">GK Asked Email</button>
-                      </div>
+                      <button class="outcome-btn" data-outcome="ivr_phone_tree_blocked" type="button">IVR / Bot / Phone Tree Blocked</button>
+                      <button class="outcome-btn" data-outcome="asked_call_head_office" type="button">Asked To Call Head Office / Main Office</button>
+                      <button class="outcome-btn" data-outcome="gatekeeper_blocked_no_transfer" type="button"><span>3</span>Gatekeeper - Blocked / No Transfer</button>
+                      <button class="outcome-btn" data-outcome="gatekeeper_dm_unavailable" type="button">Gatekeeper - DM Unavailable</button>
+                      <button class="outcome-btn" data-outcome="gatekeeper_transferred_dm_not_reached" type="button">Gatekeeper - Transferred / DM Not Reached</button>
                     </div>
-                    <div class="outcome-group hidden" data-outcome-group="pitch">
-                      <span>Pitch</span>
-                      <button class="outcome-btn negative" data-outcome="not_interested_before_pitch" type="button"><span>6</span>No Interest Pre-Pitch</button>
-                      <button class="outcome-btn negative" data-outcome="not_interested_after_pitch" type="button"><span>7</span>No Interest Post-Pitch</button>
+                    <div class="outcome-group hidden" data-outcome-group="dm_reached">
+                      <span>DM reached</span>
+                      <button class="outcome-btn" data-outcome="dm_reached_no_pitch" type="button">DM Reached - No Pitch</button>
+                      <button class="outcome-btn callback" data-outcome="dm_reached_busy_callback" type="button">DM Reached - Busy / Call Back</button>
+                      <button class="outcome-btn" data-outcome="dm_reached_wants_email_info" type="button">DM Reached - Wants Email / Info First</button>
+                      <button class="outcome-btn" data-outcome="dm_reached_internal_review" type="button">DM Reached - Needs Internal Review / Partner Approval</button>
                       <button class="outcome-btn negative" data-outcome="wrong_dm_name" type="button">Wrong DM Name</button>
                     </div>
-                    <div class="outcome-group hidden" data-outcome-group="result">
-                      <span>Result</span>
+                    <div class="outcome-group hidden" data-outcome-group="pitch_result">
+                      <span>Pitch/result</span>
+                      <button class="outcome-btn negative" data-outcome="dm_reached_not_interested" type="button">DM Reached - Not Interested</button>
+                      <button class="outcome-btn negative" data-outcome="dm_reached_already_has_solution" type="button">DM Reached - Already Has Solution</button>
+                      <button class="outcome-btn negative" data-outcome="dm_reached_ai_skeptical" type="button">DM Reached - AI Skeptical / Against AI</button>
+                      <button class="outcome-btn negative" data-outcome="dm_reached_bad_fit" type="button">DM Reached - Bad Fit / Too Small</button>
                       <button class="outcome-btn positive" data-outcome="resonated_not_booked" type="button"><span>8</span>Resonated No Book</button>
-                      <button class="outcome-btn positive" data-outcome="booked" type="button"><span>9</span>Booked</button>
-                    </div>
-                    <div class="outcome-group hidden" data-outcome-group="admin">
-                      <span>Admin</span>
-                      <button class="outcome-btn negative" data-outcome="dnc" type="button">Do Not Call</button>
-                      <button class="outcome-btn negative" data-outcome="disqualified" type="button">Disqualified</button>
+                      <button class="outcome-btn positive" data-outcome="demo_discovery_booked" type="button"><span>9</span>Demo / Discovery Booked</button>
                     </div>
                     <div class="outcome-group hidden" data-outcome-group="follow_up">
                       <span>Follow-up</span>
                       <button class="outcome-btn callback" data-outcome="callback" type="button"><span>4</span>Callback</button>
+                      <button class="outcome-btn callback" data-outcome="gatekeeper_callback_time_given" type="button">Gatekeeper - Callback Time Given</button>
+                      <button class="outcome-btn" data-outcome="gatekeeper_email_given" type="button">Gatekeeper - Email Given / Send Info</button>
+                      <button class="outcome-btn" data-outcome="gatekeeper_message_taken" type="button">Gatekeeper - Message Taken</button>
                     </div>
                   </div>
                 </div>
@@ -439,58 +451,58 @@
                     <audio id="latestClipAudio" class="latest-clip-audio" controls preload="metadata"></audio>
                     <button id="openLatestClipBtn" class="ghost-btn compact-btn" type="button">Open file</button>
                   </div>
+
+                  <aside class="followup-shell hidden">
+                    <div class="followup-shell-head">
+                      <span>Follow-up</span>
+                    </div>
+                    <div id="callbackFollowup" class="followup-panel hidden">
+                      <div class="followup-head">
+                        <span>Callback</span>
+                        <strong>Schedule the next touch</strong>
+                      </div>
+                      <input id="callbackInput" type="hidden" />
+                      <div class="followup-schedule-grid">
+                        <label class="field followup-date-field">
+                          <span>Callback date</span>
+                          <button id="callbackDateBtn" class="date-picker-btn" type="button" aria-haspopup="dialog" aria-expanded="false">Choose date</button>
+                          <div id="callbackCalendar" class="calendar-popover hidden" role="dialog" aria-label="Choose callback date"></div>
+                        </label>
+                        <label class="field">
+                          <span>Callback time</span>
+                          <select id="callbackTimeSelect" aria-label="Callback time"></select>
+                        </label>
+                      </div>
+                      <label class="field">
+                        <span>Callback reason</span>
+                        <input id="callbackReasonInput" type="text" placeholder="Manager unavailable, asked to call later..." />
+                      </label>
+                    </div>
+                    <div id="meetingFollowup" class="followup-panel hidden">
+                      <div class="followup-head">
+                        <span>Meeting</span>
+                        <strong>Log the booked slot</strong>
+                      </div>
+                      <input id="meetingInput" type="hidden" />
+                      <div class="followup-schedule-grid">
+                        <label class="field followup-date-field">
+                          <span>Meeting date</span>
+                          <button id="meetingDateBtn" class="date-picker-btn" type="button" aria-haspopup="dialog" aria-expanded="false">Choose date</button>
+                          <div id="meetingCalendar" class="calendar-popover hidden" role="dialog" aria-label="Choose meeting date"></div>
+                        </label>
+                        <label class="field">
+                          <span>Meeting time</span>
+                          <select id="meetingTimeSelect" aria-label="Meeting time"></select>
+                        </label>
+                      </div>
+                      <label class="field">
+                        <span>Meeting note</span>
+                        <input id="meetingNoteInput" type="text" placeholder="Decision maker, calendar owner, booking context..." />
+                      </label>
+                    </div>
+                  </aside>
                 </div>
               </div>
-
-              <aside class="followup-shell hidden">
-                <div class="followup-shell-head">
-                  <span>Follow-up</span>
-                  <button id="followupCollapseBtn" class="followup-collapse-btn" type="button" aria-label="Collapse follow-up" aria-expanded="true">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5" /></svg>
-                  </button>
-                </div>
-                <div id="callbackFollowup" class="followup-panel hidden">
-                  <div class="followup-head">
-                    <span>Callback</span>
-                    <strong>Schedule the next touch</strong>
-                  </div>
-                  <label class="field">
-                    <span>Callback date and time</span>
-                    <input id="callbackInput" type="datetime-local" />
-                  </label>
-                  <div class="quick-schedule-row">
-                    <button id="callbackTodayBtn" class="schedule-chip" type="button">Today</button>
-                    <button id="callbackTomorrowBtn" class="schedule-chip" type="button">Tomorrow</button>
-                    <select id="callbackTimeSelect" aria-label="Callback time"></select>
-                  </div>
-                  <label class="field">
-                    <span>Callback reason</span>
-                    <input id="callbackReasonInput" type="text" placeholder="Manager unavailable, asked to call later..." />
-                  </label>
-                </div>
-                <div id="meetingFollowup" class="followup-panel hidden">
-                  <div class="followup-head">
-                    <span>Meeting</span>
-                    <strong>Log the booked slot</strong>
-                  </div>
-                  <label class="field">
-                    <span>Meeting date and time</span>
-                    <input id="meetingInput" type="datetime-local" />
-                  </label>
-                  <div class="quick-schedule-row">
-                    <button id="meetingTodayBtn" class="schedule-chip" type="button">Today</button>
-                    <button id="meetingTomorrowBtn" class="schedule-chip" type="button">Tomorrow</button>
-                    <select id="meetingTimeSelect" aria-label="Meeting time"></select>
-                  </div>
-                  <label class="field">
-                    <span>Meeting note</span>
-                    <input id="meetingNoteInput" type="text" placeholder="Decision maker, calendar owner, booking context..." />
-                  </label>
-                </div>
-                <div class="followup-empty">
-                  Select Callback or Booked to schedule the next step.
-                </div>
-              </aside>
             </section>
 
             <div class="nav-row console-nav-row" aria-hidden="true"></div>
