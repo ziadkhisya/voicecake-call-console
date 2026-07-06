@@ -1843,6 +1843,33 @@ function isGatekeeperOutcome(outcome) {
   return outcome === "gatekeeper" || gatekeeperDetailOutcomes.has(outcome);
 }
 
+function clearFollowupDraft() {
+  els.callbackInput.value = "";
+  els.callbackInput.dataset.date = "";
+  els.callbackReasonInput.value = "";
+  els.meetingInput.value = "";
+  els.meetingInput.dataset.date = "";
+  els.meetingNoteInput.value = "";
+  updateDateButton(els.callbackInput, els.callbackDateBtn);
+  updateDateButton(els.meetingInput, els.meetingDateBtn);
+  syncTimeSelect(els.callbackInput, els.callbackTimeSelect);
+  syncTimeSelect(els.meetingInput, els.meetingTimeSelect);
+  closeCalendars();
+}
+
+function switchOutcomeBranch(branch) {
+  const nextBranch = branch || "call_status";
+  const selectedBranch = outcomeBranchByOutcome[state.selectedOutcome] || "";
+  if (state.selectedOutcome && selectedBranch && selectedBranch !== nextBranch) {
+    state.selectedOutcome = "";
+    state.outcomeDirty = false;
+    clearFollowupDraft();
+    setAttemptStatus("Outcome cleared. Select an outcome from this branch.", "idle");
+  }
+  setOutcomeBranch(nextBranch);
+  renderOutcomeButtons();
+}
+
 function setOutcomeBranch(branch) {
   state.outcomeBranch = branch || "call_status";
   document.querySelectorAll("[data-outcome-branch]").forEach((button) => {
@@ -3004,7 +3031,7 @@ function bindEvents() {
   });
   document.querySelectorAll("[data-outcome-branch]").forEach((button) => {
     button.addEventListener("click", () => {
-      setOutcomeBranch(button.dataset.outcomeBranch || "call_status");
+      switchOutcomeBranch(button.dataset.outcomeBranch || "call_status");
     });
   });
   els.clearOutcomeBtn.addEventListener("click", clearOutcomeStatus);
