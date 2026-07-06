@@ -122,9 +122,16 @@ const els = {
   prevBtn: document.querySelector("#prevBtn"),
   nextBtn: document.querySelector("#nextBtn"),
   callNextBtn: document.querySelector("#callNextBtn"),
-  exportCsvBtn: document.querySelector("#exportCsvBtn"),
-  exportXlsxBtn: document.querySelector("#exportXlsxBtn"),
-  openRecordingsBtn: document.querySelector("#openRecordingsBtn"),
+  exportPopover: document.querySelector("#exportPopover"),
+  exportMenuBtn: document.querySelector("#exportMenuBtn"),
+  exportMenu: document.querySelector("#exportMenu"),
+  exportType: document.querySelector("#exportType"),
+  exportFormat: document.querySelector("#exportFormat"),
+  exportRange: document.querySelector("#exportRange"),
+  exportCustomDates: document.querySelector("#exportCustomDates"),
+  exportFromDate: document.querySelector("#exportFromDate"),
+  exportToDate: document.querySelector("#exportToDate"),
+  exportRunBtn: document.querySelector("#exportRunBtn"),
   leadHistoryAttemptCount: document.querySelector("#leadHistoryAttemptCount"),
   leadHistoryLastOutcome: document.querySelector("#leadHistoryLastOutcome"),
   leadHistoryCallbackDue: document.querySelector("#leadHistoryCallbackDue"),
@@ -2448,6 +2455,34 @@ function openDownload(path) {
   window.open(path, "_blank", "noopener,noreferrer");
 }
 
+function setExportMenu(open) {
+  els.exportMenu?.classList.toggle("hidden", !open);
+  els.exportMenuBtn?.setAttribute("aria-expanded", String(open));
+}
+
+function syncExportCustomDates() {
+  const custom = els.exportRange?.value === "custom";
+  els.exportCustomDates?.classList.toggle("hidden", !custom);
+  if (custom) {
+    const today = localDateParam(new Date());
+    if (els.exportFromDate && !els.exportFromDate.value) els.exportFromDate.value = today;
+    if (els.exportToDate && !els.exportToDate.value) els.exportToDate.value = today;
+  }
+}
+
+function exportDownloadUrl() {
+  const params = new URLSearchParams({
+    type: els.exportType?.value || "performance",
+    format: els.exportFormat?.value || "xlsx",
+    range: els.exportRange?.value || "today",
+  });
+  if (els.exportRange?.value === "custom") {
+    if (els.exportFromDate?.value) params.set("from", els.exportFromDate.value);
+    if (els.exportToDate?.value) params.set("to", els.exportToDate.value);
+  }
+  return `/api/export/console?${params.toString()}`;
+}
+
 async function openRecordingsFolder() {
   try {
     await api("/api/open-folder", {
@@ -2617,11 +2652,17 @@ function bindEvents() {
   els.prevBtn.addEventListener("click", previousLead);
   els.nextBtn.addEventListener("click", nextLead);
   els.callNextBtn.addEventListener("click", callNextLead);
-  els.exportCsvBtn.addEventListener("click", () => openDownload("/api/export/logs.csv"));
-  els.exportXlsxBtn.addEventListener("click", () => openDownload("/api/export/updated.xlsx"));
-  els.openRecordingsBtn.addEventListener("click", () => {
-    if (!confirmRecorderNavigation()) return;
-    window.location.href = "/recordings";
+  els.exportMenuBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setExportMenu(els.exportMenu?.classList.contains("hidden"));
+  });
+  els.exportRange?.addEventListener("change", syncExportCustomDates);
+  els.exportRunBtn?.addEventListener("click", () => {
+    openDownload(exportDownloadUrl());
+    setExportMenu(false);
+  });
+  document.addEventListener("click", (event) => {
+    if (!els.exportPopover?.contains(event.target)) setExportMenu(false);
   });
   els.openLatestClipBtn?.addEventListener("click", () => {
     if (state.activeRecording?.path) {
@@ -2632,6 +2673,10 @@ function bindEvents() {
   window.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (String(window.getSelection?.() || "").trim()) return;
+    if (event.key === "Escape" && !els.exportMenu?.classList.contains("hidden")) {
+      setExportMenu(false);
+      return;
+    }
     if (event.key === "Escape" && state.historyModalOpen) {
       setHistoryModal(false);
       return;
@@ -2677,6 +2722,7 @@ async function init() {
   populateTimeSelect(els.callbackTimeSelect);
   populateTimeSelect(els.meetingTimeSelect);
   bindEvents();
+  syncExportCustomDates();
   try {
     await loadConfig();
     await loadCampaigns();

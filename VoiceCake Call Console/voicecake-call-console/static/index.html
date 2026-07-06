@@ -64,9 +64,49 @@
           </div>
           <div class="top-actions console-command-actions">
             <span class="console-date">Today</span>
-            <button id="exportCsvBtn" class="ghost-btn" type="button">Export CSV</button>
-            <button id="exportXlsxBtn" class="ghost-btn" type="button">Export XLSX</button>
-            <button id="openRecordingsBtn" class="ghost-btn" type="button">Recordings</button>
+            <div class="export-popover" id="exportPopover">
+              <button id="exportMenuBtn" class="ghost-btn export-menu-btn" type="button" aria-expanded="false" aria-controls="exportMenu">Export</button>
+              <section id="exportMenu" class="export-menu hidden" aria-label="Export options">
+                <label class="export-field">
+                  <span>Data</span>
+                  <select id="exportType">
+                    <option value="performance">Performance</option>
+                    <option value="logs">Logs</option>
+                    <option value="transcriptions">Transcriptions</option>
+                    <option value="everything">Everything</option>
+                  </select>
+                </label>
+                <label class="export-field">
+                  <span>Format</span>
+                  <select id="exportFormat">
+                    <option value="xlsx">Excel</option>
+                    <option value="json">JSON</option>
+                  </select>
+                </label>
+                <label class="export-field">
+                  <span>Period</span>
+                  <select id="exportRange">
+                    <option value="today">Today</option>
+                    <option value="yesterday">Yesterday</option>
+                    <option value="this_week">This week</option>
+                    <option value="last_week">Last week</option>
+                    <option value="all_time">All time</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </label>
+                <div id="exportCustomDates" class="export-date-grid hidden">
+                  <label class="export-field">
+                    <span>From</span>
+                    <input id="exportFromDate" type="date" />
+                  </label>
+                  <label class="export-field">
+                    <span>To</span>
+                    <input id="exportToDate" type="date" />
+                  </label>
+                </div>
+                <button id="exportRunBtn" class="export-run-btn" type="button">Download</button>
+              </section>
+            </div>
           </div>
         </header>
 
@@ -630,7 +670,7 @@
     </div>
 
     <script src="/static/shell.js?v=20260705-sidebar-v1"></script>
-    <script src="/static/app.js?v=20260706-performance-refresh-v2"></script>
+    <script src="/static/app.js?v=20260706-export-menu-v1"></script>
   </body>
 </html>
 

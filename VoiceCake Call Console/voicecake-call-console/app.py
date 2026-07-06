@@ -4299,6 +4299,202 @@ def export_updated_xlsx() -> Path:
     return output
 
 
+EXPORT_LOG_FIELDS = [
+    "createdAt",
+    "leadId",
+    "sheetName",
+    "rowNumber",
+    "businessName",
+    "decisionMakerName",
+    "decisionMakerRole",
+    "category",
+    "address",
+    "phone",
+    "website",
+    "googleRating",
+    "googleMapsUrl",
+    "outcome",
+    "outcomeLabel",
+    "notes",
+    "callbackAt",
+    "meetingAt",
+    "durationSec",
+    "recordingFile",
+    "recordingPath",
+    "campaignId",
+]
+
+
+def export_period_params(query: dict[str, list[str]]) -> dict[str, list[str]]:
+    today = local_today().date()
+    range_key = str(query.get("range", ["today"])[0] or "today").strip().lower()
+    if range_key in {"all", "all_time"}:
+        return {"range": ["all_time"], "allTime": ["1"], "period": ["day"]}
+    if range_key == "yesterday":
+        day = today - timedelta(days=1)
+        return {"from": [day.isoformat()], "to": [day.isoformat()], "period": ["day"]}
+    if range_key == "this_week":
+        start = today - timedelta(days=today.weekday())
+        return {"from": [start.isoformat()], "to": [today.isoformat()], "period": ["day"]}
+    if range_key == "last_week":
+        this_week = today - timedelta(days=today.weekday())
+        start = this_week - timedelta(days=7)
+        end = this_week - timedelta(days=1)
+        return {"from": [start.isoformat()], "to": [end.isoformat()], "period": ["day"]}
+    if range_key == "custom":
+        start = date_text(query.get("from", [""])[0], today.isoformat())
+        end = date_text(query.get("to", [""])[0], start)
+        return {"from": [start], "to": [end], "period": ["day"]}
+    return {"from": [today.isoformat()], "to": [today.isoformat()], "period": ["day"]}
+
+
+def export_filtered_logs(period_query: dict[str, list[str]]) -> list[dict[str, Any]]:
+    filters = kpi_filter_params(period_query)
+    lead_map, phone_types = kpi_lead_maps()
+    start = kpi_date_from_text(filters.get("from"))
+    end = kpi_date_from_text(filters.get("to"))
+    state = load_state()
+    return [
+        log
+        for log in state.get("logs", [])
+        if kpi_log_matches(log, filters, lead_map, phone_types, from_date=start, to_date=end)
+    ]
+
+
+def export_transcription_rows(logs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    log_by_id = {str(log.get("id") or ""): log for log in logs}
+    allowed_log_ids = set(log_by_id)
+    if not allowed_log_ids:
+        return []
+    rows: list[dict[str, Any]] = []
+    ensure_database()
+    with db_connect() as conn:
+        for row in conn.execute("SELECT * FROM transcription_jobs ORDER BY created_at ASC, rowid ASC").fetchall():
+            log_id = str(row["log_id"] or "")
+            if log_id not in allowed_log_ids:
+                continue
+            log = log_by_id.get(log_id, {})
+            rows.append(
+                {
+                    "createdAt": row["created_at"] or log.get("createdAt", ""),
+                    "completedAt": row["completed_at"] or "",
+                    "status": row["status"] or "",
+                    "businessName": log.get("businessName", ""),
+                    "leadId": row["lead_id"] or log.get("leadId", ""),
+                    "logId": log_id,
+                    "sheetName": log.get("sheetName", ""),
+                    "outcome": row["outcome"] or log.get("outcome", ""),
+                    "outcomeLabel": row["outcome_label"] or log.get("outcomeLabel", ""),
+                    "recordingFile": row["recording_file"] or log.get("recordingFile", ""),
+                    "recordingPath": row["recording_path"] or log.get("recordingPath", ""),
+                    "provider": row["provider"] or "",
+                    "model": row["model"] or "",
+                    "durationSec": row["duration_sec"] if row["duration_sec"] is not None else "",
+                    "skipReason": row["skip_reason"] or "",
+                    "error": row["error"] or "",
+                    "transcriptText": row["transcript_text"] or "",
+                    "transcriptPath": row["transcript_path"] or "",
+                    "jsonPath": row["json_path"] or "",
+                    "srtPath": row["srt_path"] or "",
+                    "vttPath": row["vtt_path"] or "",
+                }
+            )
+    return rows
+
+
+def flatten_export_rows(rows: list[dict[str, Any]], preferred: list[str] | None = None) -> tuple[list[str], list[list[Any]]]:
+    headers: list[str] = []
+    for key in preferred or []:
+        if any(key in row for row in rows):
+            headers.append(key)
+    for row in rows:
+        for key in row:
+            if key not in headers:
+                headers.append(key)
+    values = []
+    for row in rows:
+        values.append([json.dumps(row.get(key), ensure_ascii=False) if isinstance(row.get(key), (dict, list)) else row.get(key, "") for key in headers])
+    return headers, values
+
+
+def append_export_sheet(wb: Any, title: str, rows: list[dict[str, Any]], preferred: list[str] | None = None) -> None:
+    ws = wb.create_sheet(safe_name(title, "Sheet")[:31])
+    headers, values = flatten_export_rows(rows, preferred)
+    if not headers:
+        ws.append(["No data"])
+        return
+    ws.append(headers)
+    for row in values:
+        ws.append(row)
+    if Font and PatternFill:
+        header_fill = PatternFill("solid", fgColor="111827")
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = header_fill
+    ws.freeze_panes = "A2"
+    for column_cells in ws.columns:
+        strings = [str(cell.value or "") for cell in column_cells[:100]]
+        width = min(max(max((len(value) for value in strings), default=8) + 2, 10), 55)
+        ws.column_dimensions[column_cells[0].column_letter].width = width
+
+
+def export_console_bundle(query: dict[str, list[str]]) -> tuple[Path, str]:
+    export_type = str(query.get("type", ["logs"])[0] or "logs").strip().lower()
+    fmt = str(query.get("format", ["xlsx"])[0] or "xlsx").strip().lower()
+    if export_type not in {"logs", "performance", "transcriptions", "everything"}:
+        raise ValueError("Unsupported export type.")
+    if fmt not in {"xlsx", "json"}:
+        raise ValueError("Unsupported export format.")
+    if fmt == "xlsx" and Workbook is None:
+        raise RuntimeError("openpyxl is unavailable.")
+
+    period_query = export_period_params(query)
+    logs = export_filtered_logs(period_query)
+    performance = kpis_payload(period_query)
+    transcriptions = export_transcription_rows(logs)
+    period_label = str(query.get("range", ["today"])[0] or "today").replace("_", "-")
+    EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+
+    payload: dict[str, Any] = {
+        "exportedAt": utc_now(),
+        "range": period_label,
+        "filters": performance.get("filters", {}),
+    }
+    if export_type in {"logs", "everything"}:
+        payload["logs"] = logs
+    if export_type in {"performance", "everything"}:
+        payload["performance"] = performance
+    if export_type in {"transcriptions", "everything"}:
+        payload["transcriptions"] = transcriptions
+
+    label = safe_name(f"voicecake_{export_type}_{period_label}_{local_stamp()}", "voicecake_export")
+    if fmt == "json":
+        output = EXPORTS_DIR / f"{label}.json"
+        output.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        return output, "application/json; charset=utf-8"
+
+    output = EXPORTS_DIR / f"{label}.xlsx"
+    wb = Workbook()
+    wb.remove(wb.active)
+    if export_type in {"logs", "everything"}:
+        append_export_sheet(wb, "Logs", logs, EXPORT_LOG_FIELDS)
+    if export_type in {"performance", "everything"}:
+        summary = performance.get("summary", {})
+        append_export_sheet(wb, "Performance Summary", [{"metric": key, "value": value} for key, value in summary.items()])
+        append_export_sheet(wb, "Performance Trend", performance.get("trend", []))
+        breakdowns = performance.get("breakdowns", {})
+        append_export_sheet(wb, "Campaigns", breakdowns.get("campaigns", []))
+        append_export_sheet(wb, "Sheets", breakdowns.get("sheets", []))
+        append_export_sheet(wb, "Categories", breakdowns.get("categories", []))
+        append_export_sheet(wb, "Outcomes", breakdowns.get("outcomes", []))
+    if export_type in {"transcriptions", "everything"}:
+        append_export_sheet(wb, "Transcriptions", transcriptions)
+    if not wb.sheetnames:
+        append_export_sheet(wb, "Export", [])
+    wb.save(output)
+    return output, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
 class VoiceCakeHandler(SimpleHTTPRequestHandler):
     server_version = "VoiceCakeCallConsole/0.1"
 
@@ -4582,6 +4778,15 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                     output,
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 )
+                return
+
+            if path == "/api/export/console":
+                try:
+                    output, content_type = export_console_bundle(query)
+                except ValueError as exc:
+                    self.send_json({"error": str(exc)}, 400)
+                    return
+                self.send_file(output, content_type)
                 return
 
             return super().do_GET()
