@@ -115,6 +115,7 @@ const els = {
   meetingTimeSelect: document.querySelector("#meetingTimeSelect"),
   meetingNoteInput: document.querySelector("#meetingNoteInput"),
   followupCollapseBtn: document.querySelector("#followupCollapseBtn"),
+  followupSaveBtn: document.querySelector("#followupSaveBtn"),
   noteTextBtn: document.querySelector("#noteTextBtn"),
   noteListBtn: document.querySelector("#noteListBtn"),
   noteAttachBtn: document.querySelector("#noteAttachBtn"),
@@ -1882,6 +1883,10 @@ function renderFollowupFields() {
   els.meetingFollowup.classList.toggle("hidden", !isBooked);
   shell?.classList.remove("is-collapsed");
   els.followupCollapseBtn?.setAttribute("aria-expanded", "true");
+  if (els.followupSaveBtn) {
+    els.followupSaveBtn.textContent = isBooked ? "Save meeting" : "Save follow-up";
+    els.followupSaveBtn.disabled = !showFollowup || !state.currentLead || state.outcomeSavePending;
+  }
   if (!isCallback) {
     els.callbackInput.value = "";
     els.callbackInput.dataset.date = "";
@@ -2603,6 +2608,37 @@ async function persistFollowup() {
   renderStats();
 }
 
+function activeFollowupValue() {
+  if (isCallbackOutcome(state.selectedOutcome)) return els.callbackInput.value;
+  if (isMeetingOutcome(state.selectedOutcome)) return els.meetingInput.value;
+  return "";
+}
+
+async function saveFollowupNow() {
+  const lead = state.currentLead;
+  if (!lead) return false;
+  if (!state.selectedOutcome || (!isCallbackOutcome(state.selectedOutcome) && !isMeetingOutcome(state.selectedOutcome))) {
+    setAttemptStatus("Select a callback or booked outcome before saving follow-up.", "error");
+    return false;
+  }
+  if (!activeFollowupValue()) {
+    setAttemptStatus("Choose the follow-up date and exact time before saving.", "error");
+    return false;
+  }
+  showError("");
+  if (els.followupSaveBtn) els.followupSaveBtn.disabled = true;
+  try {
+    const current = getLeadState(lead);
+    if (state.outcomeDirty || !current.lastOutcome) {
+      return await saveAttempt(state.selectedOutcome);
+    }
+    await persistFollowup();
+    return true;
+  } finally {
+    renderFollowupFields();
+  }
+}
+
 async function saveAttempt(outcomeOverride = "") {
   const lead = state.currentLead;
   if (!lead) return false;
@@ -2915,6 +2951,13 @@ function bindEvents() {
     queueFollowupSave();
   });
   els.meetingNoteInput?.addEventListener("input", queueFollowupSave);
+  els.followupSaveBtn?.addEventListener("click", () => {
+    saveFollowupNow().catch((error) => {
+      showError(error.message);
+      setAttemptStatus("Follow-up was not saved. Check the error and try again.", "error");
+      renderFollowupFields();
+    });
+  });
   els.followupCollapseBtn?.addEventListener("click", toggleFollowupCollapse);
   els.noteTextBtn?.addEventListener("click", toggleNoteTextSize);
   els.noteListBtn?.addEventListener("click", insertNoteBullet);

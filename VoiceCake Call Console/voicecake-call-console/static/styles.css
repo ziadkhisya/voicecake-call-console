@@ -9637,6 +9637,18 @@ html.vc-nav-collapsed .console-v2-shell {
   align-items: end;
 }
 
+.console-v2-body .followup-save-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.console-v2-body .followup-save-btn {
+  min-width: 148px;
+  min-height: 38px;
+  border-radius: 8px;
+}
+
 .console-v2-body .followup-date-field {
   position: relative;
 }
