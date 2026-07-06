@@ -9180,8 +9180,8 @@ html[data-vc-theme="dark"] .console-v2-body .session-progress-line {
   padding: 0;
   border: 1px solid var(--ref-line);
   border-radius: 8px;
-  background: var(--surface);
-  color: var(--ink);
+  background: var(--ref-panel);
+  color: var(--ref-ink);
   cursor: pointer;
   transition:
     border-color 0.15s ease,
@@ -9201,9 +9201,9 @@ html[data-vc-theme="dark"] .console-v2-body .session-progress-line {
 }
 
 .console-v2-body .stats-refresh-btn:hover {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-  color: var(--accent);
+  border-color: var(--ref-accent);
+  background: color-mix(in srgb, var(--ref-accent) 8%, var(--ref-panel));
+  color: var(--ref-accent);
 }
 
 .console-v2-body .stats-refresh-btn:active {
@@ -9336,15 +9336,17 @@ html.vc-nav-collapsed .console-v2-shell {
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
-  z-index: 40;
+  z-index: 1000;
   width: min(320px, calc(100vw - 32px));
   display: grid;
   gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--ref-line);
+  padding: 14px;
+  border: 1px solid var(--ref-line-strong);
   border-radius: 10px;
-  background: var(--surface);
-  box-shadow: 0 18px 45px rgba(15, 23, 42, 0.16);
+  background: var(--ref-panel);
+  color: var(--ref-ink);
+  box-shadow: 0 24px 70px rgba(15, 23, 42, 0.24);
+  isolation: isolate;
 }
 
 .console-v2-body .export-menu.hidden,
@@ -9359,7 +9361,7 @@ html.vc-nav-collapsed .console-v2-shell {
 }
 
 .console-v2-body .export-field span {
-  color: var(--muted);
+  color: var(--ref-muted);
   font-size: 10px;
   font-weight: 900;
   letter-spacing: 0.08em;
@@ -9372,8 +9374,8 @@ html.vc-nav-collapsed .console-v2-shell {
   min-height: 38px;
   border: 1px solid var(--ref-line);
   border-radius: 8px;
-  background: var(--surface);
-  color: var(--ink);
+  background: var(--ref-panel-soft);
+  color: var(--ref-ink);
   font: inherit;
   font-size: 13px;
   font-weight: 700;
@@ -9390,7 +9392,7 @@ html.vc-nav-collapsed .console-v2-shell {
   min-height: 40px;
   border: 0;
   border-radius: 8px;
-  background: var(--accent);
+  background: var(--ref-accent);
   color: #fff;
   font-weight: 900;
   cursor: pointer;
