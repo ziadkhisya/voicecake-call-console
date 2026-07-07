@@ -87,6 +87,7 @@ GATEKEEPER_OUTCOMES = {
     "gatekeeper_transferred_dm_not_reached",
     "ivr_phone_tree_blocked",
     "asked_call_head_office",
+    "wrong_dm_name",
 }
 
 CALLBACK_OUTCOMES = {"callback", "dm_reached_busy_callback", "gatekeeper_callback_time_given", "gatekeeper_email_given"}
@@ -97,6 +98,7 @@ DM_REACHED_OUTCOMES = {
     "dm_reached_wants_email_info",
     "dm_reached_internal_review",
     "dm_reached_already_has_solution",
+    "dm_reached_already_has_good_ai",
     "dm_reached_not_interested",
     "dm_reached_ai_skeptical",
     "dm_reached_bad_fit",
@@ -113,6 +115,7 @@ PITCHED_OUTCOMES = {
     "dm_reached_wants_email_info",
     "dm_reached_internal_review",
     "dm_reached_already_has_solution",
+    "dm_reached_already_has_good_ai",
     "dm_reached_not_interested",
     "dm_reached_ai_skeptical",
     "dm_reached_bad_fit",
@@ -143,6 +146,7 @@ AUTO_TRANSCRIBE_OUTCOMES = {
     "dm_reached_wants_email_info",
     "dm_reached_internal_review",
     "dm_reached_already_has_solution",
+    "dm_reached_already_has_good_ai",
     "dm_reached_not_interested",
     "dm_reached_ai_skeptical",
     "dm_reached_bad_fit",
@@ -202,6 +206,7 @@ OUTCOME_LABELS = {
     "dm_reached_wants_email_info": "DM Reached - Wants Email / Info First",
     "dm_reached_internal_review": "DM Reached - Needs Internal Review / Partner Approval",
     "dm_reached_already_has_solution": "DM Reached - Already Has Solution",
+    "dm_reached_already_has_good_ai": "DM Reached - Already Has Good AI",
     "dm_reached_not_interested": "DM Reached - Not Interested",
     "dm_reached_ai_skeptical": "DM Reached - AI Skeptical / Against AI",
     "dm_reached_bad_fit": "DM Reached - Bad Fit / Too Small",
@@ -333,6 +338,7 @@ TERMINAL_OUTCOMES = {
     "not_interested_after_pitch",
     "dm_reached_not_interested",
     "dm_reached_already_has_solution",
+    "dm_reached_already_has_good_ai",
     "dm_reached_ai_skeptical",
     "dm_reached_bad_fit",
     "dnc",

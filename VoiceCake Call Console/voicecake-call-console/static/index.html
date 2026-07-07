@@ -399,6 +399,7 @@
                       <button class="outcome-btn" data-outcome="gatekeeper_blocked_no_transfer" type="button"><span>3</span>Gatekeeper - Blocked / No Transfer</button>
                       <button class="outcome-btn" data-outcome="gatekeeper_dm_unavailable" type="button">Gatekeeper - DM Unavailable</button>
                       <button class="outcome-btn" data-outcome="gatekeeper_transferred_dm_not_reached" type="button">Gatekeeper - Transferred / DM Not Reached</button>
+                      <button class="outcome-btn negative" data-outcome="wrong_dm_name" type="button">Wrong DM Name</button>
                     </div>
                     <div class="outcome-group hidden" data-outcome-group="dm_reached">
                       <span>DM reached</span>
@@ -406,12 +407,12 @@
                       <button class="outcome-btn callback" data-outcome="dm_reached_busy_callback" type="button">DM Reached - Busy / Call Back</button>
                       <button class="outcome-btn" data-outcome="dm_reached_wants_email_info" type="button">DM Reached - Wants Email / Info First</button>
                       <button class="outcome-btn" data-outcome="dm_reached_internal_review" type="button">DM Reached - Needs Internal Review / Partner Approval</button>
-                      <button class="outcome-btn negative" data-outcome="wrong_dm_name" type="button">Wrong DM Name</button>
                     </div>
                     <div class="outcome-group hidden" data-outcome-group="pitch_result">
                       <span>Pitch/result</span>
                       <button class="outcome-btn negative" data-outcome="dm_reached_not_interested" type="button">DM Reached - Not Interested</button>
                       <button class="outcome-btn negative" data-outcome="dm_reached_already_has_solution" type="button">DM Reached - Already Has Solution</button>
+                      <button class="outcome-btn negative" data-outcome="dm_reached_already_has_good_ai" type="button">DM Reached - Already Has Good AI</button>
                       <button class="outcome-btn negative" data-outcome="dm_reached_ai_skeptical" type="button">DM Reached - AI Skeptical / Against AI</button>
                       <button class="outcome-btn negative" data-outcome="dm_reached_bad_fit" type="button">DM Reached - Bad Fit / Too Small</button>
                       <button class="outcome-btn positive" data-outcome="resonated_not_booked" type="button"><span>8</span>Resonated No Book</button>
@@ -709,7 +710,7 @@
     </div>
 
     <script src="/static/shell.js?v=20260705-sidebar-v1"></script>
-    <script src="/static/app.js?v=20260707-analysis-pack-v1"></script>
+    <script src="/static/app.js?v=20260707-outcome-taxonomy-v1"></script>
   </body>
 </html>
 
