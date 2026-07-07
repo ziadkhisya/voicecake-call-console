@@ -1659,9 +1659,10 @@ def load_transcription_settings(*, masked: bool = False) -> dict[str, Any]:
             backup = TRANSCRIPTION_SETTINGS_PATH.with_suffix(f".broken-{local_stamp()}.json")
             shutil.copy2(TRANSCRIPTION_SETTINGS_PATH, backup)
     settings["groqApiKeys"] = [str(key).strip() for key in settings.get("groqApiKeys", []) if str(key).strip()]
-    settings["minDurationSec"] = int_or_none(settings.get("minDurationSec")) or 30
-    settings["transcribeOutcomes"] = json_list(settings.get("transcribeOutcomes")) or sorted(AUTO_TRANSCRIBE_OUTCOMES)
-    settings["skipOutcomes"] = json_list(settings.get("skipOutcomes")) or sorted(SKIP_AUTO_TRANSCRIBE_OUTCOMES)
+    min_duration = int_or_none(settings.get("minDurationSec"))
+    settings["minDurationSec"] = max(0, min_duration if min_duration is not None else 30)
+    settings["transcribeOutcomes"] = json_list(settings.get("transcribeOutcomes"))
+    settings["skipOutcomes"] = json_list(settings.get("skipOutcomes"))
     if masked:
         settings["groqKeyCount"] = len(settings["groqApiKeys"])
         settings["groqApiKeys"] = [mask_secret(key) for key in settings["groqApiKeys"]]
@@ -1708,12 +1709,13 @@ def save_transcription_settings(payload: dict[str, Any]) -> dict[str, Any]:
     merged["groqModel"] = str(merged.get("groqModel") or "whisper-large-v3")
     merged["localModel"] = str(merged.get("localModel") or "large-v3")
     merged["language"] = str(merged.get("language") or "en").strip()
-    merged["minDurationSec"] = max(0, int_or_none(merged.get("minDurationSec")) or 30)
+    min_duration = int_or_none(merged.get("minDurationSec"))
+    merged["minDurationSec"] = max(0, min_duration if min_duration is not None else 30)
     merged["autoTranscribe"] = bool(merged.get("autoTranscribe"))
     merged["useLocalFallback"] = bool(merged.get("useLocalFallback"))
     merged["autoDeleteNonConversationRecordings"] = bool(merged.get("autoDeleteNonConversationRecordings"))
-    merged["transcribeOutcomes"] = json_list(merged.get("transcribeOutcomes")) or sorted(AUTO_TRANSCRIBE_OUTCOMES)
-    merged["skipOutcomes"] = json_list(merged.get("skipOutcomes")) or sorted(SKIP_AUTO_TRANSCRIBE_OUTCOMES)
+    merged["transcribeOutcomes"] = json_list(merged.get("transcribeOutcomes"))
+    merged["skipOutcomes"] = json_list(merged.get("skipOutcomes"))
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     temp = TRANSCRIPTION_SETTINGS_PATH.with_suffix(".tmp")
