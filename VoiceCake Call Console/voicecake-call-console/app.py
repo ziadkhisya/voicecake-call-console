@@ -17,6 +17,7 @@ import zipfile
 from datetime import datetime, timedelta, timezone
 from email import policy
 from email.parser import BytesParser
+from email.utils import parsedate_to_datetime
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -40,9 +41,11 @@ except Exception:  # pragma: no cover - surfaced through transcription job error
 
 try:
     from google.oauth2 import service_account as google_service_account
+    import google.auth._helpers as google_auth_helpers
     from googleapiclient.discovery import build as google_api_build
 except Exception:  # pragma: no cover - surfaced through Google Sheets setup status
     google_service_account = None
+    google_auth_helpers = None
     google_api_build = None
 
 
@@ -90,6 +93,7 @@ TRANSCRIPTION_WORKER_LOCK = threading.Lock()
 GOOGLE_SHEETS_SYNC_WORKER_STARTED = False
 GOOGLE_SHEETS_SYNC_WORKER_LOCK = threading.Lock()
 GOOGLE_SHEETS_SYNC_LOCK = threading.Lock()
+GOOGLE_AUTH_CLOCK_LOCK = threading.Lock()
 
 GATEKEEPER_OUTCOMES = {
     "gatekeeper",
@@ -4276,12 +4280,51 @@ def google_sheets_range(title: str, cell_range: str) -> str:
     return f"'{escaped}'!{cell_range}"
 
 
+def google_oauth_server_utcnow() -> datetime | None:
+    if requests is None:
+        return None
+    try:
+        response = requests.head("https://oauth2.googleapis.com/token", timeout=5)
+        date_header = response.headers.get("Date")
+        if not date_header:
+            return None
+        parsed = parsedate_to_datetime(date_header)
+        if parsed.tzinfo:
+            parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+        return parsed
+    except Exception:
+        return None
+
+
+def adjust_google_auth_clock() -> None:
+    if google_auth_helpers is None:
+        return
+    server_now = google_oauth_server_utcnow()
+    if not server_now:
+        return
+    local_now = datetime.utcnow()
+    offset = server_now - local_now
+    if abs(offset.total_seconds()) < 300:
+        return
+    with GOOGLE_AUTH_CLOCK_LOCK:
+        original = getattr(google_auth_helpers, "_voicecake_original_utcnow", None)
+        if original is None:
+            original = google_auth_helpers.utcnow
+            setattr(google_auth_helpers, "_voicecake_original_utcnow", original)
+
+        def adjusted_utcnow() -> datetime:
+            return original() + offset
+
+        google_auth_helpers.utcnow = adjusted_utcnow
+
+
 def build_google_sheets_service(settings: dict[str, Any]) -> Any:
     if google_service_account is None or google_api_build is None:
         raise RuntimeError("Google Sheets libraries are not installed yet. Install requirements.txt, then restart VoiceCake.")
     credentials_path = resolve_google_sheets_credentials_path(settings)
     if not credentials_path.exists() or not credentials_path.is_file():
         raise FileNotFoundError(f"Google service account JSON is missing at {credentials_path}.")
+    adjust_google_auth_clock()
     credentials = google_service_account.Credentials.from_service_account_file(
         str(credentials_path),
         scopes=list(GOOGLE_SHEETS_SCOPES),
