@@ -3112,7 +3112,7 @@ function exportFormatOption(value, label) {
 
 function syncExportFormatOptions() {
   if (!els.exportType || !els.exportFormat) return;
-  const tableTypes = new Set(["logs", "transcriptions", "analysis_pack"]);
+  const tableTypes = new Set(["performance", "logs", "transcriptions", "analysis_pack"]);
   const allowCsv = tableTypes.has(els.exportType.value);
   const current = els.exportFormat.value || "xlsx";
   els.exportFormat.replaceChildren(

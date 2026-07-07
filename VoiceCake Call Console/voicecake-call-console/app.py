@@ -4690,6 +4690,72 @@ def write_export_csv(output: Path, rows: list[dict[str, Any]], preferred: list[s
         writer.writerows(values)
 
 
+def export_performance_csv_rows(performance: dict[str, Any]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    filters = performance.get("filters", {})
+    filter_label = f"{filters.get('from', '')} to {filters.get('to', '')}".strip()
+
+    for key, value in (performance.get("summary") or {}).items():
+        rows.append(
+            {
+                "section": "summary",
+                "range": filter_label,
+                "metric": key,
+                "value": value,
+            }
+        )
+
+    for card in performance.get("cards") or []:
+        rows.append(
+            {
+                "section": "headline",
+                "range": filter_label,
+                "metric": card.get("key", ""),
+                "label": card.get("label", ""),
+                "value": card.get("value", ""),
+                "suffix": card.get("suffix", ""),
+                "helper": card.get("helper", ""),
+                "delta": (card.get("delta") or {}).get("label", ""),
+            }
+        )
+
+    for item in performance.get("funnel") or []:
+        rows.append(
+            {
+                "section": "funnel",
+                "range": filter_label,
+                "metric": item.get("key", ""),
+                "label": item.get("label", ""),
+                "value": item.get("value", ""),
+                "fromPrevious": item.get("fromPrevious", ""),
+                "fromCalls": item.get("fromCalls", ""),
+            }
+        )
+
+    for group in performance.get("groups") or []:
+        for item in group.get("items") or []:
+            rows.append(
+                {
+                    "section": "diagnostic",
+                    "group": group.get("title", ""),
+                    "range": filter_label,
+                    "label": item.get("label", ""),
+                    "value": item.get("value", ""),
+                    "suffix": item.get("suffix", ""),
+                    "helper": item.get("helper", ""),
+                }
+            )
+
+    for item in performance.get("trend") or []:
+        rows.append({"section": "trend", "range": filter_label, **item})
+
+    for section, items in (performance.get("breakdowns") or {}).items():
+        for item in items or []:
+            rows.append({"section": section, "range": filter_label, **item})
+
+    return rows
+
+
 def export_console_bundle(query: dict[str, list[str]]) -> tuple[Path, str]:
     export_type = str(query.get("type", ["logs"])[0] or "logs").strip().lower()
     fmt = str(query.get("format", ["xlsx"])[0] or "xlsx").strip().lower()
@@ -4737,11 +4803,13 @@ def export_console_bundle(query: dict[str, list[str]]) -> tuple[Path, str]:
         return output, "application/json; charset=utf-8"
 
     if fmt == "csv":
-        if export_type not in {"logs", "transcriptions", "analysis_pack"}:
-            raise ValueError("CSV export is available for logs, transcriptions, or call analysis packs.")
+        if export_type not in {"logs", "performance", "transcriptions", "analysis_pack"}:
+            raise ValueError("CSV export is available for performance, logs, transcriptions, or call analysis packs.")
         output = EXPORTS_DIR / f"{label}.csv"
         if export_type == "logs":
             write_export_csv(output, logs, EXPORT_LOG_FIELDS)
+        elif export_type == "performance":
+            write_export_csv(output, export_performance_csv_rows(performance))
         elif export_type == "transcriptions":
             write_export_csv(output, transcriptions)
         else:
