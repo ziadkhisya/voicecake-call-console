@@ -160,38 +160,7 @@ PITCHED_OUTCOMES = {
 }
 RESONATED_OUTCOMES = {"resonated_not_booked", "interested", "callback", "booked", "demo_discovery_booked"}
 
-AUTO_TRANSCRIBE_OUTCOMES = {
-    "gatekeeper",
-    "gatekeeper_blocked_no_transfer",
-    "gatekeeper_dm_unavailable",
-    "gatekeeper_took_message",
-    "gatekeeper_requested_email",
-    "gatekeeper_callback_time_given",
-    "gatekeeper_email_given",
-    "gatekeeper_message_taken",
-    "gatekeeper_transferred_dm_not_reached",
-    "ivr_phone_tree_blocked",
-    "asked_call_head_office",
-    "dm_reached_no_pitch",
-    "dm_reached_busy_callback",
-    "dm_reached_wants_email_info",
-    "dm_reached_internal_review",
-    "dm_reached_already_has_solution",
-    "dm_reached_already_has_good_ai",
-    "dm_reached_not_interested",
-    "dm_reached_ai_skeptical",
-    "dm_reached_bad_fit",
-    "not_interested_before_pitch",
-    "not_interested_after_pitch",
-    "resonated_not_booked",
-    "interested",
-    "callback",
-    "booked",
-    "demo_discovery_booked",
-    "dnc",
-    "wrong_dm_name",
-    "disqualified",
-}
+AUTO_TRANSCRIBE_OUTCOMES = GATEKEEPER_OUTCOMES | DM_REACHED_OUTCOMES | BOOKED_OUTCOMES
 
 SKIP_AUTO_TRANSCRIBE_OUTCOMES = {
     "not_called",
@@ -1640,8 +1609,8 @@ def default_transcription_settings() -> dict[str, Any]:
         "useLocalFallback": True,
         "localModel": "large-v3",
         "language": "en",
-        "minDurationSec": 30,
-        "autoDeleteNonConversationRecordings": False,
+        "minDurationSec": 40,
+        "autoDeleteNonConversationRecordings": True,
         "transcribeOutcomes": sorted(AUTO_TRANSCRIBE_OUTCOMES),
         "skipOutcomes": sorted(SKIP_AUTO_TRANSCRIBE_OUTCOMES),
     }
@@ -2023,35 +1992,35 @@ def transcription_skip_reason(log: dict[str, Any], settings: dict[str, Any], *, 
     if outcome in skip_outcomes:
         return OUTCOME_LABELS.get(outcome, outcome or "not useful")
     if outcome not in transcribe_outcomes:
-        duration = int_or_none(log.get("durationSec")) or 0
-        configured_minimum = int_or_none(settings.get("minDurationSec"))
-        minimum = configured_minimum if configured_minimum is not None else 30
-        if duration < minimum:
-            return f"under {minimum}s"
+        return "not a target conversation"
+    duration = int_or_none(log.get("durationSec")) or 0
+    configured_minimum = int_or_none(settings.get("minDurationSec"))
+    minimum = configured_minimum if configured_minimum is not None else 40
+    if duration <= minimum:
+        return f"{minimum}s or under"
     path = Path(str(log.get("recordingPath") or "")).resolve()
     if not path.exists() or not path.is_file():
         return "recording missing"
     return ""
 
 
-def maybe_discard_recording(path_text: str, enabled: bool) -> None:
+def should_discard_skipped_recording(skip_reason: str) -> bool:
+    return bool(skip_reason) and skip_reason not in {"auto transcription off", "no recording", "recording missing"}
+
+
+def maybe_delete_recording(path_text: str, enabled: bool) -> bool:
     if not enabled:
-        return
+        return False
     try:
         source = Path(path_text).resolve()
         root = RECORDINGS_DIR.resolve()
         if not source.exists() or not source.is_file() or not path_is_inside(source, root):
-            return
-        discard_dir = RECORDINGS_DIR / "_discarded" / datetime.now().strftime("%Y-%m-%d")
-        discard_dir.mkdir(parents=True, exist_ok=True)
-        target = discard_dir / source.name
-        counter = 2
-        while target.exists():
-            target = discard_dir / f"{source.stem}-{counter}{source.suffix}"
-            counter += 1
-        source.replace(target)
+            return False
+        source.unlink()
+        cleanup_empty_parents(str(source), RECORDINGS_DIR)
+        return True
     except OSError:
-        return
+        return False
 
 
 def upsert_transcription_job_for_log(log: dict[str, Any], *, force: bool = False) -> dict[str, Any]:
@@ -2064,8 +2033,9 @@ def upsert_transcription_job_for_log(log: dict[str, Any], *, force: bool = False
     status = "queued" if not skip_reason else "skipped"
     provider = str(settings.get("provider") or "groq")
     model = str(settings.get("groqModel") if provider == "groq" else settings.get("localModel") or "")
-    if status == "skipped" and str(log.get("outcome") or "") in set(settings.get("skipOutcomes") or []):
-        maybe_discard_recording(recording_path, bool(settings.get("autoDeleteNonConversationRecordings")))
+    recording_deleted = False
+    if status == "skipped" and should_discard_skipped_recording(skip_reason):
+        recording_deleted = maybe_delete_recording(recording_path, bool(settings.get("autoDeleteNonConversationRecordings")))
     now = utc_now()
     ensure_database()
     with db_connect() as conn:
@@ -2135,6 +2105,23 @@ def upsert_transcription_job_for_log(log: dict[str, Any], *, force: bool = False
                 1 if force else 0,
             ),
         )
+        if recording_deleted:
+            log_id = str(log.get("id") or "")
+            if log_id:
+                conn.execute("UPDATE call_logs SET recording_file = '', recording_path = '' WHERE id = ?", (log_id,))
+                conn.execute(
+                    """
+                    UPDATE lead_status
+                    SET recording_file = '',
+                        recording_path = '',
+                        updated_at = ?
+                    WHERE recording_path = ?
+                    """,
+                    (utc_now(), recording_path),
+                )
+                conn.execute("DELETE FROM recording_reviews WHERE recording_key IN (?, ?)", (log_id, recording_path))
+            else:
+                conn.execute("DELETE FROM recording_reviews WHERE recording_key = ?", (recording_path,))
         conn.commit()
         row = conn.execute("SELECT * FROM transcription_jobs WHERE recording_key = ?", (recording_key,)).fetchone()
     start_transcription_worker()
