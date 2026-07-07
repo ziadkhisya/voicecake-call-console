@@ -64,6 +64,38 @@
           </div>
           <div class="top-actions console-command-actions">
             <span class="console-date">Today</span>
+            <div class="export-popover sheets-sync-popover" id="sheetsSyncPopover">
+              <button id="sheetsSyncMenuBtn" class="ghost-btn export-menu-btn" type="button" aria-expanded="false" aria-controls="sheetsSyncMenu">Sheets</button>
+              <section id="sheetsSyncMenu" class="export-menu sheets-sync-menu hidden" aria-label="Google Sheets sync options">
+                <label class="export-field">
+                  <span>Spreadsheet ID</span>
+                  <input id="sheetsSyncSpreadsheet" type="text" autocomplete="off" />
+                </label>
+                <label class="export-field">
+                  <span>Auto sync</span>
+                  <select id="sheetsSyncInterval">
+                    <option value="0">Off</option>
+                    <option value="10">Every 10 minutes</option>
+                    <option value="30">Every 30 minutes</option>
+                    <option value="60">Every hour</option>
+                  </select>
+                </label>
+                <label class="sheets-sync-toggle">
+                  <input id="sheetsSyncEnabled" type="checkbox" />
+                  <span>Run while VoiceCake is open</span>
+                </label>
+                <div class="sheets-sync-summary">
+                  <strong id="sheetsSyncReadyLabel">Checking setup</strong>
+                  <small id="sheetsSyncCredentials">Credentials: checking</small>
+                  <small id="sheetsSyncLastRun">Last sync: never</small>
+                </div>
+                <div id="sheetsSyncStatus" class="sync-status-line">KPI sync is waiting for setup.</div>
+                <div class="sheets-sync-actions">
+                  <button id="sheetsSyncSaveBtn" class="ghost-btn" type="button">Save</button>
+                  <button id="sheetsSyncNowBtn" class="export-run-btn" type="button">Sync now</button>
+                </div>
+              </section>
+            </div>
             <div class="export-popover" id="exportPopover">
               <button id="exportMenuBtn" class="ghost-btn export-menu-btn" type="button" aria-expanded="false" aria-controls="exportMenu">Export</button>
               <section id="exportMenu" class="export-menu hidden" aria-label="Export options">
@@ -714,7 +746,7 @@
     </div>
 
     <script src="/static/shell.js?v=20260705-sidebar-v1"></script>
-    <script src="/static/app.js?v=20260707-kpi-csv-v1"></script>
+    <script src="/static/app.js?v=20260707-sheets-sync-v1"></script>
   </body>
 </html>
 

@@ -49,6 +49,8 @@ const state = {
   outcomeSavePending: false,
   statsPayload: null,
   statsRefreshing: false,
+  sheetsSync: null,
+  sheetsSyncRunning: false,
 };
 
 const els = {
@@ -142,6 +144,18 @@ const els = {
   exportFromDate: document.querySelector("#exportFromDate"),
   exportToDate: document.querySelector("#exportToDate"),
   exportRunBtn: document.querySelector("#exportRunBtn"),
+  sheetsSyncPopover: document.querySelector("#sheetsSyncPopover"),
+  sheetsSyncMenuBtn: document.querySelector("#sheetsSyncMenuBtn"),
+  sheetsSyncMenu: document.querySelector("#sheetsSyncMenu"),
+  sheetsSyncSpreadsheet: document.querySelector("#sheetsSyncSpreadsheet"),
+  sheetsSyncInterval: document.querySelector("#sheetsSyncInterval"),
+  sheetsSyncEnabled: document.querySelector("#sheetsSyncEnabled"),
+  sheetsSyncReadyLabel: document.querySelector("#sheetsSyncReadyLabel"),
+  sheetsSyncCredentials: document.querySelector("#sheetsSyncCredentials"),
+  sheetsSyncLastRun: document.querySelector("#sheetsSyncLastRun"),
+  sheetsSyncStatus: document.querySelector("#sheetsSyncStatus"),
+  sheetsSyncSaveBtn: document.querySelector("#sheetsSyncSaveBtn"),
+  sheetsSyncNowBtn: document.querySelector("#sheetsSyncNowBtn"),
   leadHistoryAttemptCount: document.querySelector("#leadHistoryAttemptCount"),
   leadHistoryLastOutcome: document.querySelector("#leadHistoryLastOutcome"),
   leadHistoryCallbackDue: document.querySelector("#leadHistoryCallbackDue"),
@@ -511,7 +525,9 @@ async function api(path, options = {}) {
   const contentType = response.headers.get("Content-Type") || "";
   const payload = contentType.includes("application/json") ? await response.json() : await response.text();
   if (!response.ok) {
-    throw new Error(payload.error || response.statusText);
+    const error = new Error(payload.error || response.statusText);
+    error.payload = payload;
+    throw error;
   }
   return payload;
 }
@@ -3146,6 +3162,110 @@ function exportDownloadUrl() {
   return `/api/export/console?${params.toString()}`;
 }
 
+function setSheetsSyncMenu(open) {
+  els.sheetsSyncMenu?.classList.toggle("hidden", !open);
+  els.sheetsSyncMenuBtn?.setAttribute("aria-expanded", String(open));
+}
+
+function sheetsSyncIntervalValue(minutes) {
+  const value = String(Number(minutes) || 0);
+  if (!els.sheetsSyncInterval) return value;
+  const hasOption = [...els.sheetsSyncInterval.options].some((option) => option.value === value);
+  if (!hasOption && value !== "0") {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = `Every ${value} minutes`;
+    els.sheetsSyncInterval.appendChild(option);
+  }
+  return value;
+}
+
+function sheetsSyncLastRunLabel(value) {
+  if (!value) return "Last sync: never";
+  return `Last sync: ${formatDateTime(value)}`;
+}
+
+function sheetsSyncCredentialLabel(status) {
+  if (!status) return "Credentials: checking";
+  if (!status.dependenciesAvailable) return "Setup: Google libraries need install";
+  if (!status.credentialsPresent) return "Credentials: JSON key missing";
+  if (status.serviceAccountEmail) return `Credentials: ${status.serviceAccountEmail}`;
+  return "Credentials: JSON key found";
+}
+
+function renderSheetsSyncStatus(status = state.sheetsSync, message = "") {
+  if (!els.sheetsSyncMenu) return;
+  state.sheetsSync = status || state.sheetsSync || {};
+  const current = state.sheetsSync;
+  if (els.sheetsSyncSpreadsheet) els.sheetsSyncSpreadsheet.value = current.spreadsheetId || "";
+  if (els.sheetsSyncInterval) els.sheetsSyncInterval.value = sheetsSyncIntervalValue(current.autoSyncMinutes);
+  if (els.sheetsSyncEnabled) els.sheetsSyncEnabled.checked = current.enabled !== false;
+  if (els.sheetsSyncReadyLabel) {
+    els.sheetsSyncReadyLabel.textContent = current.ready ? "Ready to sync KPIs" : "Setup needed";
+  }
+  if (els.sheetsSyncCredentials) els.sheetsSyncCredentials.textContent = sheetsSyncCredentialLabel(current);
+  if (els.sheetsSyncLastRun) els.sheetsSyncLastRun.textContent = sheetsSyncLastRunLabel(current.lastSyncAt);
+
+  const fallback = current.ready
+    ? "Manual and automatic KPI sync are ready."
+    : `Place the service account JSON at ${current.credentialsPath || "the VoiceCake data secrets folder"}.`;
+  const text = message || current.lastError || fallback;
+  if (els.sheetsSyncStatus) {
+    els.sheetsSyncStatus.textContent = text;
+    els.sheetsSyncStatus.dataset.tone = current.ready && !current.lastError ? "ready" : current.lastError ? "error" : "setup";
+  }
+  if (els.sheetsSyncNowBtn) els.sheetsSyncNowBtn.disabled = state.sheetsSyncRunning;
+  if (els.sheetsSyncSaveBtn) els.sheetsSyncSaveBtn.disabled = state.sheetsSyncRunning;
+}
+
+async function loadSheetsSyncStatus({ quiet = false } = {}) {
+  try {
+    const status = await api("/api/google-sheets-sync");
+    renderSheetsSyncStatus(status, quiet ? "" : "Sheets setup refreshed.");
+    return status;
+  } catch (error) {
+    if (!quiet) showError(error.message);
+    return null;
+  }
+}
+
+async function saveSheetsSyncSettings({ quiet = false } = {}) {
+  const payload = {
+    enabled: Boolean(els.sheetsSyncEnabled?.checked),
+    spreadsheetId: els.sheetsSyncSpreadsheet?.value.trim() || "",
+    autoSyncMinutes: Number(els.sheetsSyncInterval?.value || 0),
+  };
+  const response = await api("/api/google-sheets-sync", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  renderSheetsSyncStatus(response.status, quiet ? "" : "Sheets sync settings saved.");
+  return response.status;
+}
+
+async function runSheetsSyncNow() {
+  state.sheetsSyncRunning = true;
+  renderSheetsSyncStatus(state.sheetsSync, "Syncing KPI tabs now...");
+  try {
+    await saveSheetsSyncSettings({ quiet: true });
+    const response = await api("/api/google-sheets-sync/run", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    const rows = Object.values(response.rowCounts || {}).reduce((sum, value) => sum + Number(value || 0), 0);
+    renderSheetsSyncStatus(response.status, `Synced ${rows} KPI rows into Google Sheets.`);
+    setAttemptStatus("Google Sheets KPI sync finished.", "saved");
+  } catch (error) {
+    const status = error.payload?.status || state.sheetsSync;
+    renderSheetsSyncStatus(status, error.message);
+    showError(error.message);
+  } finally {
+    state.sheetsSyncRunning = false;
+    if (els.sheetsSyncNowBtn) els.sheetsSyncNowBtn.disabled = false;
+    if (els.sheetsSyncSaveBtn) els.sheetsSyncSaveBtn.disabled = false;
+  }
+}
+
 async function openRecordingsFolder() {
   try {
     await api("/api/open-folder", {
@@ -3374,7 +3494,14 @@ function bindEvents() {
   els.callNextBtn.addEventListener("click", callNextLead);
   els.exportMenuBtn?.addEventListener("click", (event) => {
     event.stopPropagation();
+    setSheetsSyncMenu(false);
     setExportMenu(els.exportMenu?.classList.contains("hidden"));
+  });
+  els.sheetsSyncMenuBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setExportMenu(false);
+    setSheetsSyncMenu(els.sheetsSyncMenu?.classList.contains("hidden"));
+    loadSheetsSyncStatus({ quiet: true }).catch(() => {});
   });
   els.exportType?.addEventListener("change", syncExportFormatOptions);
   els.exportRange?.addEventListener("change", syncExportCustomDates);
@@ -3382,8 +3509,18 @@ function bindEvents() {
     openDownload(exportDownloadUrl());
     setExportMenu(false);
   });
+  els.sheetsSyncSaveBtn?.addEventListener("click", () => {
+    saveSheetsSyncSettings().catch((error) => {
+      renderSheetsSyncStatus(error.payload?.status || state.sheetsSync, error.message);
+      showError(error.message);
+    });
+  });
+  els.sheetsSyncNowBtn?.addEventListener("click", () => {
+    runSheetsSyncNow();
+  });
   document.addEventListener("click", (event) => {
     if (!els.exportPopover?.contains(event.target)) setExportMenu(false);
+    if (!els.sheetsSyncPopover?.contains(event.target)) setSheetsSyncMenu(false);
   });
   els.openLatestClipBtn?.addEventListener("click", () => {
     if (state.activeRecording?.path) {
@@ -3396,6 +3533,10 @@ function bindEvents() {
     if (String(window.getSelection?.() || "").trim()) return;
     if (event.key === "Escape" && !els.exportMenu?.classList.contains("hidden")) {
       setExportMenu(false);
+      return;
+    }
+    if (event.key === "Escape" && !els.sheetsSyncMenu?.classList.contains("hidden")) {
+      setSheetsSyncMenu(false);
       return;
     }
     if (event.key === "Escape" && state.historyModalOpen) {
@@ -3450,6 +3591,7 @@ async function init() {
   syncExportCustomDates();
   try {
     await loadConfig();
+    await loadSheetsSyncStatus({ quiet: true });
     await loadCampaigns();
     await loadLeads();
     await refreshPerformanceStats({ quiet: true });

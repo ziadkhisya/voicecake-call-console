@@ -38,6 +38,13 @@ try:
 except Exception:  # pragma: no cover - surfaced through transcription job errors
     requests = None
 
+try:
+    from google.oauth2 import service_account as google_service_account
+    from googleapiclient.discovery import build as google_api_build
+except Exception:  # pragma: no cover - surfaced through Google Sheets setup status
+    google_service_account = None
+    google_api_build = None
+
 
 APP_DIR = Path(__file__).resolve().parent
 WORKSPACE_DIR = APP_DIR.parent
@@ -54,11 +61,17 @@ STATE_PATH = DATA_DIR / "session_state.json"
 DB_PATH = DATA_DIR / "voicecake.sqlite3"
 TRANSCRIPTION_SETTINGS_PATH = DATA_DIR / "transcription_settings.json"
 TRANSCRIPTS_DIR = DATA_DIR / "transcripts"
+GOOGLE_SHEETS_SYNC_SETTINGS_PATH = DATA_DIR / "google_sheets_sync.json"
+GOOGLE_SHEETS_SECRETS_DIR = DATA_DIR / "secrets"
 LEADS_PATH = DATA_ROOT / "Business_Leads.xlsx"
 LEAD_BACKUPS_DIR = DATA_DIR / "lead_workbook_backups"
 MIGRATION_REPORT_PATH = DATA_DIR / "voicecake_data_migration.json"
 
 DEFAULT_SHEET = "HVAC - Florida"
+DEFAULT_KPI_SPREADSHEET_ID = "1rw37WQ_YVXA61PB84FuVhDFQKR5lDlPhkq9QifhYkEo"
+DEFAULT_GOOGLE_SHEETS_CREDENTIALS_PATH = GOOGLE_SHEETS_SECRETS_DIR / "voicecake-google-service-account.json"
+GOOGLE_SHEETS_SCOPES = ("https://www.googleapis.com/auth/spreadsheets",)
+GOOGLE_SHEETS_MANAGED_TABS = ("VC_Daily_KPIs", "VC_Outcome_Mix", "VC_Funnel", "VC_Sync_Status")
 MAX_LEAD_IMPORT_BYTES = 30 * 1024 * 1024
 SUPPORTED_LEAD_IMPORT_EXTENSIONS = {".xlsx", ".xlsm", ".csv"}
 
@@ -74,6 +87,9 @@ WORKBOOK_IMPORT_LOCK = threading.Lock()
 WORKBOOK_CACHE: dict[str, Any] = {}
 TRANSCRIPTION_WORKER_STARTED = False
 TRANSCRIPTION_WORKER_LOCK = threading.Lock()
+GOOGLE_SHEETS_SYNC_WORKER_STARTED = False
+GOOGLE_SHEETS_SYNC_WORKER_LOCK = threading.Lock()
+GOOGLE_SHEETS_SYNC_LOCK = threading.Lock()
 
 GATEKEEPER_OUTCOMES = {
     "gatekeeper",
@@ -3988,6 +4004,397 @@ def kpis_payload(query: dict[str, list[str]]) -> dict[str, Any]:
     }
 
 
+def default_google_sheets_sync_settings() -> dict[str, Any]:
+    return {
+        "enabled": True,
+        "spreadsheetId": DEFAULT_KPI_SPREADSHEET_ID,
+        "credentialsPath": str(DEFAULT_GOOGLE_SHEETS_CREDENTIALS_PATH),
+        "autoSyncMinutes": 10,
+        "lastSyncAt": "",
+        "lastError": "",
+        "lastRowCounts": {},
+    }
+
+
+def normalize_google_sheets_sync_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    merged = {**default_google_sheets_sync_settings(), **settings}
+    merged["enabled"] = bool(merged.get("enabled"))
+    merged["spreadsheetId"] = str(merged.get("spreadsheetId") or "").strip()
+    merged["credentialsPath"] = str(merged.get("credentialsPath") or DEFAULT_GOOGLE_SHEETS_CREDENTIALS_PATH).strip()
+    minutes = int_or_none(merged.get("autoSyncMinutes"))
+    merged["autoSyncMinutes"] = max(0, min(minutes if minutes is not None else 10, 1440))
+    merged["lastSyncAt"] = str(merged.get("lastSyncAt") or "")
+    merged["lastError"] = str(merged.get("lastError") or "")
+    row_counts = merged.get("lastRowCounts")
+    merged["lastRowCounts"] = row_counts if isinstance(row_counts, dict) else {}
+    return merged
+
+
+def load_google_sheets_sync_settings() -> dict[str, Any]:
+    settings = default_google_sheets_sync_settings()
+    if GOOGLE_SHEETS_SYNC_SETTINGS_PATH.exists():
+        try:
+            with GOOGLE_SHEETS_SYNC_SETTINGS_PATH.open("r", encoding="utf-8") as handle:
+                stored = json.load(handle)
+            if isinstance(stored, dict):
+                settings.update(stored)
+        except json.JSONDecodeError:
+            backup = GOOGLE_SHEETS_SYNC_SETTINGS_PATH.with_suffix(f".broken-{local_stamp()}.json")
+            shutil.copy2(GOOGLE_SHEETS_SYNC_SETTINGS_PATH, backup)
+    return normalize_google_sheets_sync_settings(settings)
+
+
+def write_google_sheets_sync_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    normalized = normalize_google_sheets_sync_settings(settings)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    GOOGLE_SHEETS_SECRETS_DIR.mkdir(parents=True, exist_ok=True)
+    temp = GOOGLE_SHEETS_SYNC_SETTINGS_PATH.with_suffix(".tmp")
+    with temp.open("w", encoding="utf-8") as handle:
+        json.dump(normalized, handle, indent=2, ensure_ascii=False)
+    temp.replace(GOOGLE_SHEETS_SYNC_SETTINGS_PATH)
+    return normalized
+
+
+def save_google_sheets_sync_settings(payload: dict[str, Any]) -> dict[str, Any]:
+    settings = load_google_sheets_sync_settings()
+    for key in ("enabled", "spreadsheetId", "credentialsPath", "autoSyncMinutes"):
+        if key in payload:
+            settings[key] = payload[key]
+    if not str(settings.get("spreadsheetId") or "").strip():
+        settings["spreadsheetId"] = DEFAULT_KPI_SPREADSHEET_ID
+    return write_google_sheets_sync_settings(settings)
+
+
+def resolve_google_sheets_credentials_path(settings: dict[str, Any]) -> Path:
+    raw = str(settings.get("credentialsPath") or DEFAULT_GOOGLE_SHEETS_CREDENTIALS_PATH).strip()
+    path = Path(raw)
+    if not path.is_absolute():
+        path = (DATA_DIR / path).resolve()
+    return path
+
+
+def google_sheets_service_account_email(credentials_path: Path) -> str:
+    if not credentials_path.exists() or not credentials_path.is_file():
+        return ""
+    try:
+        with credentials_path.open("r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return ""
+    return str(payload.get("client_email") or "")
+
+
+def google_sheets_sync_status(settings: dict[str, Any] | None = None) -> dict[str, Any]:
+    current = normalize_google_sheets_sync_settings(settings or load_google_sheets_sync_settings())
+    credentials_path = resolve_google_sheets_credentials_path(current)
+    dependencies_available = google_service_account is not None and google_api_build is not None
+    credentials_present = credentials_path.exists() and credentials_path.is_file()
+    ready = bool(current["spreadsheetId"]) and credentials_present and dependencies_available
+    last_error = current["lastError"]
+    if dependencies_available and "Google Sheets libraries are not installed" in last_error:
+        last_error = ""
+    if credentials_present and "Google service account JSON is missing" in last_error:
+        last_error = ""
+    if ready and "setup" in last_error.lower():
+        last_error = ""
+    last_sync = parse_iso_datetime(current.get("lastSyncAt"))
+    next_auto_sync = ""
+    if current.get("enabled") and current.get("autoSyncMinutes") and last_sync:
+        next_auto_sync = (last_sync + timedelta(minutes=int(current["autoSyncMinutes"]))).isoformat(timespec="seconds")
+    return {
+        "enabled": current["enabled"],
+        "spreadsheetId": current["spreadsheetId"],
+        "credentialsPath": str(credentials_path),
+        "credentialsPresent": credentials_present,
+        "serviceAccountEmail": google_sheets_service_account_email(credentials_path),
+        "dependenciesAvailable": dependencies_available,
+        "autoSyncMinutes": current["autoSyncMinutes"],
+        "managedTabs": list(GOOGLE_SHEETS_MANAGED_TABS),
+        "lastSyncAt": current["lastSyncAt"],
+        "nextAutoSyncAt": next_auto_sync,
+        "lastError": last_error,
+        "lastRowCounts": current["lastRowCounts"],
+        "ready": ready,
+    }
+
+
+def google_sheets_daily_kpi_headers() -> list[str]:
+    return [
+        "Month",
+        "Date",
+        "Scope Type",
+        "Scope Name",
+        "Total Calls",
+        "Unique Leads",
+        "Responses",
+        "Response Rate %",
+        "No Answers",
+        "Voicemails",
+        "Busy",
+        "Wrong Numbers",
+        "Numbers Not Working",
+        "Gatekeepers",
+        "Gatekeeper Rate %",
+        "DM Reached",
+        "DM Reach Rate %",
+        "Pitched",
+        "Pitch Rate %",
+        "Resonated",
+        "Resonance Rate %",
+        "Booked",
+        "Booking Rate From Pitched %",
+        "Booking Rate From Calls %",
+        "Callbacks",
+        "Callbacks Completed",
+        "Callbacks Open",
+        "Callbacks Overdue",
+        "DNC",
+        "Disqualified",
+        "Recordings",
+        "Recording Coverage %",
+        "Duration Sec",
+        "Avg Attempts Per Lead",
+        "Skipped",
+        "Synced At",
+    ]
+
+
+def google_sheets_daily_kpi_row(date_value: str, summary: dict[str, Any], synced_at: str) -> list[Any]:
+    return [
+        date_value[:7],
+        date_value,
+        "overall",
+        "All calls",
+        summary.get("totalCalls", 0),
+        summary.get("uniqueLeads", 0),
+        summary.get("responses", 0),
+        summary.get("responseRate", 0),
+        summary.get("noAnswers", 0),
+        summary.get("voicemails", 0),
+        summary.get("busy", 0),
+        summary.get("wrongNumbers", 0),
+        summary.get("numberNotWorking", 0),
+        summary.get("gatekeepers", 0),
+        summary.get("gatekeeperRate", 0),
+        summary.get("dmReached", 0),
+        summary.get("dmReachRate", 0),
+        summary.get("pitched", 0),
+        summary.get("pitchRate", 0),
+        summary.get("resonated", 0),
+        summary.get("resonanceRate", 0),
+        summary.get("booked", 0),
+        summary.get("bookingRateFromPitched", 0),
+        summary.get("bookingRateFromCalls", 0),
+        summary.get("callbacks", 0),
+        summary.get("callbacksCompleted", 0),
+        summary.get("callbacksOpen", 0),
+        summary.get("callbacksOverdue", 0),
+        summary.get("dnc", 0),
+        summary.get("disqualified", 0),
+        summary.get("recordings", 0),
+        summary.get("recordingCoverage", 0),
+        summary.get("durationSec", 0),
+        summary.get("avgAttemptsPerLead", 0),
+        summary.get("skipped", 0),
+        synced_at,
+    ]
+
+
+def google_sheets_kpi_dates() -> list[str]:
+    state = load_state()
+    dates = {
+        kpi_local_date(log.get("createdAt"))
+        for log in state.get("logs", [])
+        if kpi_local_date(log.get("createdAt"))
+    }
+    dates.add(local_today().date().isoformat())
+    return sorted(dates)
+
+
+def google_sheets_kpi_tables(synced_at: str, spreadsheet_id: str) -> dict[str, list[list[Any]]]:
+    daily_headers = google_sheets_daily_kpi_headers()
+    daily_rows: list[list[Any]] = []
+    outcome_rows: list[list[Any]] = [["Date", "Outcome Key", "Outcome Label", "Count", "Rate %", "Synced At"]]
+    funnel_rows: list[list[Any]] = [["Date", "Stage Key", "Stage Label", "Value", "From Previous %", "From Calls %", "Synced At"]]
+    month_tables: dict[str, list[list[Any]]] = {}
+
+    for date_value in google_sheets_kpi_dates():
+        payload = kpis_payload({"from": [date_value], "to": [date_value], "period": ["day"]})
+        summary = payload.get("summary") or {}
+        daily_row = google_sheets_daily_kpi_row(date_value, summary, synced_at)
+        daily_rows.append(daily_row)
+        month_tab = f"KPI {date_value[:7]}"
+        month_tables.setdefault(month_tab, [daily_headers]).append(daily_row)
+
+        for item in (payload.get("breakdowns") or {}).get("outcomes", []):
+            outcome_rows.append(
+                [
+                    date_value,
+                    item.get("key", ""),
+                    item.get("label", ""),
+                    item.get("count", 0),
+                    item.get("rate", 0),
+                    synced_at,
+                ]
+            )
+
+        for item in payload.get("funnel") or []:
+            funnel_rows.append(
+                [
+                    date_value,
+                    item.get("key", ""),
+                    item.get("label", ""),
+                    item.get("value", 0),
+                    item.get("fromPrevious", 0),
+                    item.get("fromCalls", 0),
+                    synced_at,
+                ]
+            )
+
+    tables: dict[str, list[list[Any]]] = {
+        "VC_Daily_KPIs": [daily_headers, *daily_rows],
+        "VC_Outcome_Mix": outcome_rows,
+        "VC_Funnel": funnel_rows,
+        **month_tables,
+    }
+    row_counts = {title: max(0, len(values) - 1) for title, values in tables.items()}
+    status_rows = [
+        ["Key", "Value"],
+        ["Synced At", synced_at],
+        ["Spreadsheet ID", spreadsheet_id],
+        ["Date Range", f"{daily_rows[0][1]} to {daily_rows[-1][1]}" if daily_rows else ""],
+        ["Managed Tabs", ", ".join(tables.keys())],
+    ]
+    for title, count in row_counts.items():
+        status_rows.append([f"{title} Rows", count])
+    tables["VC_Sync_Status"] = status_rows
+    return tables
+
+
+def google_sheets_range(title: str, cell_range: str) -> str:
+    escaped = title.replace("'", "''")
+    return f"'{escaped}'!{cell_range}"
+
+
+def build_google_sheets_service(settings: dict[str, Any]) -> Any:
+    if google_service_account is None or google_api_build is None:
+        raise RuntimeError("Google Sheets libraries are not installed yet. Install requirements.txt, then restart VoiceCake.")
+    credentials_path = resolve_google_sheets_credentials_path(settings)
+    if not credentials_path.exists() or not credentials_path.is_file():
+        raise FileNotFoundError(f"Google service account JSON is missing at {credentials_path}.")
+    credentials = google_service_account.Credentials.from_service_account_file(
+        str(credentials_path),
+        scopes=list(GOOGLE_SHEETS_SCOPES),
+    )
+    return google_api_build("sheets", "v4", credentials=credentials, cache_discovery=False)
+
+
+def ensure_google_sheet_tabs(service: Any, spreadsheet_id: str, titles: list[str]) -> None:
+    metadata = service.spreadsheets().get(
+        spreadsheetId=spreadsheet_id,
+        fields="sheets.properties.title",
+    ).execute()
+    existing = {str(sheet.get("properties", {}).get("title") or "") for sheet in metadata.get("sheets", [])}
+    requests_payload = [
+        {"addSheet": {"properties": {"title": title}}}
+        for title in titles
+        if title not in existing
+    ]
+    if requests_payload:
+        service.spreadsheets().batchUpdate(
+            spreadsheetId=spreadsheet_id,
+            body={"requests": requests_payload},
+        ).execute()
+
+
+def record_google_sheets_sync_error(message: str) -> dict[str, Any]:
+    settings = load_google_sheets_sync_settings()
+    settings["lastError"] = message
+    return write_google_sheets_sync_settings(settings)
+
+
+def run_google_sheets_kpi_sync(*, trigger: str = "manual") -> dict[str, Any]:
+    if not GOOGLE_SHEETS_SYNC_LOCK.acquire(blocking=False):
+        raise RuntimeError("A Google Sheets sync is already running.")
+    try:
+        settings = load_google_sheets_sync_settings()
+        spreadsheet_id = str(settings.get("spreadsheetId") or "").strip()
+        if not spreadsheet_id:
+            raise ValueError("Google Sheets spreadsheet ID is missing.")
+        synced_at = utc_now()
+        service = build_google_sheets_service(settings)
+        tables = google_sheets_kpi_tables(synced_at, spreadsheet_id)
+        ensure_google_sheet_tabs(service, spreadsheet_id, list(tables.keys()))
+
+        for title, values in tables.items():
+            safe_values = values or [["No data"]]
+            service.spreadsheets().values().clear(
+                spreadsheetId=spreadsheet_id,
+                range=google_sheets_range(title, "A:ZZ"),
+            ).execute()
+            service.spreadsheets().values().update(
+                spreadsheetId=spreadsheet_id,
+                range=google_sheets_range(title, "A1"),
+                valueInputOption="RAW",
+                body={"values": safe_values},
+            ).execute()
+
+        row_counts = {title: max(0, len(values) - 1) for title, values in tables.items()}
+        settings["lastSyncAt"] = synced_at
+        settings["lastError"] = ""
+        settings["lastRowCounts"] = row_counts
+        write_google_sheets_sync_settings(settings)
+        return {
+            "ok": True,
+            "trigger": trigger,
+            "syncedAt": synced_at,
+            "spreadsheetId": spreadsheet_id,
+            "tabs": list(tables.keys()),
+            "rowCounts": row_counts,
+            "status": google_sheets_sync_status(settings),
+        }
+    except Exception as exc:
+        record_google_sheets_sync_error(str(exc))
+        raise
+    finally:
+        GOOGLE_SHEETS_SYNC_LOCK.release()
+
+
+def google_sheets_auto_sync_due(settings: dict[str, Any]) -> bool:
+    status = google_sheets_sync_status(settings)
+    if not status.get("enabled") or not status.get("ready"):
+        return False
+    minutes = int(status.get("autoSyncMinutes") or 0)
+    if minutes <= 0:
+        return False
+    last_sync = parse_iso_datetime(status.get("lastSyncAt"))
+    if not last_sync:
+        return True
+    now = datetime.now(last_sync.tzinfo or timezone.utc)
+    return (now - last_sync).total_seconds() >= minutes * 60
+
+
+def google_sheets_sync_worker() -> None:
+    while True:
+        try:
+            settings = load_google_sheets_sync_settings()
+            if google_sheets_auto_sync_due(settings):
+                run_google_sheets_kpi_sync(trigger="auto")
+        except Exception:
+            pass
+        time.sleep(60)
+
+
+def start_google_sheets_sync_worker() -> None:
+    global GOOGLE_SHEETS_SYNC_WORKER_STARTED
+    with GOOGLE_SHEETS_SYNC_WORKER_LOCK:
+        if GOOGLE_SHEETS_SYNC_WORKER_STARTED:
+            return
+        GOOGLE_SHEETS_SYNC_WORKER_STARTED = True
+        worker = threading.Thread(target=google_sheets_sync_worker, daemon=True)
+        worker.start()
+
+
 def file_modified_iso(path: Path) -> str:
     return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
 
@@ -5024,6 +5431,10 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 self.send_json(kpis_payload(query))
                 return
 
+            if path == "/api/google-sheets-sync":
+                self.send_json(google_sheets_sync_status())
+                return
+
             if path == "/api/state":
                 self.send_json(summarize_state(load_state()))
                 return
@@ -5323,6 +5734,20 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 self.send_json(result)
                 return
 
+            if path == "/api/google-sheets-sync":
+                payload = self.read_json()
+                settings = save_google_sheets_sync_settings(payload)
+                start_google_sheets_sync_worker()
+                self.send_json({"ok": True, "status": google_sheets_sync_status(settings)})
+                return
+
+            if path == "/api/google-sheets-sync/run":
+                try:
+                    self.send_json(run_google_sheets_kpi_sync(trigger="manual"))
+                except (ValueError, FileNotFoundError, RuntimeError) as exc:
+                    self.send_json({"error": str(exc), "status": google_sheets_sync_status()}, 400)
+                return
+
             if path == "/api/transcription-settings":
                 payload = self.read_json()
                 settings = save_transcription_settings(payload)
@@ -5434,8 +5859,10 @@ def main() -> None:
     EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
     LEAD_BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
     TRANSCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
+    GOOGLE_SHEETS_SECRETS_DIR.mkdir(parents=True, exist_ok=True)
     ensure_database()
     start_transcription_worker()
+    start_google_sheets_sync_worker()
 
     host = os.environ.get("VOICECAKE_HOST", "127.0.0.1")
     port = int(os.environ.get("VOICECAKE_PORT", "8765"))
