@@ -1063,6 +1063,7 @@ def create_schema(conn: sqlite3.Connection) -> None:
             outcome_label TEXT,
             notes TEXT,
             callback_at TEXT,
+            callback_timezone TEXT DEFAULT '',
             meeting_at TEXT,
             duration_sec INTEGER,
             recording_file TEXT,
@@ -1085,6 +1086,7 @@ def create_schema(conn: sqlite3.Connection) -> None:
             last_outcome_label TEXT,
             last_called_at TEXT,
             callback_at TEXT,
+            callback_timezone TEXT DEFAULT '',
             meeting_at TEXT,
             recording_path TEXT,
             recording_file TEXT,
@@ -1182,9 +1184,11 @@ def create_schema(conn: sqlite3.Connection) -> None:
     ensure_column(conn, "call_logs", "decision_maker_name", "TEXT DEFAULT ''")
     ensure_column(conn, "call_logs", "decision_maker_role", "TEXT DEFAULT ''")
     ensure_column(conn, "call_logs", "decision_makers_json", "TEXT DEFAULT '[]'")
+    ensure_column(conn, "call_logs", "callback_timezone", "TEXT DEFAULT ''")
     ensure_column(conn, "lead_status", "decision_maker_name", "TEXT DEFAULT ''")
     ensure_column(conn, "lead_status", "decision_maker_role", "TEXT DEFAULT ''")
     ensure_column(conn, "lead_status", "decision_makers_json", "TEXT DEFAULT '[]'")
+    ensure_column(conn, "lead_status", "callback_timezone", "TEXT DEFAULT ''")
     ensure_column(conn, "campaign_leads", "decision_maker_name", "TEXT DEFAULT ''")
     ensure_column(conn, "campaign_leads", "decision_maker_role", "TEXT DEFAULT ''")
     ensure_column(conn, "campaign_leads", "decision_makers_json", "TEXT DEFAULT '[]'")
@@ -1254,6 +1258,7 @@ def normalize_log(payload: dict[str, Any], *, preserve_id: bool = False) -> dict
         "outcomeLabel": str(payload.get("outcomeLabel") or OUTCOME_LABELS.get(outcome, outcome)),
         "notes": str(payload.get("notes") or ""),
         "callbackAt": str(payload.get("callbackAt") or payload.get("callback_at") or ""),
+        "callbackTimezone": str(payload.get("callbackTimezone") or payload.get("callback_timezone") or ""),
         "meetingAt": str(payload.get("meetingAt") or payload.get("meeting_at") or ""),
         "durationSec": duration_sec if duration_sec is not None else "",
         "recordingFile": str(payload.get("recordingFile") or payload.get("recording_file") or ""),
@@ -1283,6 +1288,7 @@ def log_to_db_tuple(log: dict[str, Any]) -> tuple[Any, ...]:
         log["outcomeLabel"],
         log["notes"],
         log["callbackAt"],
+        log.get("callbackTimezone", ""),
         log["meetingAt"],
         int_or_none(log.get("durationSec")),
         log["recordingFile"],
@@ -1315,6 +1321,7 @@ def insert_log_row(conn: sqlite3.Connection, log: dict[str, Any]) -> bool:
             outcome_label,
             notes,
             callback_at,
+            callback_timezone,
             meeting_at,
             duration_sec,
             recording_file,
@@ -1322,7 +1329,7 @@ def insert_log_row(conn: sqlite3.Connection, log: dict[str, Any]) -> bool:
             campaign_id,
             metadata_json
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         log_to_db_tuple(log),
     )
@@ -1354,6 +1361,7 @@ def update_lead_status_from_log(conn: sqlite3.Connection, log: dict[str, Any]) -
             last_outcome_label,
             last_called_at,
             callback_at,
+            callback_timezone,
             meeting_at,
             recording_path,
             recording_file,
@@ -1361,7 +1369,7 @@ def update_lead_status_from_log(conn: sqlite3.Connection, log: dict[str, Any]) -
             terminal,
             updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(lead_id) DO UPDATE SET
             sheet_name = excluded.sheet_name,
             row_number = excluded.row_number,
@@ -1375,6 +1383,7 @@ def update_lead_status_from_log(conn: sqlite3.Connection, log: dict[str, Any]) -
             last_outcome_label = excluded.last_outcome_label,
             last_called_at = excluded.last_called_at,
             callback_at = excluded.callback_at,
+            callback_timezone = excluded.callback_timezone,
             meeting_at = excluded.meeting_at,
             recording_path = excluded.recording_path,
             recording_file = excluded.recording_file,
@@ -1396,6 +1405,7 @@ def update_lead_status_from_log(conn: sqlite3.Connection, log: dict[str, Any]) -
             log.get("outcomeLabel", ""),
             log.get("createdAt", ""),
             log.get("callbackAt", ""),
+            log.get("callbackTimezone", ""),
             log.get("meetingAt", ""),
             log.get("recordingPath", ""),
             log.get("recordingFile", ""),
@@ -1419,6 +1429,7 @@ def apply_json_lead_status(conn: sqlite3.Connection, lead_id: str, status: dict[
             last_outcome_label,
             last_called_at,
             callback_at,
+            callback_timezone,
             meeting_at,
             recording_path,
             recording_file,
@@ -1426,13 +1437,14 @@ def apply_json_lead_status(conn: sqlite3.Connection, lead_id: str, status: dict[
             terminal,
             updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(lead_id) DO UPDATE SET
             attempts = excluded.attempts,
             last_outcome = excluded.last_outcome,
             last_outcome_label = excluded.last_outcome_label,
             last_called_at = excluded.last_called_at,
             callback_at = excluded.callback_at,
+            callback_timezone = excluded.callback_timezone,
             meeting_at = excluded.meeting_at,
             recording_path = excluded.recording_path,
             recording_file = excluded.recording_file,
@@ -1447,6 +1459,7 @@ def apply_json_lead_status(conn: sqlite3.Connection, lead_id: str, status: dict[
             str(status.get("lastOutcomeLabel") or ""),
             str(status.get("lastCalledAt") or ""),
             str(status.get("callbackAt") or ""),
+            str(status.get("callbackTimezone") or ""),
             str(status.get("meetingAt") or ""),
             str(status.get("recordingPath") or ""),
             str(status.get("recordingFile") or ""),
@@ -1509,6 +1522,7 @@ def db_log_to_api(row: sqlite3.Row) -> dict[str, Any]:
         "outcomeLabel": row["outcome_label"] or OUTCOME_LABELS.get(row["outcome"] or "", row["outcome"] or ""),
         "notes": row["notes"] or "",
         "callbackAt": row["callback_at"] or "",
+        "callbackTimezone": row["callback_timezone"] or "",
         "meetingAt": row["meeting_at"] or "",
         "durationSec": row["duration_sec"] if row["duration_sec"] is not None else "",
         "recordingFile": row["recording_file"] or "",
@@ -1524,6 +1538,7 @@ def db_status_to_api(row: sqlite3.Row) -> dict[str, Any]:
         "lastOutcomeLabel": row["last_outcome_label"] or "",
         "lastCalledAt": row["last_called_at"] or "",
         "callbackAt": row["callback_at"] or "",
+        "callbackTimezone": row["callback_timezone"] or "",
         "meetingAt": row["meeting_at"] or "",
         "decisionMakerName": row["decision_maker_name"] or "",
         "decisionMakerRole": row["decision_maker_role"] or "",
@@ -1915,6 +1930,7 @@ def update_lead_followup(payload: dict[str, Any]) -> dict[str, Any]:
     if not lead_id:
         raise ValueError("leadId is required.")
     callback_at = str(payload.get("callbackAt") or payload.get("callback_at") or "")
+    callback_timezone = str(payload.get("callbackTimezone") or payload.get("callback_timezone") or "")
     meeting_at = str(payload.get("meetingAt") or payload.get("meeting_at") or "")
     notes = str(payload.get("notes") or "")
     update_notes = bool(payload.get("updateNotes"))
@@ -1935,16 +1951,16 @@ def update_lead_followup(payload: dict[str, Any]) -> dict[str, Any]:
         if not latest:
             raise FileNotFoundError("No saved attempt exists for this lead yet.")
 
-        log_assignments = ["callback_at = ?", "meeting_at = ?"]
-        log_values: list[Any] = [callback_at, meeting_at]
+        log_assignments = ["callback_at = ?", "callback_timezone = ?", "meeting_at = ?"]
+        log_values: list[Any] = [callback_at, callback_timezone, meeting_at]
         if update_notes:
             log_assignments.append("notes = ?")
             log_values.append(notes)
         log_values.append(latest["id"])
         conn.execute(f"UPDATE call_logs SET {', '.join(log_assignments)} WHERE id = ?", log_values)
 
-        status_assignments = ["callback_at = ?", "meeting_at = ?"]
-        status_values: list[Any] = [callback_at, meeting_at]
+        status_assignments = ["callback_at = ?", "callback_timezone = ?", "meeting_at = ?"]
+        status_values: list[Any] = [callback_at, callback_timezone, meeting_at]
         if update_notes:
             status_assignments.append("notes = ?")
             status_values.append(notes)
@@ -2763,6 +2779,7 @@ def canonical_profile_fields(
     last_outcome_label: str,
     last_called_at: str,
     callback_at: str,
+    callback_timezone: str,
     meeting_at: str,
 ) -> list[dict[str, str]]:
     def text(value: Any) -> str:
@@ -2799,6 +2816,7 @@ def canonical_profile_fields(
         {"key": "lastOutcome", "label": "Last call outcome", "value": text(last_outcome_label)},
         {"key": "lastCalledAt", "label": "Last called at", "value": text(last_called_at)},
         {"key": "callbackAt", "label": "Callback time", "value": text(callback_at)},
+        {"key": "callbackTimezone", "label": "Callback timezone", "value": text(callback_timezone)},
         {"key": "meetingAt", "label": "Meeting time", "value": text(meeting_at)},
         {"key": "booked", "label": "Booked", "value": text(booked)},
     ]
@@ -2849,6 +2867,7 @@ def enriched_lead(
     last_outcome_label = status.get("lastOutcomeLabel", "") or latest.get("outcomeLabel", "")
     last_called_at = status.get("lastCalledAt", "") or latest.get("createdAt", "")
     callback_at = status.get("callbackAt", "") or latest.get("callbackAt", "")
+    callback_timezone = status.get("callbackTimezone", "") or latest.get("callbackTimezone", "")
     meeting_at = status.get("meetingAt", "") or latest.get("meetingAt", "")
     status_notes = status.get("notes", "") or latest.get("notes", "")
     explicit_phone_type = raw_value(raw, LEAD_FIELD_ALIASES["phoneType"])
@@ -2931,6 +2950,7 @@ def enriched_lead(
             last_outcome_label=last_outcome_label,
             last_called_at=last_called_at,
             callback_at=callback_at,
+            callback_timezone=callback_timezone,
             meeting_at=meeting_at,
         )
         if include_detail
@@ -2946,6 +2966,7 @@ def enriched_lead(
         "lastOutcomeLabel": last_outcome_label,
         "lastCalledAt": last_called_at,
         "callbackAt": callback_at,
+        "callbackTimezone": callback_timezone,
         "meetingAt": meeting_at,
         "recordingPath": status.get("recordingPath", "") or latest.get("recordingPath", ""),
         "recordingFile": status.get("recordingFile", "") or latest.get("recordingFile", ""),
@@ -4285,6 +4306,7 @@ def export_logs_csv() -> Path:
         "outcomeLabel",
         "notes",
         "callbackAt",
+        "callbackTimezone",
         "meetingAt",
         "durationSec",
         "recordingFile",
@@ -4316,6 +4338,7 @@ def export_leads_csv(sheet_name: str = "") -> Path:
         "VC Attempts",
         "VC Last Called At",
         "VC Callback At",
+        "VC Callback Timezone",
         "VC Meeting At",
         "VC Last Recording",
         "VC Notes",
@@ -4338,6 +4361,7 @@ def export_leads_csv(sheet_name: str = "") -> Path:
                         current.get("attempts", ""),
                         current.get("lastCalledAt", ""),
                         current.get("callbackAt", ""),
+                        current.get("callbackTimezone", ""),
                         current.get("meetingAt", ""),
                         current.get("recordingPath", ""),
                         current.get("notes", ""),
@@ -4368,6 +4392,7 @@ def export_updated_xlsx() -> Path:
         "VC Attempts",
         "VC Last Called At",
         "VC Callback At",
+        "VC Callback Timezone",
         "VC Meeting At",
         "VC Last Recording",
         "VC Notes",
@@ -4392,6 +4417,7 @@ def export_updated_xlsx() -> Path:
                     current.get("attempts", ""),
                     current.get("lastCalledAt", ""),
                     current.get("callbackAt", ""),
+                    current.get("callbackTimezone", ""),
                     current.get("meetingAt", ""),
                     current.get("recordingPath", ""),
                     current.get("notes", ""),
@@ -4432,6 +4458,7 @@ EXPORT_LOG_FIELDS = [
     "outcomeLabel",
     "notes",
     "callbackAt",
+    "callbackTimezone",
     "meetingAt",
     "durationSec",
     "recordingFile",
@@ -4460,6 +4487,7 @@ ANALYSIS_PACK_FIELDS = [
     "outcomeLabel",
     "notes",
     "callbackAt",
+    "callbackTimezone",
     "meetingAt",
     "durationSec",
     "recordingFile",
@@ -4601,6 +4629,7 @@ def export_analysis_pack_rows(
                 "outcomeLabel": log.get("outcomeLabel", ""),
                 "notes": log.get("notes", ""),
                 "callbackAt": log.get("callbackAt", ""),
+                "callbackTimezone": log.get("callbackTimezone", ""),
                 "meetingAt": log.get("meetingAt", ""),
                 "durationSec": log.get("durationSec", ""),
                 "recordingFile": log.get("recordingFile", ""),

@@ -108,6 +108,7 @@ const els = {
   callbackTodayBtn: document.querySelector("#callbackTodayBtn"),
   callbackTomorrowBtn: document.querySelector("#callbackTomorrowBtn"),
   callbackTimeSelect: document.querySelector("#callbackTimeSelect"),
+  callbackTimezoneSelect: document.querySelector("#callbackTimezoneSelect"),
   callbackReasonInput: document.querySelector("#callbackReasonInput"),
   meetingFollowup: document.querySelector("#meetingFollowup"),
   meetingInput: document.querySelector("#meetingInput"),
@@ -211,6 +212,88 @@ const consolePrefsKey = "voicecake.console.preferences";
 const gatekeeperDetailOutcomes = new Set(["gatekeeper_dm_unavailable", "gatekeeper_took_message", "gatekeeper_requested_email"]);
 const callbackOutcomes = new Set(["callback", "dm_reached_busy_callback", "gatekeeper_callback_time_given", "gatekeeper_email_given"]);
 const meetingOutcomes = new Set(["booked", "demo_discovery_booked"]);
+const callbackTimezoneChoices = [
+  ["America/New_York", "US Eastern"],
+  ["America/Chicago", "US Central"],
+  ["America/Denver", "US Mountain"],
+  ["America/Phoenix", "US Arizona"],
+  ["America/Los_Angeles", "US Pacific"],
+  ["America/Anchorage", "US Alaska"],
+  ["Pacific/Honolulu", "US Hawaii"],
+  ["Europe/London", "UK"],
+  ["Africa/Casablanca", "Morocco"],
+];
+const usStateTimezones = {
+  AL: "America/Chicago",
+  AK: "America/Anchorage",
+  AZ: "America/Phoenix",
+  AR: "America/Chicago",
+  CA: "America/Los_Angeles",
+  CO: "America/Denver",
+  CT: "America/New_York",
+  DC: "America/New_York",
+  DE: "America/New_York",
+  FL: "America/New_York",
+  GA: "America/New_York",
+  HI: "Pacific/Honolulu",
+  IA: "America/Chicago",
+  ID: "America/Denver",
+  IL: "America/Chicago",
+  IN: "America/New_York",
+  KS: "America/Chicago",
+  KY: "America/New_York",
+  LA: "America/Chicago",
+  MA: "America/New_York",
+  MD: "America/New_York",
+  ME: "America/New_York",
+  MI: "America/New_York",
+  MN: "America/Chicago",
+  MO: "America/Chicago",
+  MS: "America/Chicago",
+  MT: "America/Denver",
+  NC: "America/New_York",
+  ND: "America/Chicago",
+  NE: "America/Chicago",
+  NH: "America/New_York",
+  NJ: "America/New_York",
+  NM: "America/Denver",
+  NV: "America/Los_Angeles",
+  NY: "America/New_York",
+  OH: "America/New_York",
+  OK: "America/Chicago",
+  OR: "America/Los_Angeles",
+  PA: "America/New_York",
+  RI: "America/New_York",
+  SC: "America/New_York",
+  SD: "America/Chicago",
+  TN: "America/Chicago",
+  TX: "America/Chicago",
+  UT: "America/Denver",
+  VA: "America/New_York",
+  VT: "America/New_York",
+  WA: "America/Los_Angeles",
+  WI: "America/Chicago",
+  WV: "America/New_York",
+  WY: "America/Denver",
+};
+const usStateNameCodes = {
+  alabama: "AL",
+  alaska: "AK",
+  arizona: "AZ",
+  california: "CA",
+  colorado: "CO",
+  florida: "FL",
+  georgia: "GA",
+  illinois: "IL",
+  louisiana: "LA",
+  nevada: "NV",
+  "new york": "NY",
+  ohio: "OH",
+  oklahoma: "OK",
+  pennsylvania: "PA",
+  texas: "TX",
+  washington: "WA",
+};
 
 const terminalOutcomes = new Set([
   "booked",
@@ -628,16 +711,125 @@ function localTimeInput(date = new Date()) {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+function browserTimezone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch (_) {
+    return "UTC";
+  }
+}
+
+function isValidTimezone(timeZone) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone }).format(new Date());
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function timezoneLabel(timeZone) {
+  const choice = callbackTimezoneChoices.find(([value]) => value === timeZone);
+  return choice?.[1] || timeZone || "Local time";
+}
+
+function timezoneParts(date, timeZone) {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    hour12: false,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const parts = Object.fromEntries(formatter.formatToParts(date).map((part) => [part.type, part.value]));
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour === "24" ? "00" : parts.hour),
+    minute: Number(parts.minute),
+  };
+}
+
+function zonedDateText(value, timeZone) {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime()) || !isValidTimezone(timeZone)) return "";
+  const parts = timezoneParts(date, timeZone);
+  return `${String(parts.year).padStart(4, "0")}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+}
+
+function zonedTimeText(value, timeZone) {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime()) || !isValidTimezone(timeZone)) return "";
+  const parts = timezoneParts(date, timeZone);
+  return `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
+}
+
+function zonedDateTimeToIso(dateText, timeText, timeZone) {
+  if (!dateText) return "";
+  if (!timeText) timeText = "09:00";
+  if (!isValidTimezone(timeZone)) return combineDateTime(dateText, timeText);
+  const [year, month, day] = dateText.split("-").map(Number);
+  const [hour, minute] = timeText.split(":").map(Number);
+  if (!year || !month || !day || Number.isNaN(hour) || Number.isNaN(minute)) return "";
+  const desiredUtc = Date.UTC(year, month - 1, day, hour, minute);
+  let utc = desiredUtc;
+  for (let index = 0; index < 3; index += 1) {
+    const parts = timezoneParts(new Date(utc), timeZone);
+    const zonedAsUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+    utc = desiredUtc - (zonedAsUtc - utc);
+  }
+  return new Date(utc).toISOString();
+}
+
+function formatDateTimeInTimezone(value, timeZone) {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime()) || !isValidTimezone(timeZone)) return "";
+  return new Intl.DateTimeFormat(undefined, {
+    timeZone,
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(date);
+}
+
+function callbackTimezoneValue() {
+  return els.callbackTimezoneSelect?.value || browserTimezone();
+}
+
+function callbackDisplay(value, timeZone = "") {
+  if (!value) return "";
+  const local = formatDateTime(value);
+  if (!timeZone) return local;
+  const prospect = formatDateTimeInTimezone(value, timeZone);
+  if (!prospect) return local;
+  if (timeZone === browserTimezone()) return prospect;
+  return `${prospect} prospect / ${local} local`;
+}
+
 function combineDateTime(dateText, timeText) {
   if (!dateText) return "";
   return `${dateText}T${timeText || "09:00"}`;
 }
 
 function datePart(input) {
-  return String(input?.value || "").split("T")[0] || input?.dataset.date || "";
+  if (input?.dataset.date) return input.dataset.date;
+  if (input === els.callbackInput && input?.value) {
+    return zonedDateText(input.value, callbackTimezoneValue()) || String(input.value || "").split("T")[0] || "";
+  }
+  return String(input?.value || "").split("T")[0] || "";
 }
 
 function timePart(input) {
+  if (input?.dataset.time) return input.dataset.time;
+  if (input === els.callbackInput && input?.value) {
+    return zonedTimeText(input.value, callbackTimezoneValue()) || String(input.value || "").split("T")[1]?.slice(0, 5) || "";
+  }
   return String(input?.value || "").split("T")[1]?.slice(0, 5) || "";
 }
 
@@ -657,6 +849,52 @@ function populateTimeSelect(select) {
     }
   }
   select.replaceChildren(...options);
+}
+
+function populateCallbackTimezoneSelect() {
+  if (!els.callbackTimezoneSelect) return;
+  const local = browserTimezone();
+  const options = [new Option(`This computer (${timezoneLabel(local)})`, local)];
+  callbackTimezoneChoices.forEach(([value, label]) => {
+    if (value !== local) options.push(new Option(label, value));
+  });
+  els.callbackTimezoneSelect.replaceChildren(...options);
+}
+
+function setCallbackTimezone(timeZone) {
+  if (!els.callbackTimezoneSelect) return;
+  const value = isValidTimezone(timeZone) ? timeZone : browserTimezone();
+  if (![...els.callbackTimezoneSelect.options].some((option) => option.value === value)) {
+    els.callbackTimezoneSelect.append(new Option(timezoneLabel(value), value));
+  }
+  els.callbackTimezoneSelect.value = value;
+}
+
+function defaultCallbackTimezoneForLead(lead) {
+  if (!lead) return browserTimezone();
+  const country = String(lead.country || lead.location?.country || "").trim().toLowerCase();
+  const region = String(lead.region || lead.location?.region || "").trim();
+  const regionUpper = region.toUpperCase();
+  const code = usStateTimezones[regionUpper] ? regionUpper : usStateNameCodes[region.toLowerCase()];
+  if (code && usStateTimezones[code]) return usStateTimezones[code];
+  if (country.includes("morocco")) return "Africa/Casablanca";
+  if (country.includes("uk") || country.includes("united kingdom") || country.includes("england")) return "Europe/London";
+  if (country.includes("united states") || country === "us" || country === "usa" || country === "u.s.") {
+    if (code && usStateTimezones[code]) return usStateTimezones[code];
+  }
+  return browserTimezone();
+}
+
+function rebuildCallbackForTimezone(shouldSave = true) {
+  const dateText = datePart(els.callbackInput);
+  const timeText = timePart(els.callbackInput) || els.callbackTimeSelect?.value || "";
+  if (dateText && timeText) {
+    els.callbackInput.dataset.date = dateText;
+    els.callbackInput.dataset.time = timeText;
+    els.callbackInput.value = zonedDateTimeToIso(dateText, timeText, callbackTimezoneValue());
+  }
+  syncTimeSelect(els.callbackInput, els.callbackTimeSelect);
+  if (shouldSave) queueFollowupSave();
 }
 
 function formatCalendarLabel(dateText) {
@@ -688,15 +926,26 @@ function setFollowupDate(input, select, offsetDays = 0, shouldSave = true) {
   const date = new Date();
   date.setDate(date.getDate() + offsetDays);
   input.dataset.date = localDateInput(date);
-  input.value = select.value ? combineDateTime(input.dataset.date, select.value) : "";
+  input.dataset.time = select.value || "";
+  input.value = select.value
+    ? input === els.callbackInput
+      ? zonedDateTimeToIso(input.dataset.date, select.value, callbackTimezoneValue())
+      : combineDateTime(input.dataset.date, select.value)
+    : "";
   syncTimeSelect(input, select);
   if (shouldSave) queueFollowupSave();
 }
 
 function setFollowupTime(input, select) {
   const dateText = datePart(input);
-  input.value = dateText && select.value ? combineDateTime(dateText, select.value) : "";
+  input.value =
+    dateText && select.value
+      ? input === els.callbackInput
+        ? zonedDateTimeToIso(dateText, select.value, callbackTimezoneValue())
+        : combineDateTime(dateText, select.value)
+      : "";
   if (dateText) input.dataset.date = dateText;
+  input.dataset.time = select.value || "";
   syncTimeSelect(input, select);
   queueFollowupSave();
 }
@@ -790,7 +1039,12 @@ function openCalendar(input, select, button, calendar) {
 
 function chooseCalendarDate(input, select, button, calendar, dateText) {
   input.dataset.date = dateText;
-  input.value = select.value ? combineDateTime(dateText, select.value) : "";
+  input.dataset.time = select.value || "";
+  input.value = select.value
+    ? input === els.callbackInput
+      ? zonedDateTimeToIso(dateText, select.value, callbackTimezoneValue())
+      : combineDateTime(dateText, select.value)
+    : "";
   updateDateButton(input, button);
   closeCalendars();
   queueFollowupSave();
@@ -1225,6 +1479,7 @@ async function persistSavedLeadNotes() {
     body: JSON.stringify({
       leadId: lead.id,
       callbackAt: els.callbackInput.value,
+      callbackTimezone: callbackTimezoneValue(),
       meetingAt: els.meetingInput.value,
       notes: buildAttemptNotes(),
       updateNotes: true,
@@ -1274,10 +1529,13 @@ function renderCurrentLead() {
     els.notesInput.value = "";
     els.callbackInput.value = "";
     els.callbackInput.dataset.date = "";
+    els.callbackInput.dataset.time = "";
     els.callbackReasonInput.value = "";
     els.meetingInput.value = "";
     els.meetingInput.dataset.date = "";
+    els.meetingInput.dataset.time = "";
     els.meetingNoteInput.value = "";
+    setCallbackTimezone(browserTimezone());
     state.selectedOutcome = "";
     setLink(els.websiteLink, "", "Website");
     setLink(els.mapsLink, "", "Google Maps");
@@ -1297,10 +1555,13 @@ function renderCurrentLead() {
 
   els.notesInput.value = current.notes || readNoteDraft(lead) || lead.note || "";
   if (!preservePendingOutcome) {
+    setCallbackTimezone(current.callbackTimezone || defaultCallbackTimezoneForLead(lead));
     els.callbackInput.value = current.callbackAt || "";
     els.meetingInput.value = current.meetingAt || "";
     els.callbackInput.dataset.date = datePart(els.callbackInput);
+    els.callbackInput.dataset.time = timePart(els.callbackInput);
     els.meetingInput.dataset.date = datePart(els.meetingInput);
+    els.meetingInput.dataset.time = timePart(els.meetingInput);
     els.callbackReasonInput.value = "";
     els.meetingNoteInput.value = "";
     state.noteAttachmentName = "";
@@ -1435,7 +1696,8 @@ function callbackStatus(history, lead) {
   const current = getLeadState(lead);
   const callbackLog = history.find((log) => log.callbackAt || isCallbackOutcome(log.outcome));
   const callbackAt = current.callbackAt || callbackLog?.callbackAt || "";
-  if (callbackAt) return `Callback due ${dateLabel(callbackAt) || callbackAt}`;
+  const callbackTimezone = current.callbackTimezone || callbackLog?.callbackTimezone || "";
+  if (callbackAt) return `Callback due ${callbackDisplay(callbackAt, callbackTimezone) || callbackAt}`;
   if (isCallbackOutcome(current.lastOutcome) || isCallbackOutcome(callbackLog?.outcome)) return "Callback due not set";
   return "No callback set";
 }
@@ -1487,7 +1749,7 @@ function historyAttemptCard(log) {
     if (log.callbackAt || log.meetingAt || isCallbackOutcome(log.outcome) || isMeetingOutcome(log.outcome)) {
     const followUp = document.createElement("div");
     followUp.className = "mini-history-followup";
-    const callbackCopy = log.callbackAt ? `Callback: ${dateLabel(log.callbackAt) || log.callbackAt}` : "Callback: time not set";
+    const callbackCopy = log.callbackAt ? `Callback: ${callbackDisplay(log.callbackAt, log.callbackTimezone) || log.callbackAt}` : "Callback: time not set";
     const meetingCopy = log.meetingAt ? `Meeting: ${dateLabel(log.meetingAt) || log.meetingAt}` : "";
     followUp.textContent = [callbackCopy, meetingCopy].filter(Boolean).join(" · ");
     item.append(followUp);
@@ -1876,9 +2138,11 @@ function isGatekeeperOutcome(outcome) {
 function clearFollowupDraft() {
   els.callbackInput.value = "";
   els.callbackInput.dataset.date = "";
+  els.callbackInput.dataset.time = "";
   els.callbackReasonInput.value = "";
   els.meetingInput.value = "";
   els.meetingInput.dataset.date = "";
+  els.meetingInput.dataset.time = "";
   els.meetingNoteInput.value = "";
   updateDateButton(els.callbackInput, els.callbackDateBtn);
   updateDateButton(els.meetingInput, els.meetingDateBtn);
@@ -1947,12 +2211,14 @@ function renderFollowupFields() {
   if (!isCallback) {
     els.callbackInput.value = "";
     els.callbackInput.dataset.date = "";
+    els.callbackInput.dataset.time = "";
     els.callbackReasonInput.value = "";
     updateDateButton(els.callbackInput, els.callbackDateBtn);
   }
   if (!isBooked) {
     els.meetingInput.value = "";
     els.meetingInput.dataset.date = "";
+    els.meetingInput.dataset.time = "";
     els.meetingNoteInput.value = "";
     updateDateButton(els.meetingInput, els.meetingDateBtn);
   }
@@ -2615,9 +2881,11 @@ async function clearOutcomeStatus() {
   state.outcomeDirty = false;
   els.callbackInput.value = "";
   els.callbackInput.dataset.date = "";
+  els.callbackInput.dataset.time = "";
   els.callbackReasonInput.value = "";
   els.meetingInput.value = "";
   els.meetingInput.dataset.date = "";
+  els.meetingInput.dataset.time = "";
   els.meetingNoteInput.value = "";
   queueNotesAutosave();
   setAttemptStatus("Outcome cleared. Notes were kept.", "idle");
@@ -2659,6 +2927,7 @@ async function persistFollowup() {
     body: JSON.stringify({
       leadId: lead.id,
       callbackAt: els.callbackInput.value,
+      callbackTimezone: callbackTimezoneValue(),
       meetingAt: els.meetingInput.value,
       notes: buildAttemptNotes(),
       updateNotes: true,
@@ -2745,6 +3014,7 @@ async function saveAttempt(outcomeOverride = "") {
       outcome,
       notes: buildAttemptNotes(),
       callbackAt: els.callbackInput.value,
+      callbackTimezone: callbackTimezoneValue(),
       meetingAt: els.meetingInput.value,
       durationSec: durationSec() || state.lastAttemptDurationSec,
       recordingFile: recording?.fileName || "",
@@ -3028,6 +3298,7 @@ function bindEvents() {
   els.callbackTodayBtn?.addEventListener("click", () => setFollowupDate(els.callbackInput, els.callbackTimeSelect, 0));
   els.callbackTomorrowBtn?.addEventListener("click", () => setFollowupDate(els.callbackInput, els.callbackTimeSelect, 1));
   els.callbackTimeSelect?.addEventListener("change", () => setFollowupTime(els.callbackInput, els.callbackTimeSelect));
+  els.callbackTimezoneSelect?.addEventListener("change", () => rebuildCallbackForTimezone());
   els.callbackInput?.addEventListener("change", () => {
     syncTimeSelect(els.callbackInput, els.callbackTimeSelect);
     queueFollowupSave();
@@ -3169,6 +3440,7 @@ function bindEvents() {
 }
 
 async function init() {
+  populateCallbackTimezoneSelect();
   populateTimeSelect(els.callbackTimeSelect);
   populateTimeSelect(els.meetingTimeSelect);
   updateDateButton(els.callbackInput, els.callbackDateBtn);

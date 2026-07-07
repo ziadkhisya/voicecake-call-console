@@ -78,6 +78,37 @@ function formatDateTime(value) {
   }).format(date);
 }
 
+function isValidTimezone(timeZone) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone }).format(new Date());
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function formatDateTimeInTimezone(value, timeZone) {
+  const date = parseDate(value);
+  if (!date || !isValidTimezone(timeZone)) return "";
+  return new Intl.DateTimeFormat(undefined, {
+    timeZone,
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(date);
+}
+
+function callbackDisplay(value, timeZone = "") {
+  if (!value) return "";
+  const local = formatDateTime(value);
+  if (!timeZone) return local;
+  const prospect = formatDateTimeInTimezone(value, timeZone);
+  if (!prospect || prospect === local) return prospect || local;
+  return `${prospect} / ${local} local`;
+}
+
 function dateLabel(value) {
   const label = formatDateTime(value);
   return label === "-" ? "" : label;
@@ -332,7 +363,7 @@ function renderHistory() {
     if (log.callbackAt || log.meetingAt || log.outcome === "callback") {
       const followUp = document.createElement("div");
       followUp.className = "mini-history-followup";
-      const callbackCopy = log.callbackAt ? `Callback: ${dateLabel(log.callbackAt) || log.callbackAt}` : "Callback: time not set";
+      const callbackCopy = log.callbackAt ? `Callback: ${callbackDisplay(log.callbackAt, log.callbackTimezone) || log.callbackAt}` : "Callback: time not set";
       const meetingCopy = log.meetingAt ? `Meeting: ${dateLabel(log.meetingAt) || log.meetingAt}` : "";
       followUp.textContent = [callbackCopy, meetingCopy].filter(Boolean).join(" · ");
       item.append(followUp);

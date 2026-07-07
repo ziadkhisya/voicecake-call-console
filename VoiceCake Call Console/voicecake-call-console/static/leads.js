@@ -128,6 +128,37 @@ function formatDateTime(value) {
   }).format(date);
 }
 
+function isValidTimezone(timeZone) {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone }).format(new Date());
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function formatDateTimeInTimezone(value, timeZone) {
+  const date = parseDate(value);
+  if (!date || !isValidTimezone(timeZone)) return "";
+  return new Intl.DateTimeFormat(undefined, {
+    timeZone,
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(date);
+}
+
+function callbackDisplay(value, timeZone = "") {
+  if (!value) return "-";
+  const local = formatDateTime(value);
+  if (!timeZone) return local;
+  const prospect = formatDateTimeInTimezone(value, timeZone);
+  if (!prospect || prospect === local) return prospect || local;
+  return `${prospect} / ${local} local`;
+}
+
 function formatDuration(seconds) {
   const safe = Math.max(0, Math.floor(Number(seconds) || 0));
   const hours = Math.floor(safe / 3600);
@@ -487,7 +518,7 @@ function renderTable() {
       td(String(lead.attempts || 0), "mono-cell tight-cell"),
       td(leadNextActionCell(lead)),
       td(leadLastOutcomeLabel(lead)),
-      td(formatDateTime(lead.callbackAt), "mono-cell"),
+      td(callbackDisplay(lead.callbackAt, lead.callbackTimezone), "mono-cell"),
       td(leadCallCell(lead)),
     );
     fragment.append(row);
@@ -576,7 +607,7 @@ function historyCard(log) {
     const follow = document.createElement("div");
     follow.className = "mini-history-followup";
     follow.textContent = [
-      log.callbackAt ? `Callback: ${formatDateTime(log.callbackAt)}` : "",
+      log.callbackAt ? `Callback: ${callbackDisplay(log.callbackAt, log.callbackTimezone)}` : "",
       log.meetingAt ? `Meeting: ${formatDateTime(log.meetingAt)}` : "",
     ]
       .filter(Boolean)
