@@ -2018,13 +2018,14 @@ def transcription_skip_reason(log: dict[str, Any], settings: dict[str, Any], *, 
     if not str(log.get("recordingPath") or "").strip():
         return "no recording"
     outcome = str(log.get("outcome") or "")
-    skip_outcomes = set(json_list(settings.get("skipOutcomes")) or SKIP_AUTO_TRANSCRIBE_OUTCOMES)
+    skip_outcomes = set(json_list(settings.get("skipOutcomes")))
     transcribe_outcomes = set(json_list(settings.get("transcribeOutcomes")) or AUTO_TRANSCRIBE_OUTCOMES)
     if outcome in skip_outcomes:
         return OUTCOME_LABELS.get(outcome, outcome or "not useful")
     if outcome not in transcribe_outcomes:
         duration = int_or_none(log.get("durationSec")) or 0
-        minimum = int_or_none(settings.get("minDurationSec")) or 30
+        configured_minimum = int_or_none(settings.get("minDurationSec"))
+        minimum = configured_minimum if configured_minimum is not None else 30
         if duration < minimum:
             return f"under {minimum}s"
     path = Path(str(log.get("recordingPath") or "")).resolve()
