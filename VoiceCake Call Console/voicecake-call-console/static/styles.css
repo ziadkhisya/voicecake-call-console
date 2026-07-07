@@ -9482,6 +9482,28 @@ html.vc-nav-collapsed .console-v2-shell {
   overflow-wrap: anywhere;
 }
 
+.console-v2-body .sheets-sync-divider {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--ref-line);
+}
+
+.console-v2-body .sheets-sync-section-title {
+  display: grid;
+  gap: 2px;
+}
+
+.console-v2-body .sheets-sync-section-title strong {
+  color: var(--ref-ink);
+  font-size: 13px;
+}
+
+.console-v2-body .sheets-sync-section-title span {
+  color: var(--ref-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
 .console-v2-body .sync-status-line {
   padding: 9px 10px;
   border-radius: 8px;

@@ -51,6 +51,8 @@ const state = {
   statsRefreshing: false,
   sheetsSync: null,
   sheetsSyncRunning: false,
+  transcriptSync: null,
+  transcriptSyncRunning: false,
 };
 
 const els = {
@@ -156,6 +158,15 @@ const els = {
   sheetsSyncStatus: document.querySelector("#sheetsSyncStatus"),
   sheetsSyncSaveBtn: document.querySelector("#sheetsSyncSaveBtn"),
   sheetsSyncNowBtn: document.querySelector("#sheetsSyncNowBtn"),
+  transcriptSyncSpreadsheet: document.querySelector("#transcriptSyncSpreadsheet"),
+  transcriptSyncInterval: document.querySelector("#transcriptSyncInterval"),
+  transcriptSyncEnabled: document.querySelector("#transcriptSyncEnabled"),
+  transcriptSyncReadyLabel: document.querySelector("#transcriptSyncReadyLabel"),
+  transcriptSyncCredentials: document.querySelector("#transcriptSyncCredentials"),
+  transcriptSyncLastRun: document.querySelector("#transcriptSyncLastRun"),
+  transcriptSyncStatus: document.querySelector("#transcriptSyncStatus"),
+  transcriptSyncSaveBtn: document.querySelector("#transcriptSyncSaveBtn"),
+  transcriptSyncNowBtn: document.querySelector("#transcriptSyncNowBtn"),
   leadHistoryAttemptCount: document.querySelector("#leadHistoryAttemptCount"),
   leadHistoryLastOutcome: document.querySelector("#leadHistoryLastOutcome"),
   leadHistoryCallbackDue: document.querySelector("#leadHistoryCallbackDue"),
@@ -3266,6 +3277,92 @@ async function runSheetsSyncNow() {
   }
 }
 
+function transcriptSyncIntervalValue(minutes) {
+  const value = String(Number(minutes) || 0);
+  if (!els.transcriptSyncInterval) return value;
+  const hasOption = [...els.transcriptSyncInterval.options].some((option) => option.value === value);
+  if (!hasOption && value !== "0") {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = `Every ${value} minutes`;
+    els.transcriptSyncInterval.appendChild(option);
+  }
+  return value;
+}
+
+function renderTranscriptSyncStatus(status = state.transcriptSync, message = "") {
+  if (!els.sheetsSyncMenu) return;
+  state.transcriptSync = status || state.transcriptSync || {};
+  const current = state.transcriptSync;
+  if (els.transcriptSyncSpreadsheet) els.transcriptSyncSpreadsheet.value = current.spreadsheetId || "";
+  if (els.transcriptSyncInterval) els.transcriptSyncInterval.value = transcriptSyncIntervalValue(current.autoSyncMinutes);
+  if (els.transcriptSyncEnabled) els.transcriptSyncEnabled.checked = current.enabled !== false;
+  if (els.transcriptSyncReadyLabel) {
+    els.transcriptSyncReadyLabel.textContent = current.ready ? "Ready to sync transcripts" : "Setup needed";
+  }
+  if (els.transcriptSyncCredentials) els.transcriptSyncCredentials.textContent = sheetsSyncCredentialLabel(current);
+  if (els.transcriptSyncLastRun) els.transcriptSyncLastRun.textContent = sheetsSyncLastRunLabel(current.lastSyncAt);
+
+  const fallback = current.ready
+    ? "Manual and automatic transcript sync are ready."
+    : `Place the service account JSON at ${current.credentialsPath || "the VoiceCake data secrets folder"}.`;
+  const text = message || current.lastError || fallback;
+  if (els.transcriptSyncStatus) {
+    els.transcriptSyncStatus.textContent = text;
+    els.transcriptSyncStatus.dataset.tone = current.ready && !current.lastError ? "ready" : current.lastError ? "error" : "setup";
+  }
+  if (els.transcriptSyncNowBtn) els.transcriptSyncNowBtn.disabled = state.transcriptSyncRunning;
+  if (els.transcriptSyncSaveBtn) els.transcriptSyncSaveBtn.disabled = state.transcriptSyncRunning;
+}
+
+async function loadTranscriptSyncStatus({ quiet = false } = {}) {
+  try {
+    const status = await api("/api/google-transcript-sheets-sync");
+    renderTranscriptSyncStatus(status, quiet ? "" : "Transcript sheet setup refreshed.");
+    return status;
+  } catch (error) {
+    if (!quiet) showError(error.message);
+    return null;
+  }
+}
+
+async function saveTranscriptSyncSettings({ quiet = false } = {}) {
+  const payload = {
+    enabled: Boolean(els.transcriptSyncEnabled?.checked),
+    spreadsheetId: els.transcriptSyncSpreadsheet?.value.trim() || "",
+    autoSyncMinutes: Number(els.transcriptSyncInterval?.value || 0),
+  };
+  const response = await api("/api/google-transcript-sheets-sync", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  renderTranscriptSyncStatus(response.status, quiet ? "" : "Transcript sync settings saved.");
+  return response.status;
+}
+
+async function runTranscriptSyncNow() {
+  state.transcriptSyncRunning = true;
+  renderTranscriptSyncStatus(state.transcriptSync, "Syncing transcript tabs now...");
+  try {
+    await saveTranscriptSyncSettings({ quiet: true });
+    const response = await api("/api/google-transcript-sheets-sync/run", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    const rows = Object.values(response.rowCounts || {}).reduce((sum, value) => sum + Number(value || 0), 0);
+    renderTranscriptSyncStatus(response.status, `Synced ${rows} transcript and analysis rows into Google Sheets.`);
+    setAttemptStatus("Google Sheets transcript sync finished.", "saved");
+  } catch (error) {
+    const status = error.payload?.status || state.transcriptSync;
+    renderTranscriptSyncStatus(status, error.message);
+    showError(error.message);
+  } finally {
+    state.transcriptSyncRunning = false;
+    if (els.transcriptSyncNowBtn) els.transcriptSyncNowBtn.disabled = false;
+    if (els.transcriptSyncSaveBtn) els.transcriptSyncSaveBtn.disabled = false;
+  }
+}
+
 async function openRecordingsFolder() {
   try {
     await api("/api/open-folder", {
@@ -3502,6 +3599,7 @@ function bindEvents() {
     setExportMenu(false);
     setSheetsSyncMenu(els.sheetsSyncMenu?.classList.contains("hidden"));
     loadSheetsSyncStatus({ quiet: true }).catch(() => {});
+    loadTranscriptSyncStatus({ quiet: true }).catch(() => {});
   });
   els.exportType?.addEventListener("change", syncExportFormatOptions);
   els.exportRange?.addEventListener("change", syncExportCustomDates);
@@ -3517,6 +3615,15 @@ function bindEvents() {
   });
   els.sheetsSyncNowBtn?.addEventListener("click", () => {
     runSheetsSyncNow();
+  });
+  els.transcriptSyncSaveBtn?.addEventListener("click", () => {
+    saveTranscriptSyncSettings().catch((error) => {
+      renderTranscriptSyncStatus(error.payload?.status || state.transcriptSync, error.message);
+      showError(error.message);
+    });
+  });
+  els.transcriptSyncNowBtn?.addEventListener("click", () => {
+    runTranscriptSyncNow();
   });
   document.addEventListener("click", (event) => {
     if (!els.exportPopover?.contains(event.target)) setExportMenu(false);
@@ -3592,6 +3699,7 @@ async function init() {
   try {
     await loadConfig();
     await loadSheetsSyncStatus({ quiet: true });
+    await loadTranscriptSyncStatus({ quiet: true });
     await loadCampaigns();
     await loadLeads();
     await refreshPerformanceStats({ quiet: true });

@@ -65,6 +65,7 @@ DB_PATH = DATA_DIR / "voicecake.sqlite3"
 TRANSCRIPTION_SETTINGS_PATH = DATA_DIR / "transcription_settings.json"
 TRANSCRIPTS_DIR = DATA_DIR / "transcripts"
 GOOGLE_SHEETS_SYNC_SETTINGS_PATH = DATA_DIR / "google_sheets_sync.json"
+GOOGLE_TRANSCRIPT_SHEETS_SYNC_SETTINGS_PATH = DATA_DIR / "google_transcript_sheets_sync.json"
 GOOGLE_SHEETS_SECRETS_DIR = DATA_DIR / "secrets"
 LEADS_PATH = DATA_ROOT / "Business_Leads.xlsx"
 LEAD_BACKUPS_DIR = DATA_DIR / "lead_workbook_backups"
@@ -72,9 +73,18 @@ MIGRATION_REPORT_PATH = DATA_DIR / "voicecake_data_migration.json"
 
 DEFAULT_SHEET = "HVAC - Florida"
 DEFAULT_KPI_SPREADSHEET_ID = "1rw37WQ_YVXA61PB84FuVhDFQKR5lDlPhkq9QifhYkEo"
+DEFAULT_TRANSCRIPT_SPREADSHEET_ID = "1mtBektE8hTLjTnO3FRnskUGhHxWtzq2hNdbSP28v7k0"
 DEFAULT_GOOGLE_SHEETS_CREDENTIALS_PATH = GOOGLE_SHEETS_SECRETS_DIR / "voicecake-google-service-account.json"
 GOOGLE_SHEETS_SCOPES = ("https://www.googleapis.com/auth/spreadsheets",)
 GOOGLE_SHEETS_MANAGED_TABS = ("VC_Daily_KPIs", "VC_Outcome_Mix", "VC_Funnel", "VC_Sync_Status")
+GOOGLE_TRANSCRIPT_MANAGED_TABS = (
+    "VC_Call_Index",
+    "VC_Transcripts",
+    "VC_Transcript_Segments",
+    "VC_Analysis_Pack",
+    "VC_Call_Summaries",
+    "VC_Sync_Status",
+)
 MAX_LEAD_IMPORT_BYTES = 30 * 1024 * 1024
 SUPPORTED_LEAD_IMPORT_EXTENSIONS = {".xlsx", ".xlsm", ".csv"}
 
@@ -93,6 +103,7 @@ TRANSCRIPTION_WORKER_LOCK = threading.Lock()
 GOOGLE_SHEETS_SYNC_WORKER_STARTED = False
 GOOGLE_SHEETS_SYNC_WORKER_LOCK = threading.Lock()
 GOOGLE_SHEETS_SYNC_LOCK = threading.Lock()
+GOOGLE_TRANSCRIPT_SYNC_LOCK = threading.Lock()
 GOOGLE_AUTH_CLOCK_LOCK = threading.Lock()
 
 GATEKEEPER_OUTCOMES = {
@@ -4122,6 +4133,101 @@ def google_sheets_sync_status(settings: dict[str, Any] | None = None) -> dict[st
     }
 
 
+def default_google_transcript_sheets_sync_settings() -> dict[str, Any]:
+    return {
+        "enabled": True,
+        "spreadsheetId": DEFAULT_TRANSCRIPT_SPREADSHEET_ID,
+        "credentialsPath": str(DEFAULT_GOOGLE_SHEETS_CREDENTIALS_PATH),
+        "autoSyncMinutes": 10,
+        "lastSyncAt": "",
+        "lastError": "",
+        "lastRowCounts": {},
+    }
+
+
+def normalize_google_transcript_sheets_sync_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    merged = {**default_google_transcript_sheets_sync_settings(), **settings}
+    merged["enabled"] = bool(merged.get("enabled"))
+    merged["spreadsheetId"] = str(merged.get("spreadsheetId") or "").strip()
+    merged["credentialsPath"] = str(merged.get("credentialsPath") or DEFAULT_GOOGLE_SHEETS_CREDENTIALS_PATH).strip()
+    minutes = int_or_none(merged.get("autoSyncMinutes"))
+    merged["autoSyncMinutes"] = max(0, min(minutes if minutes is not None else 10, 1440))
+    merged["lastSyncAt"] = str(merged.get("lastSyncAt") or "")
+    merged["lastError"] = str(merged.get("lastError") or "")
+    row_counts = merged.get("lastRowCounts")
+    merged["lastRowCounts"] = row_counts if isinstance(row_counts, dict) else {}
+    return merged
+
+
+def load_google_transcript_sheets_sync_settings() -> dict[str, Any]:
+    settings = default_google_transcript_sheets_sync_settings()
+    if GOOGLE_TRANSCRIPT_SHEETS_SYNC_SETTINGS_PATH.exists():
+        try:
+            with GOOGLE_TRANSCRIPT_SHEETS_SYNC_SETTINGS_PATH.open("r", encoding="utf-8") as handle:
+                stored = json.load(handle)
+            if isinstance(stored, dict):
+                settings.update(stored)
+        except json.JSONDecodeError:
+            backup = GOOGLE_TRANSCRIPT_SHEETS_SYNC_SETTINGS_PATH.with_suffix(f".broken-{local_stamp()}.json")
+            shutil.copy2(GOOGLE_TRANSCRIPT_SHEETS_SYNC_SETTINGS_PATH, backup)
+    return normalize_google_transcript_sheets_sync_settings(settings)
+
+
+def write_google_transcript_sheets_sync_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    normalized = normalize_google_transcript_sheets_sync_settings(settings)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    GOOGLE_SHEETS_SECRETS_DIR.mkdir(parents=True, exist_ok=True)
+    temp = GOOGLE_TRANSCRIPT_SHEETS_SYNC_SETTINGS_PATH.with_suffix(".tmp")
+    with temp.open("w", encoding="utf-8") as handle:
+        json.dump(normalized, handle, indent=2, ensure_ascii=False)
+    temp.replace(GOOGLE_TRANSCRIPT_SHEETS_SYNC_SETTINGS_PATH)
+    return normalized
+
+
+def save_google_transcript_sheets_sync_settings(payload: dict[str, Any]) -> dict[str, Any]:
+    settings = load_google_transcript_sheets_sync_settings()
+    for key in ("enabled", "spreadsheetId", "credentialsPath", "autoSyncMinutes"):
+        if key in payload:
+            settings[key] = payload[key]
+    if not str(settings.get("spreadsheetId") or "").strip():
+        settings["spreadsheetId"] = DEFAULT_TRANSCRIPT_SPREADSHEET_ID
+    return write_google_transcript_sheets_sync_settings(settings)
+
+
+def google_transcript_sheets_sync_status(settings: dict[str, Any] | None = None) -> dict[str, Any]:
+    current = normalize_google_transcript_sheets_sync_settings(settings or load_google_transcript_sheets_sync_settings())
+    credentials_path = resolve_google_sheets_credentials_path(current)
+    dependencies_available = google_service_account is not None and google_api_build is not None
+    credentials_present = credentials_path.exists() and credentials_path.is_file()
+    ready = bool(current["spreadsheetId"]) and credentials_present and dependencies_available
+    last_error = current["lastError"]
+    if dependencies_available and "Google Sheets libraries are not installed" in last_error:
+        last_error = ""
+    if credentials_present and "Google service account JSON is missing" in last_error:
+        last_error = ""
+    if ready and "setup" in last_error.lower():
+        last_error = ""
+    last_sync = parse_iso_datetime(current.get("lastSyncAt"))
+    next_auto_sync = ""
+    if current.get("enabled") and current.get("autoSyncMinutes") and last_sync:
+        next_auto_sync = (last_sync + timedelta(minutes=int(current["autoSyncMinutes"]))).isoformat(timespec="seconds")
+    return {
+        "enabled": current["enabled"],
+        "spreadsheetId": current["spreadsheetId"],
+        "credentialsPath": str(credentials_path),
+        "credentialsPresent": credentials_present,
+        "serviceAccountEmail": google_sheets_service_account_email(credentials_path),
+        "dependenciesAvailable": dependencies_available,
+        "autoSyncMinutes": current["autoSyncMinutes"],
+        "managedTabs": list(GOOGLE_TRANSCRIPT_MANAGED_TABS),
+        "lastSyncAt": current["lastSyncAt"],
+        "nextAutoSyncAt": next_auto_sync,
+        "lastError": last_error,
+        "lastRowCounts": current["lastRowCounts"],
+        "ready": ready,
+    }
+
+
 def google_sheets_daily_kpi_headers() -> list[str]:
     return [
         "Month",
@@ -4275,9 +4381,342 @@ def google_sheets_kpi_tables(synced_at: str, spreadsheet_id: str) -> dict[str, l
     return tables
 
 
+def google_transcript_job_rows() -> list[dict[str, Any]]:
+    ensure_database()
+    rows: list[dict[str, Any]] = []
+    with db_connect() as conn:
+        for row in conn.execute("SELECT * FROM transcription_jobs ORDER BY created_at ASC, rowid ASC").fetchall():
+            rows.append({key: row[key] for key in row.keys()})
+    return rows
+
+
+def google_transcript_segments(row: dict[str, Any]) -> list[dict[str, Any]]:
+    try:
+        parsed = json.loads(str(row.get("segments_json") or "[]"))
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(parsed, list):
+        return []
+    segments: list[dict[str, Any]] = []
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        segments.append(
+            {
+                "start": item.get("start", ""),
+                "end": item.get("end", ""),
+                "text": str(item.get("text") or "").strip(),
+            }
+        )
+    return segments
+
+
+def google_transcript_review_maps() -> tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]]:
+    ensure_database()
+    with db_connect() as conn:
+        return load_log_reviews(conn), load_recording_reviews(conn)
+
+
+def google_transcript_job_for_log(
+    log: dict[str, Any],
+    job_by_log_id: dict[str, dict[str, Any]],
+    job_by_recording_key: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    log_id = str(log.get("id") or "")
+    recording_key = transcription_recording_key(log)
+    return job_by_log_id.get(log_id) or job_by_recording_key.get(recording_key) or {}
+
+
+def google_transcript_status_for_job(job: dict[str, Any]) -> str:
+    return str(job.get("status") or ("done" if job.get("transcript_text") else "missing"))
+
+
+def google_transcript_has_text(job: dict[str, Any]) -> bool:
+    return bool(str(job.get("transcript_text") or "").strip())
+
+
+def google_transcript_sheets_tables(synced_at: str, spreadsheet_id: str) -> dict[str, list[list[Any]]]:
+    state = load_state()
+    logs = sorted(state.get("logs", []), key=lambda log: str(log.get("createdAt") or ""))
+    log_by_id = {str(log.get("id") or ""): log for log in logs}
+    jobs = google_transcript_job_rows()
+    job_by_log_id = {str(job.get("log_id") or ""): job for job in jobs if job.get("log_id")}
+    job_by_recording_key = {str(job.get("recording_key") or ""): job for job in jobs if job.get("recording_key")}
+    log_reviews, recording_reviews = google_transcript_review_maps()
+
+    call_index_headers = [
+        "Created At",
+        "Lead ID",
+        "Log ID",
+        "Business Name",
+        "Decision Maker",
+        "Decision Maker Role",
+        "Sheet Name",
+        "Campaign ID",
+        "Phone",
+        "Outcome",
+        "Outcome Label",
+        "Notes",
+        "Callback At",
+        "Callback Timezone",
+        "Meeting At",
+        "Duration Sec",
+        "Recording File",
+        "Recording Path",
+        "Transcript Status",
+        "Transcript Completed At",
+        "Has Transcript",
+        "Transcript Length",
+        "QA Status",
+        "QA Notes",
+        "Recording Review Status",
+        "Recording Review Notes",
+        "Summary Status",
+        "Synced At",
+    ]
+    call_index_rows: list[list[Any]] = []
+    for log in logs:
+        job = google_transcript_job_for_log(log, job_by_log_id, job_by_recording_key)
+        log_id = str(log.get("id") or "")
+        recording_key = transcription_recording_key(log)
+        log_review = log_reviews.get(log_id, {})
+        recording_review = (
+            recording_reviews.get(recording_key)
+            or recording_reviews.get(str(log.get("recordingPath") or ""))
+            or {}
+        )
+        transcript_text = str(job.get("transcript_text") or "")
+        transcript_status = google_transcript_status_for_job(job)
+        call_index_rows.append(
+            [
+                log.get("createdAt", ""),
+                log.get("leadId", ""),
+                log_id,
+                log.get("businessName", ""),
+                log.get("decisionMakerName", ""),
+                log.get("decisionMakerRole", ""),
+                log.get("sheetName", ""),
+                log.get("campaignId", ""),
+                log.get("phone", ""),
+                log.get("outcome", ""),
+                log.get("outcomeLabel", ""),
+                log.get("notes", ""),
+                log.get("callbackAt", ""),
+                log.get("callbackTimezone", ""),
+                log.get("meetingAt", ""),
+                log.get("durationSec", ""),
+                log.get("recordingFile", ""),
+                log.get("recordingPath", ""),
+                transcript_status,
+                job.get("completed_at", ""),
+                "yes" if transcript_text else "no",
+                len(transcript_text),
+                log_review.get("qaStatus", ""),
+                log_review.get("qaNotes", ""),
+                recording_review.get("reviewStatus", ""),
+                recording_review.get("reviewNotes", ""),
+                "reserved",
+                synced_at,
+            ]
+        )
+
+    transcript_headers = [
+        "Created At",
+        "Completed At",
+        "Updated At",
+        "Status",
+        "Provider",
+        "Model",
+        "Business Name",
+        "Lead ID",
+        "Log ID",
+        "Sheet Name",
+        "Outcome",
+        "Outcome Label",
+        "Duration Sec",
+        "Attempts",
+        "Skip Reason",
+        "Error",
+        "Transcript Length",
+        "Transcript Text",
+        "Transcript Path",
+        "JSON Path",
+        "SRT Path",
+        "VTT Path",
+        "Recording File",
+        "Recording Path",
+        "Synced At",
+    ]
+    transcript_rows: list[list[Any]] = []
+    segment_rows: list[list[Any]] = [[
+        "Log ID",
+        "Lead ID",
+        "Business Name",
+        "Segment Index",
+        "Start Sec",
+        "End Sec",
+        "Text",
+        "Provider",
+        "Model",
+        "Synced At",
+    ]]
+    for job in jobs:
+        log = log_by_id.get(str(job.get("log_id") or ""), {})
+        transcript_text = str(job.get("transcript_text") or "")
+        transcript_rows.append(
+            [
+                job.get("created_at", "") or log.get("createdAt", ""),
+                job.get("completed_at", ""),
+                job.get("updated_at", ""),
+                job.get("status", ""),
+                job.get("provider", ""),
+                job.get("model", ""),
+                log.get("businessName", ""),
+                job.get("lead_id", "") or log.get("leadId", ""),
+                job.get("log_id", ""),
+                log.get("sheetName", ""),
+                job.get("outcome", "") or log.get("outcome", ""),
+                job.get("outcome_label", "") or log.get("outcomeLabel", ""),
+                job.get("duration_sec", "") if job.get("duration_sec") is not None else log.get("durationSec", ""),
+                job.get("attempts", 0),
+                job.get("skip_reason", ""),
+                job.get("error", ""),
+                len(transcript_text),
+                transcript_text,
+                job.get("transcript_path", ""),
+                job.get("json_path", ""),
+                job.get("srt_path", ""),
+                job.get("vtt_path", ""),
+                job.get("recording_file", "") or log.get("recordingFile", ""),
+                job.get("recording_path", "") or log.get("recordingPath", ""),
+                synced_at,
+            ]
+        )
+        for index, segment in enumerate(google_transcript_segments(job), start=1):
+            segment_rows.append(
+                [
+                    job.get("log_id", ""),
+                    job.get("lead_id", "") or log.get("leadId", ""),
+                    log.get("businessName", ""),
+                    index,
+                    segment.get("start", ""),
+                    segment.get("end", ""),
+                    segment.get("text", ""),
+                    job.get("provider", ""),
+                    job.get("model", ""),
+                    synced_at,
+                ]
+            )
+
+    transcription_export_rows = export_transcription_rows(logs)
+    analysis_rows = export_analysis_pack_rows(logs, transcription_export_rows)
+    analysis_headers = [*ANALYSIS_PACK_FIELDS, "syncedAt"]
+    analysis_values = [
+        [row.get(header, "") for header in ANALYSIS_PACK_FIELDS] + [synced_at]
+        for row in analysis_rows
+    ]
+
+    summary_headers = [
+        "Log ID",
+        "Lead ID",
+        "Business Name",
+        "Selected Reason",
+        "Transcript Status",
+        "Summary Status",
+        "Short Summary",
+        "Customer Need",
+        "Objections",
+        "Sentiment",
+        "Next Step",
+        "Coach Notes",
+        "Score",
+        "Created At",
+        "Updated At",
+        "Synced At",
+    ]
+    summary_rows: list[list[Any]] = []
+    for row in analysis_rows:
+        transcript_status = str(row.get("transcriptStatus") or "")
+        summary_status = "ready_for_ai_summary" if transcript_status == "done" and row.get("transcriptText") else "waiting_for_transcript"
+        summary_rows.append(
+            [
+                row.get("logId", ""),
+                row.get("leadId", ""),
+                row.get("businessName", ""),
+                row.get("selectedReason", ""),
+                transcript_status,
+                summary_status,
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                synced_at,
+            ]
+        )
+
+    tables: dict[str, list[list[Any]]] = {
+        "VC_Call_Index": [call_index_headers, *call_index_rows],
+        "VC_Transcripts": [transcript_headers, *transcript_rows],
+        "VC_Transcript_Segments": segment_rows,
+        "VC_Analysis_Pack": [analysis_headers, *analysis_values],
+        "VC_Call_Summaries": [summary_headers, *summary_rows],
+    }
+    row_counts = {title: max(0, len(values) - 1) for title, values in tables.items()}
+    status_rows = [
+        ["Key", "Value"],
+        ["Synced At", synced_at],
+        ["Spreadsheet ID", spreadsheet_id],
+        ["Service Account", google_sheets_sync_status().get("serviceAccountEmail", "")],
+        ["Managed Tabs", ", ".join(tables.keys())],
+        ["Summary Layer", "Reserved; AI call-summary generation is not enabled yet."],
+    ]
+    for title, count in row_counts.items():
+        status_rows.append([f"{title} Rows", count])
+    tables["VC_Sync_Status"] = status_rows
+    return tables
+
+
 def google_sheets_range(title: str, cell_range: str) -> str:
     escaped = title.replace("'", "''")
     return f"'{escaped}'!{cell_range}"
+
+
+def google_sheets_safe_cell(value: Any) -> Any:
+    if isinstance(value, (dict, list)):
+        text = json.dumps(value, ensure_ascii=False)
+    else:
+        text = value
+    if not isinstance(text, str):
+        return text
+    limit = 49000
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}\n[Truncated by VoiceCake for Google Sheets cell size safety.]"
+
+
+def google_sheets_safe_values(values: list[list[Any]]) -> list[list[Any]]:
+    return [[google_sheets_safe_cell(value) for value in row] for row in values]
+
+
+def write_google_sheet_tables(service: Any, spreadsheet_id: str, tables: dict[str, list[list[Any]]]) -> None:
+    ensure_google_sheet_tabs(service, spreadsheet_id, list(tables.keys()))
+    for title, values in tables.items():
+        safe_values = google_sheets_safe_values(values or [["No data"]])
+        service.spreadsheets().values().clear(
+            spreadsheetId=spreadsheet_id,
+            range=google_sheets_range(title, "A:ZZ"),
+        ).execute()
+        service.spreadsheets().values().update(
+            spreadsheetId=spreadsheet_id,
+            range=google_sheets_range(title, "A1"),
+            valueInputOption="RAW",
+            body={"values": safe_values},
+        ).execute()
 
 
 def google_oauth_server_utcnow() -> datetime | None:
@@ -4367,20 +4806,7 @@ def run_google_sheets_kpi_sync(*, trigger: str = "manual") -> dict[str, Any]:
         synced_at = utc_now()
         service = build_google_sheets_service(settings)
         tables = google_sheets_kpi_tables(synced_at, spreadsheet_id)
-        ensure_google_sheet_tabs(service, spreadsheet_id, list(tables.keys()))
-
-        for title, values in tables.items():
-            safe_values = values or [["No data"]]
-            service.spreadsheets().values().clear(
-                spreadsheetId=spreadsheet_id,
-                range=google_sheets_range(title, "A:ZZ"),
-            ).execute()
-            service.spreadsheets().values().update(
-                spreadsheetId=spreadsheet_id,
-                range=google_sheets_range(title, "A1"),
-                valueInputOption="RAW",
-                body={"values": safe_values},
-            ).execute()
+        write_google_sheet_tables(service, spreadsheet_id, tables)
 
         row_counts = {title: max(0, len(values) - 1) for title, values in tables.items()}
         settings["lastSyncAt"] = synced_at
@@ -4403,8 +4829,62 @@ def run_google_sheets_kpi_sync(*, trigger: str = "manual") -> dict[str, Any]:
         GOOGLE_SHEETS_SYNC_LOCK.release()
 
 
+def record_google_transcript_sheets_sync_error(message: str) -> dict[str, Any]:
+    settings = load_google_transcript_sheets_sync_settings()
+    settings["lastError"] = message
+    return write_google_transcript_sheets_sync_settings(settings)
+
+
+def run_google_transcript_sheets_sync(*, trigger: str = "manual") -> dict[str, Any]:
+    if not GOOGLE_TRANSCRIPT_SYNC_LOCK.acquire(blocking=False):
+        raise RuntimeError("A Google transcript sheet sync is already running.")
+    try:
+        settings = load_google_transcript_sheets_sync_settings()
+        spreadsheet_id = str(settings.get("spreadsheetId") or "").strip()
+        if not spreadsheet_id:
+            raise ValueError("Google transcript spreadsheet ID is missing.")
+        synced_at = utc_now()
+        service = build_google_sheets_service(settings)
+        tables = google_transcript_sheets_tables(synced_at, spreadsheet_id)
+        write_google_sheet_tables(service, spreadsheet_id, tables)
+
+        row_counts = {title: max(0, len(values) - 1) for title, values in tables.items()}
+        settings["lastSyncAt"] = synced_at
+        settings["lastError"] = ""
+        settings["lastRowCounts"] = row_counts
+        write_google_transcript_sheets_sync_settings(settings)
+        return {
+            "ok": True,
+            "trigger": trigger,
+            "syncedAt": synced_at,
+            "spreadsheetId": spreadsheet_id,
+            "tabs": list(tables.keys()),
+            "rowCounts": row_counts,
+            "status": google_transcript_sheets_sync_status(settings),
+        }
+    except Exception as exc:
+        record_google_transcript_sheets_sync_error(str(exc))
+        raise
+    finally:
+        GOOGLE_TRANSCRIPT_SYNC_LOCK.release()
+
+
 def google_sheets_auto_sync_due(settings: dict[str, Any]) -> bool:
     status = google_sheets_sync_status(settings)
+    if not status.get("enabled") or not status.get("ready"):
+        return False
+    minutes = int(status.get("autoSyncMinutes") or 0)
+    if minutes <= 0:
+        return False
+    last_sync = parse_iso_datetime(status.get("lastSyncAt"))
+    if not last_sync:
+        return True
+    now = datetime.now(last_sync.tzinfo or timezone.utc)
+    return (now - last_sync).total_seconds() >= minutes * 60
+
+
+def google_transcript_sheets_auto_sync_due(settings: dict[str, Any]) -> bool:
+    status = google_transcript_sheets_sync_status(settings)
     if not status.get("enabled") or not status.get("ready"):
         return False
     minutes = int(status.get("autoSyncMinutes") or 0)
@@ -4423,6 +4903,9 @@ def google_sheets_sync_worker() -> None:
             settings = load_google_sheets_sync_settings()
             if google_sheets_auto_sync_due(settings):
                 run_google_sheets_kpi_sync(trigger="auto")
+            transcript_settings = load_google_transcript_sheets_sync_settings()
+            if google_transcript_sheets_auto_sync_due(transcript_settings):
+                run_google_transcript_sheets_sync(trigger="auto")
         except Exception:
             pass
         time.sleep(60)
@@ -5478,6 +5961,10 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 self.send_json(google_sheets_sync_status())
                 return
 
+            if path == "/api/google-transcript-sheets-sync":
+                self.send_json(google_transcript_sheets_sync_status())
+                return
+
             if path == "/api/state":
                 self.send_json(summarize_state(load_state()))
                 return
@@ -5789,6 +6276,20 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                     self.send_json(run_google_sheets_kpi_sync(trigger="manual"))
                 except (ValueError, FileNotFoundError, RuntimeError) as exc:
                     self.send_json({"error": str(exc), "status": google_sheets_sync_status()}, 400)
+                return
+
+            if path == "/api/google-transcript-sheets-sync":
+                payload = self.read_json()
+                settings = save_google_transcript_sheets_sync_settings(payload)
+                start_google_sheets_sync_worker()
+                self.send_json({"ok": True, "status": google_transcript_sheets_sync_status(settings)})
+                return
+
+            if path == "/api/google-transcript-sheets-sync/run":
+                try:
+                    self.send_json(run_google_transcript_sheets_sync(trigger="manual"))
+                except (ValueError, FileNotFoundError, RuntimeError) as exc:
+                    self.send_json({"error": str(exc), "status": google_transcript_sheets_sync_status()}, 400)
                 return
 
             if path == "/api/transcription-settings":

@@ -94,6 +94,38 @@
                   <button id="sheetsSyncSaveBtn" class="ghost-btn" type="button">Save</button>
                   <button id="sheetsSyncNowBtn" class="export-run-btn" type="button">Sync now</button>
                 </div>
+                <div class="sheets-sync-divider" role="presentation"></div>
+                <div class="sheets-sync-section-title">
+                  <strong>Transcript sheet</strong>
+                  <span>Calls, transcripts, segments, and analysis pack rows</span>
+                </div>
+                <label class="export-field">
+                  <span>Spreadsheet ID</span>
+                  <input id="transcriptSyncSpreadsheet" type="text" autocomplete="off" />
+                </label>
+                <label class="export-field">
+                  <span>Auto sync</span>
+                  <select id="transcriptSyncInterval">
+                    <option value="0">Off</option>
+                    <option value="10">Every 10 minutes</option>
+                    <option value="30">Every 30 minutes</option>
+                    <option value="60">Every hour</option>
+                  </select>
+                </label>
+                <label class="sheets-sync-toggle">
+                  <input id="transcriptSyncEnabled" type="checkbox" />
+                  <span>Run while VoiceCake is open</span>
+                </label>
+                <div class="sheets-sync-summary">
+                  <strong id="transcriptSyncReadyLabel">Checking setup</strong>
+                  <small id="transcriptSyncCredentials">Credentials: checking</small>
+                  <small id="transcriptSyncLastRun">Last sync: never</small>
+                </div>
+                <div id="transcriptSyncStatus" class="sync-status-line">Transcript sync is waiting for setup.</div>
+                <div class="sheets-sync-actions">
+                  <button id="transcriptSyncSaveBtn" class="ghost-btn" type="button">Save</button>
+                  <button id="transcriptSyncNowBtn" class="export-run-btn" type="button">Sync now</button>
+                </div>
               </section>
             </div>
             <div class="export-popover" id="exportPopover">
@@ -746,7 +778,7 @@
     </div>
 
     <script src="/static/shell.js?v=20260705-sidebar-v1"></script>
-    <script src="/static/app.js?v=20260707-sheets-sync-v1"></script>
+    <script src="/static/app.js?v=20260707-transcript-sync-v1"></script>
   </body>
 </html>
 
