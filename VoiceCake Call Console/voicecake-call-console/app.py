@@ -3458,6 +3458,14 @@ KPI_NO_RESPONSE_OUTCOMES = NO_RESPONSE_OUTCOMES - {"skipped"}
 KPI_DM_REACHED_OUTCOMES = DM_REACHED_OUTCOMES
 KPI_PITCHED_OUTCOMES = PITCHED_OUTCOMES
 KPI_RESONATED_OUTCOMES = RESONATED_OUTCOMES
+ANALYSIS_PACK_GATEKEEPER_OUTCOMES = {
+    "gatekeeper_took_message",
+    "gatekeeper_requested_email",
+    "gatekeeper_callback_time_given",
+    "gatekeeper_email_given",
+    "gatekeeper_message_taken",
+}
+ANALYSIS_PACK_MIN_GATEKEEPER_SECONDS = 60
 
 
 def kpi_percent(part: int | float, total: int | float) -> float:
@@ -4425,6 +4433,37 @@ EXPORT_LOG_FIELDS = [
     "campaignId",
 ]
 
+ANALYSIS_PACK_FIELDS = [
+    "selectedReason",
+    "createdAt",
+    "leadId",
+    "logId",
+    "sheetName",
+    "rowNumber",
+    "campaignId",
+    "businessName",
+    "decisionMakerName",
+    "decisionMakerRole",
+    "category",
+    "address",
+    "phone",
+    "website",
+    "googleRating",
+    "googleMapsUrl",
+    "outcome",
+    "outcomeLabel",
+    "notes",
+    "callbackAt",
+    "meetingAt",
+    "durationSec",
+    "recordingFile",
+    "recordingPath",
+    "transcriptStatus",
+    "transcriptText",
+    "transcriptPath",
+    "transcriptJsonPath",
+]
+
 
 def export_period_params(query: dict[str, list[str]]) -> dict[str, list[str]]:
     today = local_today().date()
@@ -4503,6 +4542,72 @@ def export_transcription_rows(logs: list[dict[str, Any]]) -> list[dict[str, Any]
     return rows
 
 
+def analysis_pack_selection_reason(log: dict[str, Any]) -> str:
+    outcome = str(log.get("outcome") or "")
+    duration_sec = safe_int(log.get("durationSec"))
+    if outcome in BOOKED_OUTCOMES:
+        return "Booked meeting"
+    if outcome in KPI_RESONATED_OUTCOMES:
+        return "Resonated with pitch"
+    if outcome in KPI_PITCHED_OUTCOMES:
+        return "Decision maker pitched"
+    if outcome in KPI_DM_REACHED_OUTCOMES:
+        return "Decision maker reached"
+    if outcome in CALLBACK_OUTCOMES:
+        return "Follow-up or callback"
+    if outcome in ANALYSIS_PACK_GATEKEEPER_OUTCOMES and duration_sec >= ANALYSIS_PACK_MIN_GATEKEEPER_SECONDS:
+        return f"Gatekeeper conversation {duration_sec}s+"
+    return ""
+
+
+def export_analysis_pack_rows(
+    logs: list[dict[str, Any]],
+    transcription_rows: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    if transcription_rows is None:
+        transcription_rows = export_transcription_rows(logs)
+    transcript_by_log_id = {str(row.get("logId") or ""): row for row in transcription_rows}
+    rows: list[dict[str, Any]] = []
+    for log in logs:
+        reason = analysis_pack_selection_reason(log)
+        if not reason:
+            continue
+        transcript = transcript_by_log_id.get(str(log.get("id") or ""), {})
+        rows.append(
+            {
+                "selectedReason": reason,
+                "createdAt": log.get("createdAt", ""),
+                "leadId": log.get("leadId", ""),
+                "logId": log.get("id", ""),
+                "sheetName": log.get("sheetName", ""),
+                "rowNumber": log.get("rowNumber", ""),
+                "campaignId": log.get("campaignId", ""),
+                "businessName": log.get("businessName", ""),
+                "decisionMakerName": log.get("decisionMakerName", ""),
+                "decisionMakerRole": log.get("decisionMakerRole", ""),
+                "category": log.get("category", ""),
+                "address": log.get("address", ""),
+                "phone": log.get("phone", ""),
+                "website": log.get("website", ""),
+                "googleRating": log.get("googleRating", ""),
+                "googleMapsUrl": log.get("googleMapsUrl", ""),
+                "outcome": log.get("outcome", ""),
+                "outcomeLabel": log.get("outcomeLabel", ""),
+                "notes": log.get("notes", ""),
+                "callbackAt": log.get("callbackAt", ""),
+                "meetingAt": log.get("meetingAt", ""),
+                "durationSec": log.get("durationSec", ""),
+                "recordingFile": log.get("recordingFile", ""),
+                "recordingPath": log.get("recordingPath", ""),
+                "transcriptStatus": transcript.get("status", "missing"),
+                "transcriptText": transcript.get("transcriptText", ""),
+                "transcriptPath": transcript.get("transcriptPath", ""),
+                "transcriptJsonPath": transcript.get("jsonPath", ""),
+            }
+        )
+    return rows
+
+
 def flatten_export_rows(rows: list[dict[str, Any]], preferred: list[str] | None = None) -> tuple[list[str], list[list[Any]]]:
     headers: list[str] = []
     for key in preferred or []:
@@ -4539,12 +4644,23 @@ def append_export_sheet(wb: Any, title: str, rows: list[dict[str, Any]], preferr
         ws.column_dimensions[column_cells[0].column_letter].width = width
 
 
+def write_export_csv(output: Path, rows: list[dict[str, Any]], preferred: list[str] | None = None) -> None:
+    headers, values = flatten_export_rows(rows, preferred)
+    with output.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.writer(handle)
+        if not headers:
+            writer.writerow(["No data"])
+            return
+        writer.writerow(headers)
+        writer.writerows(values)
+
+
 def export_console_bundle(query: dict[str, list[str]]) -> tuple[Path, str]:
     export_type = str(query.get("type", ["logs"])[0] or "logs").strip().lower()
     fmt = str(query.get("format", ["xlsx"])[0] or "xlsx").strip().lower()
-    if export_type not in {"logs", "performance", "transcriptions", "everything"}:
+    if export_type not in {"logs", "performance", "transcriptions", "analysis_pack", "everything"}:
         raise ValueError("Unsupported export type.")
-    if fmt not in {"xlsx", "json"}:
+    if fmt not in {"xlsx", "csv", "json"}:
         raise ValueError("Unsupported export format.")
     if fmt == "xlsx" and Workbook is None:
         raise RuntimeError("openpyxl is unavailable.")
@@ -4552,7 +4668,16 @@ def export_console_bundle(query: dict[str, list[str]]) -> tuple[Path, str]:
     period_query = export_period_params(query)
     logs = export_filtered_logs(period_query)
     performance = kpis_payload(period_query)
-    transcriptions = export_transcription_rows(logs)
+    transcriptions = (
+        export_transcription_rows(logs)
+        if export_type in {"transcriptions", "analysis_pack", "everything"}
+        else []
+    )
+    analysis_pack = (
+        export_analysis_pack_rows(logs, transcriptions)
+        if export_type in {"analysis_pack", "everything"}
+        else []
+    )
     period_label = str(query.get("range", ["today"])[0] or "today").replace("_", "-")
     EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -4567,12 +4692,26 @@ def export_console_bundle(query: dict[str, list[str]]) -> tuple[Path, str]:
         payload["performance"] = performance
     if export_type in {"transcriptions", "everything"}:
         payload["transcriptions"] = transcriptions
+    if export_type in {"analysis_pack", "everything"}:
+        payload["analysisPack"] = analysis_pack
 
     label = safe_name(f"voicecake_{export_type}_{period_label}_{local_stamp()}", "voicecake_export")
     if fmt == "json":
         output = EXPORTS_DIR / f"{label}.json"
         output.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         return output, "application/json; charset=utf-8"
+
+    if fmt == "csv":
+        if export_type not in {"logs", "transcriptions", "analysis_pack"}:
+            raise ValueError("CSV export is available for logs, transcriptions, or call analysis packs.")
+        output = EXPORTS_DIR / f"{label}.csv"
+        if export_type == "logs":
+            write_export_csv(output, logs, EXPORT_LOG_FIELDS)
+        elif export_type == "transcriptions":
+            write_export_csv(output, transcriptions)
+        else:
+            write_export_csv(output, analysis_pack, ANALYSIS_PACK_FIELDS)
+        return output, "text/csv; charset=utf-8"
 
     output = EXPORTS_DIR / f"{label}.xlsx"
     wb = Workbook()
@@ -4590,6 +4729,8 @@ def export_console_bundle(query: dict[str, list[str]]) -> tuple[Path, str]:
         append_export_sheet(wb, "Outcomes", breakdowns.get("outcomes", []))
     if export_type in {"transcriptions", "everything"}:
         append_export_sheet(wb, "Transcriptions", transcriptions)
+    if export_type in {"analysis_pack", "everything"}:
+        append_export_sheet(wb, "Call Analysis Pack", analysis_pack, ANALYSIS_PACK_FIELDS)
     if not wb.sheetnames:
         append_export_sheet(wb, "Export", [])
     wb.save(output)

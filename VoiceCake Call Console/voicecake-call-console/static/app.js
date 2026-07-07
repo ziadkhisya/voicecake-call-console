@@ -2829,6 +2829,26 @@ function setExportMenu(open) {
   els.exportMenuBtn?.setAttribute("aria-expanded", String(open));
 }
 
+function exportFormatOption(value, label) {
+  const option = document.createElement("option");
+  option.value = value;
+  option.textContent = label;
+  return option;
+}
+
+function syncExportFormatOptions() {
+  if (!els.exportType || !els.exportFormat) return;
+  const tableTypes = new Set(["logs", "transcriptions", "analysis_pack"]);
+  const allowCsv = tableTypes.has(els.exportType.value);
+  const current = els.exportFormat.value || "xlsx";
+  els.exportFormat.replaceChildren(
+    exportFormatOption("xlsx", "Excel"),
+    ...(allowCsv ? [exportFormatOption("csv", "CSV")] : []),
+    exportFormatOption("json", "JSON"),
+  );
+  els.exportFormat.value = allowCsv && current === "csv" ? "csv" : current === "json" ? "json" : "xlsx";
+}
+
 function syncExportCustomDates() {
   const custom = els.exportRange?.value === "custom";
   els.exportCustomDates?.classList.toggle("hidden", !custom);
@@ -3081,6 +3101,7 @@ function bindEvents() {
     event.stopPropagation();
     setExportMenu(els.exportMenu?.classList.contains("hidden"));
   });
+  els.exportType?.addEventListener("change", syncExportFormatOptions);
   els.exportRange?.addEventListener("change", syncExportCustomDates);
   els.exportRunBtn?.addEventListener("click", () => {
     openDownload(exportDownloadUrl());
@@ -3149,6 +3170,7 @@ async function init() {
   updateDateButton(els.callbackInput, els.callbackDateBtn);
   updateDateButton(els.meetingInput, els.meetingDateBtn);
   bindEvents();
+  syncExportFormatOptions();
   syncExportCustomDates();
   try {
     await loadConfig();
