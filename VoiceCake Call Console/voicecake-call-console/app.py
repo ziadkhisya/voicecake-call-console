@@ -1635,6 +1635,8 @@ def load_transcription_settings(*, masked: bool = False) -> dict[str, Any]:
     settings["transcribeOutcomes"] = json_list(settings.get("transcribeOutcomes"))
     settings["skipOutcomes"] = json_list(settings.get("skipOutcomes"))
     if settings["transcribeAllRecordings"]:
+        settings["minDurationSec"] = 0
+        settings["autoDeleteNonConversationRecordings"] = False
         settings["transcribeOutcomes"] = sorted(OUTCOME_LABELS)
         settings["skipOutcomes"] = []
     if masked:
@@ -1693,6 +1695,8 @@ def save_transcription_settings(payload: dict[str, Any]) -> dict[str, Any]:
     merged["transcribeOutcomes"] = json_list(merged.get("transcribeOutcomes"))
     merged["skipOutcomes"] = json_list(merged.get("skipOutcomes"))
     if merged["transcribeAllRecordings"]:
+        merged["minDurationSec"] = 0
+        merged["autoDeleteNonConversationRecordings"] = False
         merged["transcribeOutcomes"] = sorted(OUTCOME_LABELS)
         merged["skipOutcomes"] = []
 
