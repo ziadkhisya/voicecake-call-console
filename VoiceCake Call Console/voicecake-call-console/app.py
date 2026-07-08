@@ -2427,6 +2427,46 @@ def transcription_worker_loop() -> None:
             time.sleep(8)
 
 
+def queue_transcription_backlog() -> None:
+    settings = load_transcription_settings(masked=False)
+    if not settings.get("autoTranscribe") or not settings.get("transcribeAllRecordings"):
+        return
+    ensure_database()
+    with db_connect() as conn:
+        logs = [
+            db_log_to_api(row)
+            for row in conn.execute(
+                """
+                SELECT *
+                FROM call_logs
+                WHERE recording_path IS NOT NULL
+                  AND recording_path != ''
+                ORDER BY created_at ASC, rowid ASC
+                """
+            ).fetchall()
+        ]
+        jobs = {
+            row["recording_key"]: db_transcription_job_to_api(row)
+            for row in conn.execute("SELECT * FROM transcription_jobs").fetchall()
+        }
+        jobs_by_log_id = {
+            row["log_id"]: db_transcription_job_to_api(row)
+            for row in conn.execute("SELECT * FROM transcription_jobs WHERE log_id IS NOT NULL AND log_id != ''").fetchall()
+        }
+    for log in logs:
+        recording_path = Path(str(log.get("recordingPath") or "")).resolve()
+        if not recording_path.exists() or not recording_path.is_file():
+            continue
+        job = jobs_by_log_id.get(str(log.get("id") or "")) or jobs.get(transcription_recording_key(log))
+        status = str((job or {}).get("status") or "none")
+        has_transcript = bool((job or {}).get("hasTranscript"))
+        if status in {"none", "skipped"} and not has_transcript:
+            try:
+                upsert_transcription_job_for_log(log, force=True)
+            except Exception:
+                continue
+
+
 def start_transcription_worker() -> None:
     global TRANSCRIPTION_WORKER_STARTED
     with TRANSCRIPTION_WORKER_LOCK:
@@ -4079,7 +4119,36 @@ def resolve_google_sheets_credentials_path(settings: dict[str, Any]) -> Path:
     path = Path(raw)
     if not path.is_absolute():
         path = (DATA_DIR / path).resolve()
+    if path.exists() and path.is_file():
+        return path
+    for candidate in google_sheets_credentials_candidates():
+        if candidate.exists() and candidate.is_file():
+            return candidate
     return path
+
+
+def google_sheets_credentials_candidates() -> list[Path]:
+    names = (
+        "voicecake-google-service-account.json",
+        "google-service-account.json",
+        "service-account.json",
+    )
+    roots = (
+        GOOGLE_SHEETS_SECRETS_DIR,
+        DATA_DIR / "secrets",
+        WORKSPACE_DIR / "secrets",
+        APP_DIR / "secrets",
+        Path.home() / ".voicecake",
+    )
+    seen: set[Path] = set()
+    candidates: list[Path] = []
+    for root in roots:
+        for name in names:
+            candidate = (root / name).resolve()
+            if candidate not in seen:
+                seen.add(candidate)
+                candidates.append(candidate)
+    return candidates
 
 
 def google_sheets_service_account_email(credentials_path: Path) -> str:
@@ -6402,6 +6471,7 @@ def main() -> None:
     TRANSCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
     GOOGLE_SHEETS_SECRETS_DIR.mkdir(parents=True, exist_ok=True)
     ensure_database()
+    queue_transcription_backlog()
     start_transcription_worker()
     start_google_sheets_sync_worker()
 
