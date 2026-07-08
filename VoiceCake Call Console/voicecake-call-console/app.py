@@ -2320,6 +2320,14 @@ def local_transcribe(path: Path, settings: dict[str, Any]) -> tuple[str, list[di
     return text, segments, "local", requested
 
 
+def local_transcription_available() -> bool:
+    try:
+        import faster_whisper  # type: ignore  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
 def normalize_segments(raw_segments: Any) -> list[dict[str, Any]]:
     segments: list[dict[str, Any]] = []
     if not isinstance(raw_segments, list):
@@ -2358,9 +2366,14 @@ def process_transcription_job(row: sqlite3.Row) -> None:
         else:
             try:
                 text, segments, used_provider, used_model = groq_transcribe(path, settings)
-            except Exception:
+            except Exception as groq_exc:
                 if not settings.get("useLocalFallback"):
                     raise
+                if not local_transcription_available():
+                    raise RuntimeError(
+                        f"Groq transcription failed: {groq_exc}. Local fallback is enabled, "
+                        "but faster-whisper is not installed on this machine."
+                    ) from groq_exc
                 text, segments, used_provider, used_model = local_transcribe(path, settings)
         outputs = write_transcript_outputs(job, text, segments, used_provider, used_model)
         with db_connect() as conn:
@@ -2460,7 +2473,7 @@ def queue_transcription_backlog() -> None:
         job = jobs_by_log_id.get(str(log.get("id") or "")) or jobs.get(transcription_recording_key(log))
         status = str((job or {}).get("status") or "none")
         has_transcript = bool((job or {}).get("hasTranscript"))
-        if status in {"none", "skipped"} and not has_transcript:
+        if status in {"none", "skipped", "failed"} and not has_transcript:
             try:
                 upsert_transcription_job_for_log(log, force=True)
             except Exception:
