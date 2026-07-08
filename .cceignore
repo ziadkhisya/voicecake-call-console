@@ -22,6 +22,14 @@ VoiceCake Call Console/voicecake-call-console/server.*.log
 .mcp.json
 
 **/chrome-profile/
+**/VoiceCake_Data/
+**/Business_Leads.xlsx
+**/backups/
+**/secrets/
+**/*service-account*.json
+**/google_sheets_sync.json
+**/google_transcript_sheets_sync.json
+**/transcription_settings.json
 **/component_crx_cache/
 **/Safe Browsing/
 **/__pycache__/
