@@ -9530,6 +9530,10 @@ html.vc-nav-collapsed .console-v2-shell {
   min-height: 40px;
 }
 
+.console-v2-body .sheets-history-sync-btn {
+  grid-column: 1 / -1;
+}
+
 .console-v2-body .console-workspace,
 .console-v2-body .console-workspace.queue-collapsed {
   width: 100%;

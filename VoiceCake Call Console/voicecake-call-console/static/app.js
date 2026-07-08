@@ -158,6 +158,7 @@ const els = {
   sheetsSyncStatus: document.querySelector("#sheetsSyncStatus"),
   sheetsSyncSaveBtn: document.querySelector("#sheetsSyncSaveBtn"),
   sheetsSyncNowBtn: document.querySelector("#sheetsSyncNowBtn"),
+  sheetsSyncHistoryBtn: document.querySelector("#sheetsSyncHistoryBtn"),
   transcriptSyncSpreadsheet: document.querySelector("#transcriptSyncSpreadsheet"),
   transcriptSyncInterval: document.querySelector("#transcriptSyncInterval"),
   transcriptSyncEnabled: document.querySelector("#transcriptSyncEnabled"),
@@ -3226,6 +3227,7 @@ function renderSheetsSyncStatus(status = state.sheetsSync, message = "") {
     els.sheetsSyncStatus.dataset.tone = current.ready && !current.lastError ? "ready" : current.lastError ? "error" : "setup";
   }
   if (els.sheetsSyncNowBtn) els.sheetsSyncNowBtn.disabled = state.sheetsSyncRunning;
+  if (els.sheetsSyncHistoryBtn) els.sheetsSyncHistoryBtn.disabled = state.sheetsSyncRunning;
   if (els.sheetsSyncSaveBtn) els.sheetsSyncSaveBtn.disabled = state.sheetsSyncRunning;
 }
 
@@ -3254,18 +3256,24 @@ async function saveSheetsSyncSettings({ quiet = false } = {}) {
   return response.status;
 }
 
-async function runSheetsSyncNow() {
+async function runSheetsSyncNow({ history = false } = {}) {
   state.sheetsSyncRunning = true;
-  renderSheetsSyncStatus(state.sheetsSync, "Syncing KPI tabs now...");
+  renderSheetsSyncStatus(state.sheetsSync, history ? "Syncing all historical KPI rows..." : "Syncing KPI tabs now...");
   try {
     await saveSheetsSyncSettings({ quiet: true });
     const response = await api("/api/google-sheets-sync/run", {
       method: "POST",
-      body: JSON.stringify({}),
+      body: JSON.stringify({ mode: history ? "history" : "manual" }),
     });
     const rows = Object.values(response.rowCounts || {}).reduce((sum, value) => sum + Number(value || 0), 0);
-    renderSheetsSyncStatus(response.status, `Synced ${rows} KPI rows into Google Sheets.`);
-    setAttemptStatus("Google Sheets KPI sync finished.", "saved");
+    const dailyRows = Number(response.rowCounts?.VC_Daily_KPIs || 0);
+    renderSheetsSyncStatus(
+      response.status,
+      history
+        ? `Backfilled ${dailyRows} KPI day${dailyRows === 1 ? "" : "s"} into Google Sheets.`
+        : `Synced ${rows} KPI rows into Google Sheets.`,
+    );
+    setAttemptStatus(history ? "Google Sheets KPI history sync finished." : "Google Sheets KPI sync finished.", "saved");
   } catch (error) {
     const status = error.payload?.status || state.sheetsSync;
     renderSheetsSyncStatus(status, error.message);
@@ -3273,6 +3281,7 @@ async function runSheetsSyncNow() {
   } finally {
     state.sheetsSyncRunning = false;
     if (els.sheetsSyncNowBtn) els.sheetsSyncNowBtn.disabled = false;
+    if (els.sheetsSyncHistoryBtn) els.sheetsSyncHistoryBtn.disabled = false;
     if (els.sheetsSyncSaveBtn) els.sheetsSyncSaveBtn.disabled = false;
   }
 }
@@ -3615,6 +3624,9 @@ function bindEvents() {
   });
   els.sheetsSyncNowBtn?.addEventListener("click", () => {
     runSheetsSyncNow();
+  });
+  els.sheetsSyncHistoryBtn?.addEventListener("click", () => {
+    runSheetsSyncNow({ history: true });
   });
   els.transcriptSyncSaveBtn?.addEventListener("click", () => {
     saveTranscriptSyncSettings().catch((error) => {

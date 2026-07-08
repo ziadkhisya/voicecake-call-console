@@ -4311,7 +4311,7 @@ def google_sheets_kpi_dates() -> list[str]:
     return sorted(dates)
 
 
-def google_sheets_kpi_tables(synced_at: str, spreadsheet_id: str) -> dict[str, list[list[Any]]]:
+def google_sheets_kpi_tables(synced_at: str, spreadsheet_id: str, *, trigger: str = "manual") -> dict[str, list[list[Any]]]:
     daily_headers = google_sheets_daily_kpi_headers()
     daily_rows: list[list[Any]] = []
     outcome_rows: list[list[Any]] = [["Date", "Outcome Key", "Outcome Label", "Count", "Rate %", "Synced At"]]
@@ -4361,6 +4361,7 @@ def google_sheets_kpi_tables(synced_at: str, spreadsheet_id: str) -> dict[str, l
     status_rows = [
         ["Key", "Value"],
         ["Synced At", synced_at],
+        ["Trigger", trigger],
         ["Spreadsheet ID", spreadsheet_id],
         ["Date Range", f"{daily_rows[0][1]} to {daily_rows[-1][1]}" if daily_rows else ""],
         ["Managed Tabs", ", ".join(tables.keys())],
@@ -4795,7 +4796,7 @@ def run_google_sheets_kpi_sync(*, trigger: str = "manual") -> dict[str, Any]:
             raise ValueError("Google Sheets spreadsheet ID is missing.")
         synced_at = utc_now()
         service = build_google_sheets_service(settings)
-        tables = google_sheets_kpi_tables(synced_at, spreadsheet_id)
+        tables = google_sheets_kpi_tables(synced_at, spreadsheet_id, trigger=trigger)
         write_google_sheet_tables(service, spreadsheet_id, tables)
 
         row_counts = {title: max(0, len(values) - 1) for title, values in tables.items()}
@@ -4810,6 +4811,7 @@ def run_google_sheets_kpi_sync(*, trigger: str = "manual") -> dict[str, Any]:
             "spreadsheetId": spreadsheet_id,
             "tabs": list(tables.keys()),
             "rowCounts": row_counts,
+            "dailyDateCount": row_counts.get("VC_Daily_KPIs", 0),
             "status": google_sheets_sync_status(settings),
         }
     except Exception as exc:
@@ -6262,8 +6264,10 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 return
 
             if path == "/api/google-sheets-sync/run":
+                payload = self.read_json()
+                trigger = "history" if str(payload.get("mode") or "").strip().lower() == "history" else "manual"
                 try:
-                    self.send_json(run_google_sheets_kpi_sync(trigger="manual"))
+                    self.send_json(run_google_sheets_kpi_sync(trigger=trigger))
                 except (ValueError, FileNotFoundError, RuntimeError) as exc:
                     self.send_json({"error": str(exc), "status": google_sheets_sync_status()}, 400)
                 return
