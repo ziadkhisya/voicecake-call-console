@@ -128,7 +128,11 @@
             </div>
             <label class="check-row">
               <input id="autoTranscribeToggle" type="checkbox" />
-              <span>Auto-transcribe useful calls</span>
+              <span>Auto-transcribe recorded calls</span>
+            </label>
+            <label class="check-row">
+              <input id="transcribeAllRecordingsToggle" type="checkbox" />
+              <span>Include every recording with audio</span>
             </label>
             <label class="field">
               <span>Provider</span>
@@ -175,7 +179,7 @@
               <span>Delete dead/short recordings automatically</span>
             </label>
             <button id="saveTranscriptionSettingsBtn" class="secondary-btn" type="button">Save Transcription</button>
-            <p id="transcriptionSettingsStatus" class="settings-status">Groq keys are stored only on this PC.</p>
+            <p id="transcriptionSettingsStatus" class="settings-status">Keys stay on this PC. Transcript files save under VoiceCake_Data/transcripts.</p>
           </section>
         </aside>
 

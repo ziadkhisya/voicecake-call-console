@@ -1603,16 +1603,17 @@ def db_recording_review_to_api(row: sqlite3.Row | None) -> dict[str, str]:
 def default_transcription_settings() -> dict[str, Any]:
     return {
         "autoTranscribe": True,
+        "transcribeAllRecordings": True,
         "provider": "groq",
         "groqModel": "whisper-large-v3",
         "groqApiKeys": [],
         "useLocalFallback": True,
         "localModel": "large-v3",
         "language": "en",
-        "minDurationSec": 40,
-        "autoDeleteNonConversationRecordings": True,
-        "transcribeOutcomes": sorted(AUTO_TRANSCRIBE_OUTCOMES),
-        "skipOutcomes": sorted(SKIP_AUTO_TRANSCRIBE_OUTCOMES),
+        "minDurationSec": 0,
+        "autoDeleteNonConversationRecordings": False,
+        "transcribeOutcomes": sorted(OUTCOME_LABELS),
+        "skipOutcomes": [],
     }
 
 
@@ -1628,10 +1629,14 @@ def load_transcription_settings(*, masked: bool = False) -> dict[str, Any]:
             backup = TRANSCRIPTION_SETTINGS_PATH.with_suffix(f".broken-{local_stamp()}.json")
             shutil.copy2(TRANSCRIPTION_SETTINGS_PATH, backup)
     settings["groqApiKeys"] = [str(key).strip() for key in settings.get("groqApiKeys", []) if str(key).strip()]
+    settings["transcribeAllRecordings"] = bool(settings.get("transcribeAllRecordings", True))
     min_duration = int_or_none(settings.get("minDurationSec"))
-    settings["minDurationSec"] = max(0, min_duration if min_duration is not None else 30)
+    settings["minDurationSec"] = max(0, min_duration if min_duration is not None else 0)
     settings["transcribeOutcomes"] = json_list(settings.get("transcribeOutcomes"))
     settings["skipOutcomes"] = json_list(settings.get("skipOutcomes"))
+    if settings["transcribeAllRecordings"]:
+        settings["transcribeOutcomes"] = sorted(OUTCOME_LABELS)
+        settings["skipOutcomes"] = []
     if masked:
         settings["groqKeyCount"] = len(settings["groqApiKeys"])
         settings["groqApiKeys"] = [mask_secret(key) for key in settings["groqApiKeys"]]
@@ -1652,6 +1657,7 @@ def save_transcription_settings(payload: dict[str, Any]) -> dict[str, Any]:
     merged = {**current}
     for key in (
         "autoTranscribe",
+        "transcribeAllRecordings",
         "provider",
         "groqModel",
         "useLocalFallback",
@@ -1679,12 +1685,16 @@ def save_transcription_settings(payload: dict[str, Any]) -> dict[str, Any]:
     merged["localModel"] = str(merged.get("localModel") or "large-v3")
     merged["language"] = str(merged.get("language") or "en").strip()
     min_duration = int_or_none(merged.get("minDurationSec"))
-    merged["minDurationSec"] = max(0, min_duration if min_duration is not None else 30)
+    merged["minDurationSec"] = max(0, min_duration if min_duration is not None else 0)
     merged["autoTranscribe"] = bool(merged.get("autoTranscribe"))
+    merged["transcribeAllRecordings"] = bool(merged.get("transcribeAllRecordings", True))
     merged["useLocalFallback"] = bool(merged.get("useLocalFallback"))
     merged["autoDeleteNonConversationRecordings"] = bool(merged.get("autoDeleteNonConversationRecordings"))
     merged["transcribeOutcomes"] = json_list(merged.get("transcribeOutcomes"))
     merged["skipOutcomes"] = json_list(merged.get("skipOutcomes"))
+    if merged["transcribeAllRecordings"]:
+        merged["transcribeOutcomes"] = sorted(OUTCOME_LABELS)
+        merged["skipOutcomes"] = []
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     temp = TRANSCRIPTION_SETTINGS_PATH.with_suffix(".tmp")
@@ -4877,15 +4887,18 @@ def google_transcript_sheets_auto_sync_due(settings: dict[str, Any]) -> bool:
 
 def google_sheets_sync_worker() -> None:
     while True:
-        try:
-            settings = load_google_sheets_sync_settings()
-            if google_sheets_auto_sync_due(settings):
+        settings = load_google_sheets_sync_settings()
+        if google_sheets_auto_sync_due(settings):
+            try:
                 run_google_sheets_kpi_sync(trigger="auto")
-            transcript_settings = load_google_transcript_sheets_sync_settings()
-            if google_transcript_sheets_auto_sync_due(transcript_settings):
+            except Exception as exc:
+                record_google_sheets_sync_error(str(exc))
+        transcript_settings = load_google_transcript_sheets_sync_settings()
+        if google_transcript_sheets_auto_sync_due(transcript_settings):
+            try:
                 run_google_transcript_sheets_sync(trigger="auto")
-        except Exception:
-            pass
+            except Exception as exc:
+                record_google_transcript_sheets_sync_error(str(exc))
         time.sleep(60)
 
 

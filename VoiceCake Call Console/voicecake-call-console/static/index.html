@@ -72,6 +72,10 @@
                   <input id="sheetsSyncSpreadsheet" type="text" autocomplete="off" />
                 </label>
                 <label class="export-field">
+                  <span>Credential JSON path</span>
+                  <input id="sheetsSyncCredentialsPath" type="text" autocomplete="off" />
+                </label>
+                <label class="export-field">
                   <span>Auto sync</span>
                   <select id="sheetsSyncInterval">
                     <option value="0">Off</option>
@@ -103,6 +107,10 @@
                 <label class="export-field">
                   <span>Spreadsheet ID</span>
                   <input id="transcriptSyncSpreadsheet" type="text" autocomplete="off" />
+                </label>
+                <label class="export-field">
+                  <span>Credential JSON path</span>
+                  <input id="transcriptSyncCredentialsPath" type="text" autocomplete="off" />
                 </label>
                 <label class="export-field">
                   <span>Auto sync</span>
@@ -779,7 +787,7 @@
     </div>
 
     <script src="/static/shell.js?v=20260705-sidebar-v1"></script>
-    <script src="/static/app.js?v=20260707-transcript-sync-v1"></script>
+    <script src="/static/app.js?v=20260708-sync-credentials-v1"></script>
   </body>
 </html>
 

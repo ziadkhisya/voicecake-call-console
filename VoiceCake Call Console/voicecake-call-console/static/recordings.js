@@ -50,6 +50,7 @@ const recordingsEls = {
   saveReview: document.querySelector("#saveRecordingReviewBtn"),
   notes: document.querySelector("#playerNotes"),
   autoTranscribe: document.querySelector("#autoTranscribeToggle"),
+  transcribeAllRecordings: document.querySelector("#transcribeAllRecordingsToggle"),
   provider: document.querySelector("#transcriptionProviderSelect"),
   groqModel: document.querySelector("#groqModelSelect"),
   groqKeyOne: document.querySelector("#groqKeyOneInput"),
@@ -386,9 +387,10 @@ async function openFolder(path) {
 function applyTranscriptionSettings(settings) {
   recordingsState.transcriptionSettings = settings || {};
   recordingsEls.autoTranscribe.checked = Boolean(settings?.autoTranscribe);
+  recordingsEls.transcribeAllRecordings.checked = settings?.transcribeAllRecordings !== false;
   recordingsEls.provider.value = settings?.provider || "groq";
   recordingsEls.groqModel.value = settings?.groqModel || "whisper-large-v3";
-  recordingsEls.minDuration.value = settings?.minDurationSec ?? 30;
+  recordingsEls.minDuration.value = settings?.minDurationSec ?? 0;
   recordingsEls.localModel.value = settings?.localModel || "large-v3";
   recordingsEls.localFallback.checked = Boolean(settings?.useLocalFallback);
   recordingsEls.discardDeadRecordings.checked = Boolean(settings?.autoDeleteNonConversationRecordings);
@@ -402,9 +404,10 @@ async function saveTranscriptionSettings() {
   const keys = [recordingsEls.groqKeyOne.value.trim(), recordingsEls.groqKeyTwo.value.trim()].filter(Boolean);
   const body = {
     autoTranscribe: recordingsEls.autoTranscribe.checked,
+    transcribeAllRecordings: recordingsEls.transcribeAllRecordings.checked,
     provider: recordingsEls.provider.value,
     groqModel: recordingsEls.groqModel.value,
-    minDurationSec: Number(recordingsEls.minDuration.value) || 30,
+    minDurationSec: Number(recordingsEls.minDuration.value) || 0,
     localModel: recordingsEls.localModel.value,
     useLocalFallback: recordingsEls.localFallback.checked,
     autoDeleteNonConversationRecordings: recordingsEls.discardDeadRecordings.checked,
