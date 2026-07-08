@@ -1,0 +1,56 @@
+# VoiceCake local-only and bulky artifacts excluded from CCE indexing.
+# Keep the project root indexed, but skip data/cache/archive material.
+
+VoiceCake Call Console/VoiceCake_Data/
+VoiceCake Call Console/Business_Leads.xlsx
+VoiceCake Call Console/backups/
+VoiceCake Call Console/_archive/
+VoiceCake Call Console/design-concepts/
+VoiceCake Call Console/voicecake-call-console/chrome-profile/
+VoiceCake Call Console/voicecake-call-console/data/
+VoiceCake Call Console/voicecake-call-console/exports/
+VoiceCake Call Console/voicecake-call-console/recordings/
+VoiceCake Call Console/voicecake-call-console/__pycache__/
+VoiceCake Call Console/voicecake-call-console/server.*.log
+00_VoiceCake_Reference/
+90_Archive/
+
+.cce/
+.agents/
+.codex/
+.claude/settings.local.json
+.mcp.json
+
+**/chrome-profile/
+**/component_crx_cache/
+**/Safe Browsing/
+**/__pycache__/
+**/.pytest_cache/
+**/exports/
+**/recordings/
+**/transcripts/
+**/handoffs/
+
+output/
+outputs/
+tmp/
+temp/
+
+*.zip
+*.rar
+*.7z
+*.xlsx
+*.xls
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.mp3
+*.wav
+*.mp4
+*.log
+*.db
+*.sqlite
+*.sqlite3
