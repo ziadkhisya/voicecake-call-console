@@ -18,6 +18,7 @@ VoiceCake Call Console/voicecake-call-console/server.*.log
 .cce/
 .agents/
 .codex/
+graphify-out/
 .claude/settings.local.json
 .mcp.json
 

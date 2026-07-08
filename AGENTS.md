@@ -115,6 +115,14 @@ Call `session_recall("topic phrase")` before answering non-trivial questions.
 Call `record_decision(decision="...", reason="...")` after making choices.
 Call `record_code_area(file_path="...", description="...")` after meaningful work.
 
+## Ponytail Minimal-Safe-Diff Discipline
+
+Ponytail is active automatically. Default mode is full unless explicitly
+changed. Make the smallest safe diff, not the smallest possible diff. Do not
+remove validation, error handling, accessibility, logging, security, or data
+protection just to reduce code. Prefer reuse and native/platform behavior
+before adding new abstractions.
+
 ### Output style
 
 Respond in compressed style. Drop articles (a, an, the) in prose. Use
@@ -129,3 +137,31 @@ change separately. Never echo back unchanged code the user already has.
 
 Code blocks, file paths, commands, error messages: always written in full.
 Security warnings and destructive action confirmations: use full clarity.
+
+## Graphify
+
+This project has a Graphify knowledge graph at `graphify-out/` for architecture
+mapping, dependency tracing, frontend/backend connection checks, and file
+relationship questions.
+
+CCE remains the primary targeted context-search tool. Use the CCE loop above
+for non-trivial codebase work before broad file reading; use Graphify when the
+task is about structure, flow, dependencies, or how project pieces connect.
+
+Graphify rules:
+- Use `graphify query "<question>"` when `graphify-out/graph.json` exists and
+  the question is architectural or relationship-focused.
+- Use `graphify path "<A>" "<B>"` for relationship tracing and
+  `graphify explain "<concept>"` for focused concept lookup.
+- Read `graphify-out/GRAPH_REPORT.md` only for broad architecture review or
+  when query/path/explain do not surface enough context.
+- Always open the real source files before editing. Do not rely only on
+  Graphify summaries, graph output, CCE chunks, or generated reports for
+  implementation details.
+- Respect `.graphifyignore`, `.gitignore`, and the protected paths in this
+  file. Never add live data, recordings, transcripts, exports, SQLite DBs,
+  backups, secrets, Chrome profiles, archives, or generated files to the graph.
+- Dirty `graphify-out/` files are expected after graph updates. They are not
+  app code changes and are not a reason to skip Graphify.
+- After modifying code in a future task, run `graphify update .` only when it is
+  appropriate to refresh the graph and protected paths remain excluded.
