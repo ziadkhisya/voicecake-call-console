@@ -1,36 +1,42 @@
 # VoiceCake Project Structure
 
-This workspace is now organized around one rule: code can be shared through GitHub, live business data should stay local/backed up unless we intentionally migrate it.
+GitHub is for app code and safe project docs. Live business data stays local and backed up.
 
-## Main Folders
+## Main Paths
 
-- `VoiceCake Call Console/` - the working app folder.
-- `VoiceCake Call Console/voicecake-call-console/` - app code and UI files that belong in GitHub.
-- `VoiceCake Call Console/VoiceCake_Data/` - live data: leads, call logs, recordings, transcripts, exports, settings. Do not commit this folder.
-- `VoiceCake Call Console/design-concepts/` - UI concept images/reference material.
-- `00_VoiceCake_Reference/` - sales, offer, script, playbook, and product reference docs.
-- `90_Archive/` - old handoff packages, generated QA screenshots, temp files, and legacy runtime snapshots.
-- `tools/` - local helper scripts for reports or packaging.
+- `VoiceCake Call Console/` - working app folder and launcher scripts.
+- `VoiceCake Call Console/voicecake-call-console/` - backend, static UI, requirements, and app scripts.
+- `VoiceCake Call Console/VoiceCake_Data/` - live local data. Never commit or replace this folder.
+- `VoiceCake Call Console/design-concepts/` - local UI concept/reference material. Ignored.
+- `00_VoiceCake_Reference/` - private sales/product reference docs. Ignored.
+- `90_Archive/` - old handoffs, generated QA artifacts, and legacy snapshots. Ignored.
 
-## GitHub Rule
+## Safe To Commit
 
-Commit code and small project docs. Do not commit:
+- `voicecake-call-console/app.py`
+- `voicecake-call-console/static/`
+- `voicecake-call-console/requirements.txt`
+- launcher/install/backup scripts
+- small current project docs
+
+## Never Commit
 
 - `VoiceCake_Data/`
-- recordings/transcripts/exports
-- Chrome profiles
+- `Business_Leads.xlsx`
+- recordings, transcripts, exports
+- SQLite databases and backups
+- Chrome profiles/cache
 - handoff zips/packages
 - generated screenshots/temp files
-- private business reference docs unless you intentionally decide otherwise
+- private business reference docs
 
-## Daily Editing Rule
+## Daily Workflow
 
-Both editors should work from the same GitHub repository.
+1. Pull latest from GitHub.
+2. Change app code, scripts, UI, or safe docs.
+3. Run the lightest relevant check.
+4. Confirm no live/private data is staged.
+5. Commit and push.
+6. Other PCs pull latest, then launch normally.
 
-1. Pull the latest code before starting.
-2. Make changes through Codex.
-3. Test the app locally.
-4. Commit and push the code changes.
-5. The other person pulls the latest code.
-
-Live data should be backed up separately using the existing backup script before major updates.
+Use `VoiceCake Call Console/Backup VoiceCake Data.bat` before major updates or any data migration.
