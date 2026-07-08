@@ -1094,16 +1094,6 @@ function matchesSearch(lead, term) {
   return haystack.includes(term.toLowerCase());
 }
 
-function decisionMakerLabel(lead) {
-  const decisionMakers = (lead?.decisionMakers || []).filter((dm) => dm?.name || dm?.role);
-  if (!decisionMakers.length && (lead?.decisionMakerName || lead?.decisionMakerRole)) {
-    decisionMakers.push({ name: lead.decisionMakerName || "", role: lead.decisionMakerRole || "" });
-  }
-  if (!decisionMakers.length) return "-";
-  const shown = decisionMakers.slice(0, 2).map((dm) => [dm.name, dm.role].filter(Boolean).join(" · "));
-  return shown.join("; ") + (decisionMakers.length > shown.length ? ` +${decisionMakers.length - shown.length} more` : "");
-}
-
 function firstFilled(...values) {
   return values.find((value) => value !== "" && value !== null && value !== undefined);
 }

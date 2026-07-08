@@ -2423,16 +2423,6 @@ def start_transcription_worker() -> None:
         TRANSCRIPTION_WORKER_STARTED = True
 
 
-def save_state(state: dict[str, Any]) -> None:
-    # Backward-compatible snapshot writer for any future utility scripts.
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    temp = STATE_PATH.with_suffix(".snapshot.tmp")
-    snapshot = STATE_PATH.with_suffix(".snapshot.json")
-    with temp.open("w", encoding="utf-8") as handle:
-        json.dump(state, handle, indent=2, ensure_ascii=False)
-    temp.replace(snapshot)
-
-
 def summarize_state(state: dict[str, Any] | None = None) -> dict[str, Any]:
     if state is None:
         state = load_state()
@@ -4420,10 +4410,6 @@ def google_transcript_job_for_log(
 
 def google_transcript_status_for_job(job: dict[str, Any]) -> str:
     return str(job.get("status") or ("done" if job.get("transcript_text") else "missing"))
-
-
-def google_transcript_has_text(job: dict[str, Any]) -> bool:
-    return bool(str(job.get("transcript_text") or "").strip())
 
 
 def google_transcript_sheets_tables(synced_at: str, spreadsheet_id: str) -> dict[str, list[list[Any]]]:
