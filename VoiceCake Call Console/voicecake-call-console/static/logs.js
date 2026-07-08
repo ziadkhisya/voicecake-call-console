@@ -1,3 +1,5 @@
+const { api, decisionMakerLabel, formatDateTime, formatDuration, optionNode, parseDate } = window.VoiceCake;
+
 const logsState = {
   logs: [],
   filtered: [],
@@ -35,49 +37,6 @@ const logsEls = {
 
 const noResponseOutcomes = new Set(["no_answer", "voicemail", "busy"]);
 
-async function api(path, options = {}) {
-  const response = await fetch(path, {
-    cache: "no-store",
-    ...options,
-    headers: {
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...(options.headers || {}),
-    },
-  });
-  const payload = await response.json();
-  if (!response.ok) {
-    throw new Error(payload.error || response.statusText);
-  }
-  return payload;
-}
-
-function formatDuration(seconds) {
-  const safe = Math.max(0, Math.floor(Number(seconds) || 0));
-  const hours = Math.floor(safe / 3600);
-  const mins = Math.floor((safe % 3600) / 60);
-  const secs = safe % 60;
-  if (hours) {
-    return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-  }
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
-
-function parseDate(value) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
-function formatDateTime(value) {
-  const date = parseDate(value);
-  if (!date) return "-";
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
-}
-
 function isValidTimezone(timeZone) {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone }).format(new Date());
@@ -112,16 +71,6 @@ function callbackDisplay(value, timeZone = "") {
 function dateLabel(value) {
   const label = formatDateTime(value);
   return label === "-" ? "" : label;
-}
-
-function decisionMakerLabel(item) {
-  const decisionMakers = (item?.decisionMakers || []).filter((dm) => dm?.name || dm?.role);
-  if (!decisionMakers.length && (item?.decisionMakerName || item?.decisionMakerRole)) {
-    decisionMakers.push({ name: item.decisionMakerName || "", role: item.decisionMakerRole || "" });
-  }
-  if (!decisionMakers.length) return "-";
-  const shown = decisionMakers.slice(0, 2).map((dm) => [dm.name, dm.role].filter(Boolean).join(" · "));
-  return shown.join("; ") + (decisionMakers.length > shown.length ? ` +${decisionMakers.length - shown.length} more` : "");
 }
 
 function toDateBoundary(value, end = false) {
@@ -197,13 +146,6 @@ function populateFilters() {
       .sort((a, b) => a[1].localeCompare(b[1]))
       .map(([value, label]) => optionNode(value, label)),
   );
-}
-
-function optionNode(value, label) {
-  const option = document.createElement("option");
-  option.value = value;
-  option.textContent = label;
-  return option;
 }
 
 function renderKpis() {

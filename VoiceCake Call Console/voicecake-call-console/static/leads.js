@@ -1,3 +1,5 @@
+const { api, decisionMakerLabel, formatDateTime, formatDuration, optionNode, parseDate } = window.VoiceCake;
+
 const crmState = {
   sheets: [],
   outcomes: {},
@@ -87,21 +89,6 @@ const savedViews = [
   { id: "mobile_numbers", label: "Mobile numbers only", filters: { phoneType: "Mobile" }, sort: "priority" },
 ];
 
-async function api(path, options = {}) {
-  const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
-  const response = await fetch(path, {
-    cache: "no-store",
-    ...options,
-    headers: {
-      ...(options.body && !isFormData ? { "Content-Type": "application/json" } : {}),
-      ...(options.headers || {}),
-    },
-  });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || response.statusText);
-  return payload;
-}
-
 function allLeads() {
   return crmState.sheets.flatMap((sheet) => sheet.leads || []);
 }
@@ -110,22 +97,6 @@ function selectedSheetLeads() {
   if (!crmEls.sheet.value) return allLeads();
   const sheet = crmState.sheets.find((item) => item.name === crmEls.sheet.value);
   return sheet?.leads || [];
-}
-
-function parseDate(value) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
-function formatDateTime(value) {
-  const date = parseDate(value);
-  if (!date) return "-";
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
 }
 
 function isValidTimezone(timeZone) {
@@ -159,27 +130,11 @@ function callbackDisplay(value, timeZone = "") {
   return `${prospect} / ${local} local`;
 }
 
-function formatDuration(seconds) {
-  const safe = Math.max(0, Math.floor(Number(seconds) || 0));
-  const hours = Math.floor(safe / 3600);
-  const mins = Math.floor((safe % 3600) / 60);
-  const secs = safe % 60;
-  if (hours) return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
-
 function rate(part, total) {
   if (!total) return "0% visible";
   const percent = (part / total) * 100;
   const label = percent >= 10 || percent === 0 ? Math.round(percent) : percent.toFixed(1);
   return `${label}% visible`;
-}
-
-function optionNode(value, label) {
-  const option = document.createElement("option");
-  option.value = value;
-  option.textContent = label;
-  return option;
 }
 
 function replaceOptions(select, placeholder, values) {
@@ -394,16 +349,6 @@ function leadBusinessCell(lead) {
   meta.textContent = [dm !== "-" ? dm : "", lead.category || "No category", `${lead.sheetName} row ${lead.rowNumber}`].filter(Boolean).join(" · ");
   wrap.append(name, meta);
   return wrap;
-}
-
-function decisionMakerLabel(lead) {
-  const decisionMakers = (lead?.decisionMakers || []).filter((dm) => dm?.name || dm?.role);
-  if (!decisionMakers.length && (lead?.decisionMakerName || lead?.decisionMakerRole)) {
-    decisionMakers.push({ name: lead.decisionMakerName || "", role: lead.decisionMakerRole || "" });
-  }
-  if (!decisionMakers.length) return "-";
-  const shown = decisionMakers.slice(0, 2).map((dm) => [dm.name, dm.role].filter(Boolean).join(" · "));
-  return shown.join("; ") + (decisionMakers.length > shown.length ? ` +${decisionMakers.length - shown.length} more` : "");
 }
 
 function leadLocationCell(lead) {

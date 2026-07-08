@@ -1,3 +1,5 @@
+const { api, decisionMakerLabel, formatDateTime, formatDuration, optionNode, parseDate } = window.VoiceCake;
+
 const recordingsState = {
   recordings: [],
   filtered: [],
@@ -67,49 +69,6 @@ const recordingsEls = {
   downloadTranscriptSrt: document.querySelector("#downloadTranscriptSrtBtn"),
 };
 
-async function api(path, options = {}) {
-  const response = await fetch(path, {
-    cache: "no-store",
-    ...options,
-    headers: {
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...(options.headers || {}),
-    },
-  });
-  const payload = await response.json();
-  if (!response.ok) {
-    throw new Error(payload.error || response.statusText);
-  }
-  return payload;
-}
-
-function parseDate(value) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
-function formatDateTime(value) {
-  const date = parseDate(value);
-  if (!date) return "-";
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
-}
-
-function formatDuration(seconds) {
-  const safe = Math.max(0, Math.floor(Number(seconds) || 0));
-  const hours = Math.floor(safe / 3600);
-  const mins = Math.floor((safe % 3600) / 60);
-  const secs = safe % 60;
-  if (hours) {
-    return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-  }
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
-
 function formatBytes(bytes) {
   const value = Number(bytes) || 0;
   if (value < 1024) return `${value} B`;
@@ -125,25 +84,8 @@ function toDateBoundary(value, end = false) {
   return date;
 }
 
-function optionNode(value, label) {
-  const option = document.createElement("option");
-  option.value = value;
-  option.textContent = label;
-  return option;
-}
-
 function recordingDate(recording) {
   return parseDate(recording.createdAt) || parseDate(recording.modifiedAt);
-}
-
-function decisionMakerLabel(item) {
-  const decisionMakers = (item?.decisionMakers || []).filter((dm) => dm?.name || dm?.role);
-  if (!decisionMakers.length && (item?.decisionMakerName || item?.decisionMakerRole)) {
-    decisionMakers.push({ name: item.decisionMakerName || "", role: item.decisionMakerRole || "" });
-  }
-  if (!decisionMakers.length) return "-";
-  const shown = decisionMakers.slice(0, 2).map((dm) => [dm.name, dm.role].filter(Boolean).join(" · "));
-  return shown.join("; ") + (decisionMakers.length > shown.length ? ` +${decisionMakers.length - shown.length} more` : "");
 }
 
 function matchesFilters(recording) {

@@ -1,3 +1,5 @@
+const { api, decisionMakerLabel } = window.VoiceCake;
+
 const campaignState = {
   options: { sheets: [], categories: [], phoneTypes: [] },
   campaigns: [],
@@ -40,20 +42,6 @@ const campaignEls = {
   leadsBody: document.querySelector("#campaignLeadsBody"),
 };
 
-async function api(path, options = {}) {
-  const response = await fetch(path, {
-    cache: "no-store",
-    ...options,
-    headers: {
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...(options.headers || {}),
-    },
-  });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || response.statusText);
-  return payload;
-}
-
 function showError(message) {
   if (!message) {
     campaignEls.error.classList.add("hidden");
@@ -88,16 +76,6 @@ function plural(count, one, many = `${one}s`) {
 
 function outcomeLabel(lead) {
   return lead.lastOutcomeLabel || lead.lastOutcome || "Fresh";
-}
-
-function decisionMakerLabel(lead) {
-  const decisionMakers = (lead?.decisionMakers || []).filter((dm) => dm?.name || dm?.role);
-  if (!decisionMakers.length && (lead?.decisionMakerName || lead?.decisionMakerRole)) {
-    decisionMakers.push({ name: lead.decisionMakerName || "", role: lead.decisionMakerRole || "" });
-  }
-  if (!decisionMakers.length) return "-";
-  const shown = decisionMakers.slice(0, 2).map((dm) => [dm.name, dm.role].filter(Boolean).join(" · "));
-  return shown.join("; ") + (decisionMakers.length > shown.length ? ` +${decisionMakers.length - shown.length} more` : "");
 }
 
 function campaignProgress(campaign) {

@@ -1,3 +1,5 @@
+const { api, optionNode: option } = window.VoiceCake;
+
 const kpiState = {
   options: null,
   payload: null,
@@ -24,20 +26,6 @@ const kpiEls = {
   categoryRows: document.querySelector("#kpiCategoryRows"),
   outcomeMix: document.querySelector("#kpiOutcomeMix"),
 };
-
-async function api(path, options = {}) {
-  const response = await fetch(path, {
-    cache: "no-store",
-    ...options,
-    headers: {
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...(options.headers || {}),
-    },
-  });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || response.statusText);
-  return payload;
-}
 
 function showError(message) {
   if (!message) {
@@ -73,13 +61,6 @@ function formatValue(item) {
 
 function metricText(value, suffix = "") {
   return `${formatNumber(value)}${suffix}`;
-}
-
-function option(value, label) {
-  const node = document.createElement("option");
-  node.value = value;
-  node.textContent = label;
-  return node;
 }
 
 function fillOptions(select, placeholder, rows, valueKey = "name", labelKey = "name") {

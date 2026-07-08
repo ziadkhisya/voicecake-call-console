@@ -1,3 +1,5 @@
+const { api, formatDateTime, formatDuration } = window.VoiceCake;
+
 const state = {
   config: null,
   sheet: "",
@@ -525,25 +527,6 @@ function showError(message) {
   els.errorBox.classList.remove("hidden");
 }
 
-async function api(path, options = {}) {
-  const response = await fetch(path, {
-    cache: "no-store",
-    ...options,
-    headers: {
-      ...(options.body && !(options.body instanceof Blob) ? { "Content-Type": "application/json" } : {}),
-      ...(options.headers || {}),
-    },
-  });
-  const contentType = response.headers.get("Content-Type") || "";
-  const payload = contentType.includes("application/json") ? await response.json() : await response.text();
-  if (!response.ok) {
-    const error = new Error(payload.error || response.statusText);
-    error.payload = payload;
-    throw error;
-  }
-  return payload;
-}
-
 function readConsolePrefs() {
   try {
     return JSON.parse(localStorage.getItem(consolePrefsKey) || "{}") || {};
@@ -619,17 +602,6 @@ function formatTimer(seconds) {
   const mins = String(Math.floor(safe / 60)).padStart(2, "0");
   const secs = String(safe % 60).padStart(2, "0");
   return `${mins}:${secs}`;
-}
-
-function formatDuration(seconds) {
-  const safe = Math.max(0, Math.floor(Number(seconds) || 0));
-  const hours = Math.floor(safe / 3600);
-  const mins = Math.floor((safe % 3600) / 60);
-  const secs = safe % 60;
-  if (hours) {
-    return `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-  }
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 function durationSec() {
@@ -1669,17 +1641,6 @@ function statsKpiQuery(period) {
 function logDate(log) {
   const date = new Date(log.createdAt);
   return Number.isNaN(date.getTime()) ? null : date;
-}
-
-function formatDateTime(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "-";
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
 }
 
 function leadHistory(lead) {
