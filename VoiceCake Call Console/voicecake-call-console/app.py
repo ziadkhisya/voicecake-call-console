@@ -105,6 +105,9 @@ GOOGLE_SHEETS_SYNC_WORKER_LOCK = threading.Lock()
 GOOGLE_SHEETS_SYNC_LOCK = threading.Lock()
 GOOGLE_TRANSCRIPT_SYNC_LOCK = threading.Lock()
 GOOGLE_AUTH_CLOCK_LOCK = threading.Lock()
+GROQ_TRANSCRIPTION_RATE_LOCK = threading.Lock()
+GROQ_TRANSCRIPTION_REQUEST_TIMES: list[float] = []
+GROQ_TRANSCRIPTION_MAX_REQUESTS_PER_MINUTE = 18
 
 GATEKEEPER_OUTCOMES = {
     "gatekeeper",
@@ -2282,6 +2285,7 @@ def groq_transcribe(path: Path, settings: dict[str, Any]) -> tuple[str, list[dic
                 data["language"] = language
             for attempt in range(1, 6):
                 try:
+                    wait_for_groq_transcription_slot()
                     with path.open("rb") as handle:
                         response = requests.post(
                             GROQ_TRANSCRIPTION_URL,
@@ -2307,6 +2311,22 @@ def groq_transcribe(path: Path, settings: dict[str, Any]) -> tuple[str, list[dic
                     errors.append(f"{current_model} key {key_index}: {exc}")
                     break
     raise RuntimeError("; ".join(errors) or "Groq transcription failed.")
+
+
+def wait_for_groq_transcription_slot() -> None:
+    while True:
+        with GROQ_TRANSCRIPTION_RATE_LOCK:
+            now = time.monotonic()
+            cutoff = now - 60
+            GROQ_TRANSCRIPTION_REQUEST_TIMES[:] = [
+                timestamp for timestamp in GROQ_TRANSCRIPTION_REQUEST_TIMES if timestamp > cutoff
+            ]
+            if len(GROQ_TRANSCRIPTION_REQUEST_TIMES) < GROQ_TRANSCRIPTION_MAX_REQUESTS_PER_MINUTE:
+                GROQ_TRANSCRIPTION_REQUEST_TIMES.append(now)
+                return
+            oldest = min(GROQ_TRANSCRIPTION_REQUEST_TIMES)
+            wait_seconds = max(1.0, 60 - (now - oldest))
+        time.sleep(min(wait_seconds, 10.0))
 
 
 def groq_retry_after_seconds(response: Any) -> float:
