@@ -520,14 +520,15 @@ Do not add a generic storage framework with multiple unused adapters. One local 
 
 ### Retention Policy
 
-Default candidate policy:
+Approved future B6/B7 policy:
 
-- Preserve transcript text for completed recordings unless legal/business policy says otherwise.
-- Keep audio automatically for meaningful decision-maker/pitch/booked outcomes, long calls, or explicit manager keep.
-- Delete no-answer, busy, wrong number, short, duplicate, and not-in-service recordings after processing or configured grace period.
-- Every deletion/keep override writes audit event.
+- Preserve transcript text and spreadsheet-sync flow for every call.
+- Keep audio only when contact type is decision maker, manager, or gatekeeper **and** recording duration is greater than 120 seconds.
+- For every other call, or any recording 120 seconds or shorter, mark audio for deletion only after transcription succeeds.
+- Never delete audio when transcription fails.
+- Audio deletion and any keep override must be permission-checked and write an audit event.
 
-Exact duration threshold and outcome list require G0 confirmation before production use.
+This policy is recorded only in B0/B1. Do not add destructive audio deletion until B6/B7 acceptance and fake-data verification.
 
 ### Acceptance
 

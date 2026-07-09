@@ -202,15 +202,13 @@ Route B:
 - Save transcript text and segments in D1.
 - Delete non-qualifying recordings after transcript, based on retention rules.
 
-Retention rule recommended:
+Retention policy for B6/B7:
 
-- Keep transcript text for all completed recordings.
-- Keep recording only when call is decision-maker quality or business-critical.
-- Default keep conditions:
-  - outcome in decision-maker / pitched / booked / meaningful gatekeeper categories
-  - duration over configured threshold, likely 120 seconds for permanent keep
-  - manual manager "keep" override
-- Delete no-answer, busy, wrong number, short calls, duplicate, not-in-service after transcription or immediately if not useful.
+- Preserve transcript text and spreadsheet-sync flow for every call.
+- Keep audio only when contact type is decision maker, manager, or gatekeeper **and** duration is greater than 120 seconds.
+- For every other call, or any audio 120 seconds or shorter, mark audio for deletion only after transcription succeeds.
+- Never delete audio when transcription fails.
+- Any future audio deletion or keep override must be permission-checked and audited.
 
 Storage math:
 

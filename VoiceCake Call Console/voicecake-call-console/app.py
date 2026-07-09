@@ -92,7 +92,7 @@ NS_MAIN = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 NS_REL = {"r": "http://schemas.openxmlformats.org/package/2006/relationships"}
 NS_DOC_REL = {"r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships"}
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 DB_INIT_LOCK = threading.Lock()
 DB_READY = False
 WORKBOOK_CACHE_LOCK = threading.Lock()
@@ -109,6 +109,65 @@ GROQ_TRANSCRIPTION_RATE_LOCK = threading.Lock()
 GROQ_TRANSCRIPTION_REQUEST_TIMES: list[float] = []
 GROQ_TRANSCRIPTION_MAX_REQUESTS_PER_MINUTE = 18
 TRANSCRIPTION_SETTINGS_VERSION = 2
+
+ROLE_OWNER = "owner"
+ROLE_MANAGER = "manager"
+ROLE_SETTER = "setter"
+ALL_ROLES = frozenset({ROLE_OWNER, ROLE_MANAGER, ROLE_SETTER})
+MANAGER_ROLES = frozenset({ROLE_OWNER, ROLE_MANAGER})
+OWNER_ROLES = frozenset({ROLE_OWNER})
+API_ROUTE_ROLES: dict[tuple[str, str], frozenset[str]] = {
+    ("GET", "/api/config"): ALL_ROLES,
+    ("GET", "/api/leads"): MANAGER_ROLES,
+    ("GET", "/api/leads-dashboard"): MANAGER_ROLES,
+    ("GET", "/api/campaign-options"): MANAGER_ROLES,
+    ("GET", "/api/campaigns"): MANAGER_ROLES,
+    ("GET", "/api/campaign-detail"): MANAGER_ROLES,
+    ("GET", "/api/campaign-leads"): MANAGER_ROLES,
+    ("GET", "/api/kpi-options"): MANAGER_ROLES,
+    ("GET", "/api/kpis"): MANAGER_ROLES,
+    ("GET", "/api/google-sheets-sync"): MANAGER_ROLES,
+    ("GET", "/api/google-transcript-sheets-sync"): MANAGER_ROLES,
+    ("GET", "/api/state"): MANAGER_ROLES,
+    ("GET", "/api/logs"): MANAGER_ROLES,
+    ("GET", "/api/lead-history"): MANAGER_ROLES,
+    ("GET", "/api/lead-detail"): MANAGER_ROLES,
+    ("GET", "/api/recordings"): MANAGER_ROLES,
+    ("GET", "/api/transcription-settings"): OWNER_ROLES,
+    ("GET", "/api/transcript-download"): ALL_ROLES,
+    ("GET", "/api/recording-audio"): ALL_ROLES,
+    ("GET", "/api/export/logs.csv"): MANAGER_ROLES,
+    ("GET", "/api/export/leads.csv"): MANAGER_ROLES,
+    ("GET", "/api/export/updated.xlsx"): MANAGER_ROLES,
+    ("GET", "/api/export/console"): MANAGER_ROLES,
+    ("GET", "/api/users"): OWNER_ROLES,
+    ("POST", "/api/logs"): ALL_ROLES,
+    ("POST", "/api/recordings"): ALL_ROLES,
+    ("POST", "/api/users"): OWNER_ROLES,
+    ("POST", "/api/lead-reset"): MANAGER_ROLES,
+    ("POST", "/api/lead-followup"): MANAGER_ROLES,
+    ("POST", "/api/campaign-preview"): MANAGER_ROLES,
+    ("POST", "/api/campaigns"): MANAGER_ROLES,
+    ("POST", "/api/campaign-status"): MANAGER_ROLES,
+    ("POST", "/api/lead-annotation"): MANAGER_ROLES,
+    ("POST", "/api/import-leads"): MANAGER_ROLES,
+    ("POST", "/api/delete-lead-list"): MANAGER_ROLES,
+    ("POST", "/api/log-review"): MANAGER_ROLES,
+    ("POST", "/api/recording-review"): MANAGER_ROLES,
+    ("POST", "/api/recording-delete"): OWNER_ROLES,
+    ("POST", "/api/google-sheets-sync"): OWNER_ROLES,
+    ("POST", "/api/google-sheets-sync/run"): MANAGER_ROLES,
+    ("POST", "/api/google-transcript-sheets-sync"): OWNER_ROLES,
+    ("POST", "/api/google-transcript-sheets-sync/run"): MANAGER_ROLES,
+    ("POST", "/api/transcription-settings"): OWNER_ROLES,
+    ("POST", "/api/transcription-job"): MANAGER_ROLES,
+    ("POST", "/api/open-folder"): OWNER_ROLES,
+    ("POST", "/api/open-recording"): OWNER_ROLES,
+}
+
+# B1 remains local-only. B4 will install verified Cloudflare Access validation;
+# arbitrary request headers never become an identity.
+ACCESS_IDENTITY_VERIFIER: Any = None
 
 GATEKEEPER_OUTCOMES = {
     "gatekeeper",
@@ -1245,6 +1304,44 @@ def create_schema(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_campaign_leads_campaign ON campaign_leads(campaign_id, position);
         """
     )
+
+
+def migrate_b1_authorization(conn: sqlite3.Connection) -> None:
+    """Apply B1 role/audit additions to an existing local database."""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            display_name TEXT NOT NULL,
+            role TEXT NOT NULL CHECK(role IN ('owner', 'manager', 'setter')),
+            status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'disabled')),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS audit_events (
+            id TEXT PRIMARY KEY,
+            actor_user_id TEXT,
+            event_type TEXT NOT NULL,
+            target_type TEXT NOT NULL,
+            target_id TEXT NOT NULL DEFAULT '',
+            detail_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        );
+        """
+    )
+    ensure_column(conn, "campaigns", "assigned_user_id", "TEXT DEFAULT ''")
+    ensure_column(conn, "call_logs", "setter_user_id", "TEXT DEFAULT ''")
+    ensure_column(conn, "transcription_jobs", "setter_user_id", "TEXT DEFAULT ''")
+    conn.executescript(
+        """
+        CREATE INDEX IF NOT EXISTS idx_campaigns_assigned_user ON campaigns(assigned_user_id);
+        CREATE INDEX IF NOT EXISTS idx_call_logs_setter_user ON call_logs(setter_user_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_transcription_jobs_setter_user ON transcription_jobs(setter_user_id, updated_at);
+        CREATE INDEX IF NOT EXISTS idx_audit_events_actor_created ON audit_events(actor_user_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_audit_events_target_created ON audit_events(target_type, target_id, created_at);
+        """
+    )
     set_meta(conn, "schema_version", SCHEMA_VERSION)
 
 
@@ -1297,6 +1394,7 @@ def normalize_log(payload: dict[str, Any], *, preserve_id: bool = False) -> dict
         "recordingFile": str(payload.get("recordingFile") or payload.get("recording_file") or ""),
         "recordingPath": str(payload.get("recordingPath") or payload.get("recording_path") or ""),
         "campaignId": str(payload.get("campaignId") or payload.get("campaign_id") or ""),
+        "setterUserId": str(payload.get("setterUserId") or payload.get("setter_user_id") or ""),
     }
 
 
@@ -1327,6 +1425,7 @@ def log_to_db_tuple(log: dict[str, Any]) -> tuple[Any, ...]:
         log["recordingFile"],
         log["recordingPath"],
         log["campaignId"],
+        log["setterUserId"],
         "{}",
     )
 
@@ -1360,9 +1459,10 @@ def insert_log_row(conn: sqlite3.Connection, log: dict[str, Any]) -> bool:
             recording_file,
             recording_path,
             campaign_id,
+            setter_user_id,
             metadata_json
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         log_to_db_tuple(log),
     )
@@ -1529,9 +1629,168 @@ def ensure_database() -> None:
         with db_connect() as conn:
             conn.execute("PRAGMA journal_mode = WAL")
             create_schema(conn)
+            migrate_b1_authorization(conn)
             migrate_json_state(conn)
             conn.commit()
         DB_READY = True
+
+
+def user_to_api(row: sqlite3.Row) -> dict[str, str]:
+    return {
+        "id": row["id"],
+        "email": row["email"],
+        "displayName": row["display_name"],
+        "role": row["role"],
+        "status": row["status"],
+    }
+
+
+def write_audit_event(
+    conn: sqlite3.Connection,
+    actor_user_id: str | None,
+    event_type: str,
+    target_type: str,
+    target_id: str = "",
+    detail: dict[str, Any] | None = None,
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO audit_events (id, actor_user_id, event_type, target_type, target_id, detail_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            str(uuid.uuid4()),
+            actor_user_id or None,
+            event_type,
+            target_type,
+            target_id,
+            json.dumps(detail or {}, ensure_ascii=False, sort_keys=True),
+            utc_now(),
+        ),
+    )
+
+
+def record_audit_event(
+    actor_user_id: str | None,
+    event_type: str,
+    target_type: str,
+    target_id: str = "",
+    detail: dict[str, Any] | None = None,
+) -> None:
+    ensure_database()
+    with db_connect() as conn:
+        write_audit_event(conn, actor_user_id, event_type, target_type, target_id, detail)
+        conn.commit()
+
+
+def normalize_user_email(value: Any) -> str:
+    email = str(value or "").strip().lower()
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise ValueError("A valid email address is required.")
+    return email
+
+
+def users_payload() -> dict[str, list[dict[str, str]]]:
+    ensure_database()
+    with db_connect() as conn:
+        rows = conn.execute("SELECT * FROM users ORDER BY display_name COLLATE NOCASE, email COLLATE NOCASE").fetchall()
+    return {"users": [user_to_api(row) for row in rows]}
+
+
+def upsert_user(payload: dict[str, Any], actor: dict[str, Any]) -> dict[str, str]:
+    email = normalize_user_email(payload.get("email"))
+    display_name = str(payload.get("displayName") or payload.get("display_name") or email).strip() or email
+    requested_role = str(payload.get("role") or "").strip().lower()
+    requested_status = str(payload.get("status") or "").strip().lower()
+    if requested_role and requested_role not in ALL_ROLES:
+        raise ValueError("role must be owner, manager, or setter.")
+    if requested_status and requested_status not in {"active", "disabled"}:
+        raise ValueError("status must be active or disabled.")
+
+    ensure_database()
+    with db_connect() as conn:
+        existing = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+        now = utc_now()
+        if existing:
+            requested_role = requested_role or existing["role"]
+            requested_status = requested_status or existing["status"]
+            user_id = existing["id"]
+            conn.execute(
+                """
+                UPDATE users
+                SET display_name = ?, role = ?, status = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (display_name, requested_role, requested_status, now, user_id),
+            )
+            if existing["role"] != requested_role:
+                write_audit_event(conn, actor.get("id"), "user_role_changed", "user", user_id, {"role": requested_role})
+            if existing["status"] != requested_status:
+                write_audit_event(
+                    conn,
+                    actor.get("id"),
+                    "user_disabled" if requested_status == "disabled" else "user_enabled",
+                    "user",
+                    user_id,
+                )
+        else:
+            requested_role = requested_role or ROLE_SETTER
+            requested_status = requested_status or "active"
+            user_id = str(payload.get("id") or uuid.uuid4())
+            conn.execute(
+                """
+                INSERT INTO users (id, email, display_name, role, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (user_id, email, display_name, requested_role, requested_status, now, now),
+            )
+            write_audit_event(conn, actor.get("id"), "user_created", "user", user_id, {"role": requested_role})
+            if requested_status == "disabled":
+                write_audit_event(conn, actor.get("id"), "user_disabled", "user", user_id)
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        conn.commit()
+    return user_to_api(row)
+
+
+def verified_access_email(headers: Any) -> str | None:
+    token = str(headers.get("CF-Access-Jwt-Assertion") or "").strip()
+    if not token or ACCESS_IDENTITY_VERIFIER is None:
+        return None
+    try:
+        identity = ACCESS_IDENTITY_VERIFIER(token)
+    except Exception:
+        return None
+    email = identity.get("email") if isinstance(identity, dict) else identity
+    try:
+        return normalize_user_email(email)
+    except ValueError:
+        return None
+
+
+def local_development_request(handler: Any) -> bool:
+    enabled = os.environ.get("VOICECAKE_LOCAL_DEV")
+    if enabled is not None and enabled.strip().lower() not in {"1", "true", "yes", "on"}:
+        return False
+    if enabled is None and os.environ.get("VOICECAKE_HOST", "127.0.0.1") not in {"127.0.0.1", "::1", "localhost"}:
+        return False
+    if str(handler.client_address[0]) not in {"127.0.0.1", "::1", "localhost"}:
+        return False
+    return not any(handler.headers.get(name) for name in ("CF-Connecting-IP", "X-Forwarded-For"))
+
+
+def setter_safe_payload(value: Any) -> Any:
+    sensitive_key_parts = ("path", "directory", "dir", "root", "credential", "secret", "token", "api_key", "apikey", "database", "ffmpeg")
+    if isinstance(value, dict):
+        return {
+            key: setter_safe_payload(item)
+            for key, item in value.items()
+            if not any(part in str(key).replace("-", "_").lower() for part in sensitive_key_parts)
+        }
+    if isinstance(value, list):
+        return [setter_safe_payload(item) for item in value]
+    if isinstance(value, str) and (re.match(r"^[A-Za-z]:[\\\\/]", value) or value.startswith("\\\\")):
+        return "[redacted]"
+    return value
 
 
 def db_log_to_api(row: sqlite3.Row) -> dict[str, Any]:
@@ -1561,6 +1820,7 @@ def db_log_to_api(row: sqlite3.Row) -> dict[str, Any]:
         "recordingFile": row["recording_file"] or "",
         "recordingPath": row["recording_path"] or "",
         "campaignId": row["campaign_id"] or "",
+        "setterUserId": row["setter_user_id"] or "",
     }
 
 
@@ -1761,6 +2021,7 @@ def db_transcription_job_to_api(row: sqlite3.Row | None) -> dict[str, Any]:
         "recordingKey": row["recording_key"],
         "logId": row["log_id"] or "",
         "leadId": row["lead_id"] or "",
+        "setterUserId": row["setter_user_id"] or "",
         "recordingFile": row["recording_file"] or "",
         "recordingPath": row["recording_path"] or "",
         "outcome": row["outcome"] or "",
@@ -1946,9 +2207,11 @@ def load_state() -> dict[str, Any]:
     }
 
 
-def insert_call_log(payload: dict[str, Any]) -> dict[str, Any]:
+def insert_call_log(payload: dict[str, Any], actor: dict[str, Any] | None = None) -> dict[str, Any]:
     ensure_database()
     log = normalize_log(payload)
+    if actor and actor.get("role") == ROLE_SETTER:
+        log["setterUserId"] = str(actor.get("id") or "")
     with db_connect() as conn:
         inserted = insert_log_row(conn, log)
         if inserted:
@@ -2099,6 +2362,7 @@ def upsert_transcription_job_for_log(log: dict[str, Any], *, force: bool = False
                 recording_key,
                 log_id,
                 lead_id,
+                setter_user_id,
                 recording_file,
                 recording_path,
                 outcome,
@@ -2113,10 +2377,11 @@ def upsert_transcription_job_for_log(log: dict[str, Any], *, force: bool = False
                 created_at,
                 updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, ?, ?)
             ON CONFLICT(recording_key) DO UPDATE SET
                 log_id = excluded.log_id,
                 lead_id = excluded.lead_id,
+                setter_user_id = excluded.setter_user_id,
                 recording_file = excluded.recording_file,
                 recording_path = excluded.recording_path,
                 outcome = excluded.outcome,
@@ -2144,6 +2409,7 @@ def upsert_transcription_job_for_log(log: dict[str, Any], *, force: bool = False
                 recording_key,
                 str(log.get("id") or ""),
                 str(log.get("leadId") or ""),
+                str(log.get("setterUserId") or ""),
                 str(log.get("recordingFile") or Path(recording_path).name),
                 recording_path,
                 str(log.get("outcome") or ""),
@@ -2199,6 +2465,7 @@ def upsert_transcription_job_for_path(path_text: str, *, force: bool = False) ->
             INSERT INTO transcription_jobs (
                 id,
                 recording_key,
+                setter_user_id,
                 recording_file,
                 recording_path,
                 provider,
@@ -2210,7 +2477,7 @@ def upsert_transcription_job_for_path(path_text: str, *, force: bool = False) ->
                 created_at,
                 updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, 'queued', '', '', 0, ?, ?)
+            VALUES (?, ?, '', ?, ?, ?, 'queued', '', '', 0, ?, ?)
             ON CONFLICT(recording_key) DO UPDATE SET
                 provider = excluded.provider,
                 model = excluded.model,
@@ -5972,22 +6239,107 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(path)
         clean = unquote(parsed.path)
         if clean == "/":
-            return str(STATIC_DIR / "index.html")
-        if clean in {"/leads", "/leads/"}:
-            return str(STATIC_DIR / "leads.html")
-        if clean in {"/campaigns", "/campaigns/"}:
-            return str(STATIC_DIR / "campaigns.html")
-        if clean in {"/kpis", "/kpis/"}:
-            return str(STATIC_DIR / "kpis.html")
-        if clean in {"/logs", "/logs/"}:
-            return str(STATIC_DIR / "logs.html")
-        if clean in {"/recordings", "/recordings/"}:
-            return str(STATIC_DIR / "recordings.html")
-        if clean.startswith("/static/"):
-            return str(STATIC_DIR / clean.removeprefix("/static/"))
-        return str(STATIC_DIR / clean.lstrip("/"))
+            clean = "/index.html"
+        page_paths = {
+            "/leads": "leads.html",
+            "/leads/": "leads.html",
+            "/campaigns": "campaigns.html",
+            "/campaigns/": "campaigns.html",
+            "/kpis": "kpis.html",
+            "/kpis/": "kpis.html",
+            "/logs": "logs.html",
+            "/logs/": "logs.html",
+            "/recordings": "recordings.html",
+            "/recordings/": "recordings.html",
+        }
+        relative = page_paths.get(clean, clean.removeprefix("/static/").lstrip("/"))
+        target = (STATIC_DIR / relative).resolve()
+        if target == STATIC_DIR.resolve() or path_is_inside(target, STATIC_DIR):
+            return str(target)
+        return str(STATIC_DIR / "__not_found__")
+
+    def audit(self, user: dict[str, Any] | None, event_type: str, target_type: str, target_id: str = "", detail: dict[str, Any] | None = None) -> None:
+        record_audit_event((user or {}).get("id"), event_type, target_type, target_id, detail)
+
+    def current_user(self) -> dict[str, Any] | None:
+        ensure_database()
+        token = str(self.headers.get("CF-Access-Jwt-Assertion") or "").strip()
+        if token:
+            email = verified_access_email(self.headers)
+            if not email:
+                self.audit(None, "access_denied", "identity", detail={"reason": "unverified_access_token"})
+                return None
+            with db_connect() as conn:
+                row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+                if not row:
+                    write_audit_event(conn, None, "access_denied", "identity", email, {"reason": "unknown_identity"})
+                    conn.commit()
+                    return None
+                if row["status"] != "active":
+                    write_audit_event(conn, row["id"], "access_denied", "user", row["id"], {"reason": "disabled"})
+                    conn.commit()
+                    return None
+            return user_to_api(row)
+        if local_development_request(self):
+            return {"id": "", "email": "local-owner", "displayName": "Local development owner", "role": ROLE_OWNER, "status": "active"}
+        return None
+
+    def deny_access(
+        self,
+        user: dict[str, Any] | None,
+        action: str,
+        target_type: str = "route",
+        target_id: str = "",
+        reason: str = "role_required",
+    ) -> None:
+        self.audit(user, "access_denied", target_type, target_id, {"action": action, "reason": reason})
+        self.send_json({"error": "Access denied."}, HTTPStatus.FORBIDDEN)
+
+    def require_role(self, allowed_roles: frozenset[str], action: str) -> dict[str, Any] | None:
+        user = self.current_user()
+        self._request_user = user
+        if not user:
+            self.send_json({"error": "Access denied."}, HTTPStatus.FORBIDDEN)
+            return None
+        if user["role"] not in allowed_roles:
+            self.deny_access(user, action)
+            return None
+        return user
+
+    def require_assigned_campaign(self, user: dict[str, Any], campaign_id: str) -> bool:
+        if user["role"] != ROLE_SETTER or not campaign_id:
+            return True
+        with db_connect() as conn:
+            row = conn.execute("SELECT assigned_user_id FROM campaigns WHERE id = ?", (campaign_id,)).fetchone()
+        if row and row["assigned_user_id"] == user["id"]:
+            return True
+        self.deny_access(user, "assigned_campaign", "campaign", campaign_id, "campaign_not_assigned")
+        return False
+
+    def require_owned_log(self, user: dict[str, Any], log_id: str) -> bool:
+        if user["role"] != ROLE_SETTER:
+            return True
+        with db_connect() as conn:
+            row = conn.execute("SELECT setter_user_id FROM call_logs WHERE id = ?", (log_id,)).fetchone()
+        if row and row["setter_user_id"] == user["id"]:
+            return True
+        self.deny_access(user, "owned_log", "call_log", log_id, "not_owner")
+        return False
+
+    def require_owned_transcription_job(self, user: dict[str, Any], job_id: str) -> bool:
+        if user["role"] != ROLE_SETTER:
+            return True
+        with db_connect() as conn:
+            row = conn.execute("SELECT setter_user_id FROM transcription_jobs WHERE id = ?", (job_id,)).fetchone()
+        if row and row["setter_user_id"] == user["id"]:
+            return True
+        self.deny_access(user, "owned_transcript", "transcription_job", job_id, "not_owner")
+        return False
 
     def send_json(self, payload: Any, status: int = 200) -> None:
+        user = getattr(self, "_request_user", None)
+        if user and user.get("role") == ROLE_SETTER:
+            payload = setter_safe_payload(payload)
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -6049,6 +6401,11 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
         query = parse_qs(parsed.query)
 
         try:
+            if path.startswith("/api/"):
+                user = self.require_role(API_ROUTE_ROLES.get(("GET", path), OWNER_ROLES), f"GET {path}")
+                if not user:
+                    return
+
             if path == "/api/config":
                 workbook = load_lead_workbook()
                 self.send_json(
@@ -6183,6 +6540,10 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 self.send_json(load_transcription_settings(masked=True))
                 return
 
+            if path == "/api/users":
+                self.send_json(users_payload())
+                return
+
             if path == "/api/transcript-download":
                 job_id = query.get("id", [""])[0]
                 fmt = query.get("format", ["txt"])[0].lower()
@@ -6191,6 +6552,8 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                     return
                 if not job_id:
                     self.send_json({"error": "transcription job id is required."}, 400)
+                    return
+                if not self.require_owned_transcription_job(user, job_id):
                     return
                 with db_connect() as conn:
                     row = conn.execute("SELECT * FROM transcription_jobs WHERE id = ?", (job_id,)).fetchone()
@@ -6209,6 +6572,8 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                         "text": row["transcript_text"] or "",
                         "segments": segments,
                     }
+                    if user["role"] == ROLE_SETTER:
+                        payload = setter_safe_payload(payload)
                     filename = f"{Path(str(row['transcript_path'] or row['recording_file'] or row['id'])).stem}.json"
                     self.send_download_bytes(
                         json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8"),
@@ -6230,6 +6595,13 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 return
 
             if path == "/api/recording-audio":
+                recording_id = str(query.get("id", [""])[0] or "")
+                if user["role"] == ROLE_SETTER:
+                    if not recording_id or recording_id.startswith("file::"):
+                        self.deny_access(user, "owned_recording", "call_log", recording_id, "recording_id_required")
+                        return
+                    if not self.require_owned_log(user, recording_id):
+                        return
                 try:
                     recording_path = resolve_recording_request(query)
                 except ValueError as exc:
@@ -6246,6 +6618,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
 
             if path == "/api/export/logs.csv":
                 output = export_logs_csv()
+                self.audit(user, "export_run", "export", "logs.csv")
                 self.send_file(output, "text/csv; charset=utf-8")
                 return
 
@@ -6255,11 +6628,13 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 except FileNotFoundError as exc:
                     self.send_json({"error": str(exc)}, 404)
                     return
+                self.audit(user, "export_run", "export", "leads.csv")
                 self.send_file(output, "text/csv; charset=utf-8")
                 return
 
             if path == "/api/export/updated.xlsx":
                 output = export_updated_xlsx()
+                self.audit(user, "export_run", "export", "updated.xlsx")
                 self.send_file(
                     output,
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -6272,6 +6647,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 except ValueError as exc:
                     self.send_json({"error": str(exc)}, 400)
                     return
+                self.audit(user, "export_run", "export", "console")
                 self.send_file(output, content_type)
                 return
 
@@ -6339,11 +6715,30 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
         path = parsed.path
 
         try:
+            if path.startswith("/api/"):
+                user = self.require_role(API_ROUTE_ROLES.get(("POST", path), OWNER_ROLES), f"POST {path}")
+                if not user:
+                    return
+
+            if path == "/api/users":
+                try:
+                    self.send_json({"ok": True, "user": upsert_user(self.read_json(), user)})
+                except ValueError as exc:
+                    self.send_json({"error": str(exc)}, 400)
+                return
+
             if path == "/api/logs":
                 payload = self.read_json()
-                log = insert_call_log(payload)
-                state = load_state()
-                self.send_json({"ok": True, "log": log, "state": summarize_state(state)})
+                if not self.require_assigned_campaign(user, str(payload.get("campaignId") or payload.get("campaign_id") or "")):
+                    return
+                if user["role"] == ROLE_SETTER:
+                    payload["recordingPath"] = ""
+                    payload["recordingFile"] = ""
+                log = insert_call_log(payload, user)
+                response: dict[str, Any] = {"ok": True, "log": log}
+                if user["role"] != ROLE_SETTER:
+                    response["state"] = summarize_state(load_state())
+                self.send_json(response)
                 return
 
             if path == "/api/lead-reset":
@@ -6353,6 +6748,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 except ValueError as exc:
                     self.send_json({"error": str(exc)}, 400)
                     return
+                self.audit(user, "destructive_action", "lead", str(payload.get("leadId") or ""), {"action": "lead_reset"})
                 self.send_json({"ok": True, "state": summarize_state(state)})
                 return
 
@@ -6418,6 +6814,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                         bytes(upload.get("content") or b""),
                         str(form.get("fields", {}).get("listName") or ""),
                     )
+                    self.audit(user, "import_run", "lead_list", str(result.get("sheetName") or ""))
                     self.send_json({"ok": True, **result}, 201)
                 except ValueError as exc:
                     self.send_json({"error": str(exc)}, 400)
@@ -6431,6 +6828,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                         str(payload.get("sheetName") or payload.get("sheet") or ""),
                         bool(payload.get("deleteHistory", True)),
                     )
+                    self.audit(user, "destructive_action", "lead_list", str(payload.get("sheetName") or payload.get("sheet") or ""), {"action": "delete"})
                     self.send_json({"ok": True, **result})
                 except ValueError as exc:
                     self.send_json({"error": str(exc)}, 400)
@@ -6464,6 +6862,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 except ValueError as exc:
                     self.send_json({"error": str(exc)}, 400)
                     return
+                self.audit(user, "destructive_action", "recording", detail={"action": "delete"})
                 self.send_json(result)
                 return
 
@@ -6471,6 +6870,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 payload = self.read_json()
                 settings = save_google_sheets_sync_settings(payload)
                 start_google_sheets_sync_worker()
+                self.audit(user, "settings_changed", "google_sheets_sync")
                 self.send_json({"ok": True, "status": google_sheets_sync_status(settings)})
                 return
 
@@ -6478,6 +6878,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 payload = self.read_json()
                 trigger = "history" if str(payload.get("mode") or "").strip().lower() == "history" else "manual"
                 try:
+                    self.audit(user, "sheets_sync_triggered", "google_sheets", detail={"trigger": trigger})
                     self.send_json(run_google_sheets_kpi_sync(trigger=trigger))
                 except (ValueError, FileNotFoundError, RuntimeError) as exc:
                     self.send_json({"error": str(exc), "status": google_sheets_sync_status()}, 400)
@@ -6487,11 +6888,13 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 payload = self.read_json()
                 settings = save_google_transcript_sheets_sync_settings(payload)
                 start_google_sheets_sync_worker()
+                self.audit(user, "settings_changed", "google_transcript_sheets_sync")
                 self.send_json({"ok": True, "status": google_transcript_sheets_sync_status(settings)})
                 return
 
             if path == "/api/google-transcript-sheets-sync/run":
                 try:
+                    self.audit(user, "sheets_sync_triggered", "google_transcript_sheets", detail={"trigger": "manual"})
                     self.send_json(run_google_transcript_sheets_sync(trigger="manual"))
                 except (ValueError, FileNotFoundError, RuntimeError) as exc:
                     self.send_json({"error": str(exc), "status": google_transcript_sheets_sync_status()}, 400)
@@ -6501,6 +6904,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 payload = self.read_json()
                 settings = save_transcription_settings(payload)
                 start_transcription_worker()
+                self.audit(user, "settings_changed", "transcription_settings")
                 self.send_json({"ok": True, "settings": settings})
                 return
 
@@ -6583,6 +6987,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 if target.is_file():
                     target = target.parent
                 os.startfile(target)  # type: ignore[attr-defined]
+                self.audit(user, "local_open", "folder")
                 self.send_json({"ok": True})
                 return
 
@@ -6601,6 +7006,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                     self.send_json({"error": "Recording file was not found."}, 404)
                     return
                 os.startfile(target)  # type: ignore[attr-defined]
+                self.audit(user, "local_open", "recording")
                 self.send_json({"ok": True})
                 return
 
