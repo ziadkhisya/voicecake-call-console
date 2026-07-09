@@ -36,6 +36,13 @@ function Get-VoiceCakeListenerPid {
     return $null
   }
 
+  try {
+    Invoke-RestMethod "$Url/api/config" -TimeoutSec 2 | Out-Null
+    return [int]$listener.OwningProcess
+  } catch {
+    # The port is occupied, but it is not a responsive VoiceCake server.
+  }
+
   throw "Port $Port is already in use by another process. Close that app or change VOICECAKE_PORT."
 }
 
@@ -96,6 +103,33 @@ function Resolve-Browser {
   return $null
 }
 
+function Open-VoiceCakeBrowser {
+  param(
+    [string]$Browser,
+    [string]$TargetUrl,
+    [string]$UserDataDir
+  )
+
+  if ($Browser) {
+    try {
+      $browserArgs = @(
+        "--app=`"$TargetUrl`"",
+        "--user-data-dir=`"$UserDataDir`"",
+        "--window-size=1440,980",
+        "--no-first-run",
+        "--disable-application-cache",
+        "--disk-cache-size=1"
+      )
+      Start-Process -FilePath $Browser -ArgumentList $browserArgs -ErrorAction Stop
+      return
+    } catch {
+      Write-Warning "Could not open VoiceCake app window with $Browser. Falling back to default browser. $($_.Exception.Message)"
+    }
+  }
+
+  Start-Process $TargetUrl
+}
+
 $listenerPid = Get-VoiceCakeListenerPid
 if (-not $listenerPid) {
   $pythonSpec = Resolve-PythonLaunchSpec
@@ -129,16 +163,4 @@ if (-not $listenerPid) {
 }
 
 $browser = Resolve-Browser
-if ($browser) {
-  $browserArgs = @(
-    "--app=`"$Url`"",
-    "--user-data-dir=`"$ProfileDir`"",
-    "--window-size=1440,980",
-    "--no-first-run",
-    "--disable-application-cache",
-    "--disk-cache-size=1"
-  )
-  Start-Process -FilePath $browser -ArgumentList $browserArgs
-} else {
-  Start-Process $Url
-}
+Open-VoiceCakeBrowser -Browser $browser -TargetUrl $Url -UserDataDir $ProfileDir
