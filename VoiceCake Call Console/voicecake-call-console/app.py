@@ -92,7 +92,7 @@ NS_MAIN = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 NS_REL = {"r": "http://schemas.openxmlformats.org/package/2006/relationships"}
 NS_DOC_REL = {"r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships"}
 
-SCHEMA_VERSION = "2"
+SCHEMA_VERSION = "3"
 DB_INIT_LOCK = threading.Lock()
 DB_READY = False
 WORKBOOK_CACHE_LOCK = threading.Lock()
@@ -121,18 +121,19 @@ API_ROUTE_ROLES: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/api/leads"): MANAGER_ROLES,
     ("GET", "/api/leads-dashboard"): MANAGER_ROLES,
     ("GET", "/api/campaign-options"): MANAGER_ROLES,
-    ("GET", "/api/campaigns"): MANAGER_ROLES,
-    ("GET", "/api/campaign-detail"): MANAGER_ROLES,
-    ("GET", "/api/campaign-leads"): MANAGER_ROLES,
-    ("GET", "/api/kpi-options"): MANAGER_ROLES,
-    ("GET", "/api/kpis"): MANAGER_ROLES,
+    ("GET", "/api/campaigns"): ALL_ROLES,
+    ("GET", "/api/campaign-detail"): ALL_ROLES,
+    ("GET", "/api/campaign-leads"): ALL_ROLES,
+    ("GET", "/api/campaign-setters"): MANAGER_ROLES,
+    ("GET", "/api/kpi-options"): ALL_ROLES,
+    ("GET", "/api/kpis"): ALL_ROLES,
     ("GET", "/api/google-sheets-sync"): MANAGER_ROLES,
     ("GET", "/api/google-transcript-sheets-sync"): MANAGER_ROLES,
     ("GET", "/api/state"): MANAGER_ROLES,
-    ("GET", "/api/logs"): MANAGER_ROLES,
+    ("GET", "/api/logs"): ALL_ROLES,
     ("GET", "/api/lead-history"): MANAGER_ROLES,
     ("GET", "/api/lead-detail"): MANAGER_ROLES,
-    ("GET", "/api/recordings"): MANAGER_ROLES,
+    ("GET", "/api/recordings"): ALL_ROLES,
     ("GET", "/api/transcription-settings"): OWNER_ROLES,
     ("GET", "/api/transcript-download"): ALL_ROLES,
     ("GET", "/api/recording-audio"): ALL_ROLES,
@@ -145,9 +146,10 @@ API_ROUTE_ROLES: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/api/recordings"): ALL_ROLES,
     ("POST", "/api/users"): OWNER_ROLES,
     ("POST", "/api/lead-reset"): MANAGER_ROLES,
-    ("POST", "/api/lead-followup"): MANAGER_ROLES,
+    ("POST", "/api/lead-followup"): ALL_ROLES,
     ("POST", "/api/campaign-preview"): MANAGER_ROLES,
     ("POST", "/api/campaigns"): MANAGER_ROLES,
+    ("POST", "/api/campaign-assignment"): MANAGER_ROLES,
     ("POST", "/api/campaign-status"): MANAGER_ROLES,
     ("POST", "/api/lead-annotation"): MANAGER_ROLES,
     ("POST", "/api/import-leads"): MANAGER_ROLES,
@@ -160,7 +162,7 @@ API_ROUTE_ROLES: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/api/google-transcript-sheets-sync"): OWNER_ROLES,
     ("POST", "/api/google-transcript-sheets-sync/run"): MANAGER_ROLES,
     ("POST", "/api/transcription-settings"): OWNER_ROLES,
-    ("POST", "/api/transcription-job"): MANAGER_ROLES,
+    ("POST", "/api/transcription-job"): ALL_ROLES,
     ("POST", "/api/open-folder"): OWNER_ROLES,
     ("POST", "/api/open-recording"): OWNER_ROLES,
 }
@@ -1342,6 +1344,27 @@ def migrate_b1_authorization(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_audit_events_target_created ON audit_events(target_type, target_id, created_at);
         """
     )
+    set_meta(conn, "schema_version", "2")
+
+
+def migrate_b2_ownership(conn: sqlite3.Connection) -> None:
+    """Store authenticated setter ownership for browser recording uploads."""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS recording_uploads (
+            id TEXT PRIMARY KEY,
+            campaign_id TEXT NOT NULL,
+            lead_id TEXT NOT NULL,
+            setter_user_id TEXT NOT NULL,
+            recording_file TEXT NOT NULL,
+            recording_path TEXT NOT NULL,
+            log_id TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_recording_uploads_setter ON recording_uploads(setter_user_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_recording_uploads_campaign_lead ON recording_uploads(campaign_id, lead_id);
+        """
+    )
     set_meta(conn, "schema_version", SCHEMA_VERSION)
 
 
@@ -1630,6 +1653,7 @@ def ensure_database() -> None:
             conn.execute("PRAGMA journal_mode = WAL")
             create_schema(conn)
             migrate_b1_authorization(conn)
+            migrate_b2_ownership(conn)
             migrate_json_state(conn)
             conn.commit()
         DB_READY = True
@@ -2207,15 +2231,68 @@ def load_state() -> dict[str, Any]:
     }
 
 
+def scoped_state_payload(user: dict[str, Any] | None = None) -> dict[str, Any]:
+    state = load_state()
+    if not user or user.get("role") != ROLE_SETTER:
+        return state
+    logs = [log for log in state.get("logs", []) if log.get("setterUserId") == user.get("id")]
+    lead_state: dict[str, dict[str, Any]] = {}
+    for log in logs:
+        lead_id = str(log.get("leadId") or "")
+        if not lead_id:
+            continue
+        status = lead_state.setdefault(lead_id, {"attempts": 0})
+        if log.get("outcome") != "skipped":
+            status["attempts"] += 1
+        status.update(
+            {
+                "lastOutcome": log.get("outcome") or "",
+                "lastOutcomeLabel": log.get("outcomeLabel") or "",
+                "lastCalledAt": log.get("createdAt") or "",
+                "callbackAt": log.get("callbackAt") or "",
+                "callbackTimezone": log.get("callbackTimezone") or "",
+                "meetingAt": log.get("meetingAt") or "",
+                "recordingPath": log.get("recordingPath") or "",
+                "recordingFile": log.get("recordingFile") or "",
+                "notes": log.get("notes") or "",
+                "terminal": bool(log.get("outcome") in TERMINAL_OUTCOMES),
+            }
+        )
+    log_ids = {str(log.get("id") or "") for log in logs}
+    return {
+        "logs": logs,
+        "leadState": lead_state,
+        "leadAnnotations": {},
+        "logReviews": {key: value for key, value in state.get("logReviews", {}).items() if key in log_ids},
+        "recordingReviews": {key: value for key, value in state.get("recordingReviews", {}).items() if key in log_ids},
+    }
+
+
 def insert_call_log(payload: dict[str, Any], actor: dict[str, Any] | None = None) -> dict[str, Any]:
     ensure_database()
     log = normalize_log(payload)
-    if actor and actor.get("role") == ROLE_SETTER:
-        log["setterUserId"] = str(actor.get("id") or "")
     with db_connect() as conn:
+        recording_id = ""
+        if actor:
+            log["setterUserId"] = str(actor.get("id") or "") if actor.get("role") == ROLE_SETTER else ""
+        if actor and actor.get("role") == ROLE_SETTER:
+            recording_id = str(payload.get("recordingId") or payload.get("recording_id") or "").strip()
+            if recording_id:
+                upload = conn.execute(
+                    "SELECT * FROM recording_uploads WHERE id = ? AND setter_user_id = ?",
+                    (recording_id, actor.get("id")),
+                ).fetchone()
+                if not upload or upload["campaign_id"] != log["campaignId"] or upload["lead_id"] != log["leadId"]:
+                    raise PermissionError("Recording upload is not assigned to this call.")
+                log["recordingFile"] = upload["recording_file"]
+                log["recordingPath"] = upload["recording_path"]
+            elif log["recordingPath"] or log["recordingFile"]:
+                raise PermissionError("Setter recordings require a server-issued recordingId.")
         inserted = insert_log_row(conn, log)
         if inserted:
             update_lead_status_from_log(conn, log)
+            if recording_id:
+                conn.execute("UPDATE recording_uploads SET log_id = ? WHERE id = ?", (log["id"], recording_id))
         conn.commit()
     if inserted and log.get("recordingPath"):
         try:
@@ -2243,7 +2320,7 @@ def reset_lead_call_status(lead_id: str) -> dict[str, Any]:
     return load_state()
 
 
-def update_lead_followup(payload: dict[str, Any]) -> dict[str, Any]:
+def update_lead_followup(payload: dict[str, Any], actor: dict[str, Any] | None = None) -> dict[str, Any]:
     lead_id = str(payload.get("leadId") or payload.get("lead_id") or "").strip()
     if not lead_id:
         raise ValueError("leadId is required.")
@@ -2256,16 +2333,12 @@ def update_lead_followup(payload: dict[str, Any]) -> dict[str, Any]:
 
     ensure_database()
     with db_connect() as conn:
-        latest = conn.execute(
-            """
-            SELECT id
-            FROM call_logs
-            WHERE lead_id = ?
-            ORDER BY created_at DESC, rowid DESC
-            LIMIT 1
-            """,
-            (lead_id,),
-        ).fetchone()
+        query = "SELECT id FROM call_logs WHERE lead_id = ?"
+        params: list[Any] = [lead_id]
+        if actor and actor.get("role") == ROLE_SETTER:
+            query += " AND setter_user_id = ?"
+            params.append(str(actor.get("id") or ""))
+        latest = conn.execute(f"{query} ORDER BY created_at DESC, rowid DESC LIMIT 1", params).fetchone()
         if not latest:
             raise FileNotFoundError("No saved attempt exists for this lead yet.")
 
@@ -2277,14 +2350,15 @@ def update_lead_followup(payload: dict[str, Any]) -> dict[str, Any]:
         log_values.append(latest["id"])
         conn.execute(f"UPDATE call_logs SET {', '.join(log_assignments)} WHERE id = ?", log_values)
 
-        status_assignments = ["callback_at = ?", "callback_timezone = ?", "meeting_at = ?"]
-        status_values: list[Any] = [callback_at, callback_timezone, meeting_at]
-        if update_notes:
-            status_assignments.append("notes = ?")
-            status_values.append(notes)
-        status_assignments.append("updated_at = ?")
-        status_values.extend([now, lead_id])
-        conn.execute(f"UPDATE lead_status SET {', '.join(status_assignments)} WHERE lead_id = ?", status_values)
+        if not actor or actor.get("role") != ROLE_SETTER:
+            status_assignments = ["callback_at = ?", "callback_timezone = ?", "meeting_at = ?"]
+            status_values: list[Any] = [callback_at, callback_timezone, meeting_at]
+            if update_notes:
+                status_assignments.append("notes = ?")
+                status_values.append(notes)
+            status_assignments.append("updated_at = ?")
+            status_values.extend([now, lead_id])
+            conn.execute(f"UPDATE lead_status SET {', '.join(status_assignments)} WHERE lead_id = ?", status_values)
         conn.commit()
     return load_state()
 
@@ -2820,8 +2894,8 @@ def summarize_state(state: dict[str, Any] | None = None) -> dict[str, Any]:
     }
 
 
-def full_log_payload() -> dict[str, Any]:
-    state = load_state()
+def full_log_payload(user: dict[str, Any] | None = None) -> dict[str, Any]:
+    state = scoped_state_payload(user)
     return {
         "logs": state.get("logs", []),
         "leadState": state.get("leadState", {}),
@@ -3511,15 +3585,16 @@ def campaign_row_to_api(row: sqlite3.Row) -> dict[str, Any]:
         "dailyTarget": int(row["daily_target"] or 0),
         "totalTarget": int(row["total_target"] or 0),
         "selectedCount": int(row["selected_count"] or 0),
+        "assignedUserId": row["assigned_user_id"] or "",
         "filters": filters,
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
     }
 
 
-def all_enriched_leads() -> list[dict[str, Any]]:
+def all_enriched_leads(user: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     workbook = load_lead_workbook()
-    state = load_state()
+    state = scoped_state_payload(user)
     lead_state = state.get("leadState", {})
     lead_annotations = state.get("leadAnnotations", {})
     logs_by_lead: dict[str, list[dict[str, Any]]] = {}
@@ -3824,24 +3899,31 @@ def campaign_active_today(campaign: dict[str, Any]) -> bool:
     return campaign.get("status") == "active" and start.date() <= today <= end.date()
 
 
-def list_campaign_rows(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    return [campaign_row_to_api(row) for row in conn.execute("SELECT * FROM campaigns ORDER BY start_date DESC, created_at DESC").fetchall()]
+def list_campaign_rows(conn: sqlite3.Connection, user: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    if user and user.get("role") == ROLE_SETTER:
+        rows = conn.execute(
+            "SELECT * FROM campaigns WHERE status = 'active' AND assigned_user_id = ? ORDER BY start_date DESC, created_at DESC",
+            (user.get("id"),),
+        ).fetchall()
+    else:
+        rows = conn.execute("SELECT * FROM campaigns ORDER BY start_date DESC, created_at DESC").fetchall()
+    return [campaign_row_to_api(row) for row in rows]
 
 
-def campaigns_payload() -> dict[str, Any]:
+def campaigns_payload(user: dict[str, Any] | None = None) -> dict[str, Any]:
     ensure_database()
-    state = load_state()
+    state = scoped_state_payload(user)
     with db_connect() as conn:
-        campaigns = list_campaign_rows(conn)
+        campaigns = list_campaign_rows(conn, user)
     for campaign in campaigns:
         campaign["progress"] = campaign_progress(campaign, state.get("logs", []))
-    active = next((campaign for campaign in campaigns if campaign_active_today(campaign)), None)
+    active = next((campaign for campaign in campaigns if campaign_active_today(campaign)), campaigns[0] if campaigns else None)
     return {"campaigns": campaigns, "activeCampaignId": active["id"] if active else ""}
 
 
-def campaign_detail_payload(campaign_id: str) -> dict[str, Any]:
+def campaign_detail_payload(campaign_id: str, user: dict[str, Any] | None = None) -> dict[str, Any]:
     ensure_database()
-    state = load_state()
+    state = scoped_state_payload(user)
     with db_connect() as conn:
         row = conn.execute("SELECT * FROM campaigns WHERE id = ?", (campaign_id,)).fetchone()
         if not row:
@@ -3856,11 +3938,11 @@ def campaign_detail_payload(campaign_id: str) -> dict[str, Any]:
     return {"campaign": campaign}
 
 
-def campaign_leads_payload(campaign_id: str) -> dict[str, Any]:
-    detail = campaign_detail_payload(campaign_id)["campaign"]
+def campaign_leads_payload(campaign_id: str, user: dict[str, Any] | None = None) -> dict[str, Any]:
+    detail = campaign_detail_payload(campaign_id, user)["campaign"]
     lead_ids = set(detail.get("leadIds", []))
     lead_order = {lead_id: index for index, lead_id in enumerate(detail.get("leadIds", []))}
-    leads = [lead for lead in all_enriched_leads() if lead.get("id") in lead_ids]
+    leads = [lead for lead in all_enriched_leads(user) if lead.get("id") in lead_ids]
     leads.sort(key=lambda lead: lead_order.get(lead.get("id"), 999999))
     return {"campaign": detail, "leads": leads}
 
@@ -3874,6 +3956,46 @@ def update_campaign_status(payload: dict[str, Any]) -> dict[str, Any]:
     with db_connect() as conn:
         conn.execute("UPDATE campaigns SET status = ?, updated_at = ? WHERE id = ?", (status, utc_now(), campaign_id))
         conn.commit()
+    return campaign_detail_payload(campaign_id)
+
+
+def campaign_setters_payload() -> dict[str, list[dict[str, str]]]:
+    ensure_database()
+    with db_connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM users WHERE role = ? AND status = 'active' ORDER BY display_name COLLATE NOCASE, email COLLATE NOCASE",
+            (ROLE_SETTER,),
+        ).fetchall()
+    return {"setters": [user_to_api(row) for row in rows]}
+
+
+def update_campaign_assignment(payload: dict[str, Any], actor: dict[str, Any]) -> dict[str, Any]:
+    campaign_id = str(payload.get("campaignId") or payload.get("id") or "").strip()
+    setter_id = str(payload.get("setterUserId") or payload.get("setterId") or "").strip()
+    if not campaign_id or not setter_id:
+        raise ValueError("campaignId and setterUserId are required.")
+    ensure_database()
+    with db_connect() as conn:
+        campaign = conn.execute("SELECT assigned_user_id, status FROM campaigns WHERE id = ?", (campaign_id,)).fetchone()
+        if not campaign:
+            raise FileNotFoundError("Campaign was not found.")
+        if campaign["status"] != "active":
+            raise ValueError("Only active campaigns can be assigned.")
+        setter = conn.execute("SELECT id FROM users WHERE id = ? AND role = ? AND status = 'active'", (setter_id, ROLE_SETTER)).fetchone()
+        if not setter:
+            raise ValueError("Choose an active setter.")
+        previous = str(campaign["assigned_user_id"] or "")
+        if previous != setter_id:
+            conn.execute("UPDATE campaigns SET assigned_user_id = ?, updated_at = ? WHERE id = ?", (setter_id, utc_now(), campaign_id))
+            write_audit_event(
+                conn,
+                actor.get("id"),
+                "campaign_reassigned" if previous else "campaign_assigned",
+                "campaign",
+                campaign_id,
+                {"previousUserId": previous, "setterUserId": setter_id},
+            )
+            conn.commit()
     return campaign_detail_payload(campaign_id)
 
 
@@ -4308,14 +4430,30 @@ def kpi_outcome_mix(logs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def kpi_options_payload() -> dict[str, Any]:
-    options = campaign_options_payload()
-    state = load_state()
-    log_dates = [kpi_local_date(log.get("createdAt")) for log in state.get("logs", [])]
+def kpi_options_payload(user: dict[str, Any] | None = None) -> dict[str, Any]:
+    state = scoped_state_payload(user)
+    logs = state.get("logs", [])
+    if user and user.get("role") == ROLE_SETTER:
+        def options_for(key: str) -> list[dict[str, str]]:
+            counts: dict[str, int] = {}
+            for log in logs:
+                value = str(log.get(key) or "")
+                if value:
+                    counts[value] = counts.get(value, 0) + 1
+            return [{"name": value, "count": count} for value, count in sorted(counts.items())]
+
+        options = {
+            "sheets": options_for("sheetName"),
+            "categories": options_for("category"),
+            "phoneTypes": [],
+        }
+    else:
+        options = campaign_options_payload()
+    log_dates = [kpi_local_date(log.get("createdAt")) for log in logs]
     log_dates = [date for date in log_dates if date]
     return {
         **options,
-        "campaigns": campaigns_payload().get("campaigns", []),
+        "campaigns": campaigns_payload(user).get("campaigns", []),
         "dateBounds": {
             "from": min(log_dates) if log_dates else "",
             "to": max(log_dates) if log_dates else "",
@@ -4323,9 +4461,9 @@ def kpi_options_payload() -> dict[str, Any]:
     }
 
 
-def kpis_payload(query: dict[str, list[str]]) -> dict[str, Any]:
+def kpis_payload(query: dict[str, list[str]], user: dict[str, Any] | None = None) -> dict[str, Any]:
     filters = kpi_filter_params(query)
-    state = load_state()
+    state = scoped_state_payload(user)
     lead_map, phone_types = kpi_lead_maps()
     start = kpi_date_from_text(filters.get("from"))
     end = kpi_date_from_text(filters.get("to"))
@@ -4359,7 +4497,7 @@ def kpis_payload(query: dict[str, list[str]]) -> dict[str, Any]:
 
     campaign_names: dict[str, str] = {}
     try:
-        for campaign in campaigns_payload().get("campaigns", []):
+        for campaign in campaigns_payload(user).get("campaigns", []):
             campaign_names[campaign.get("id", "")] = campaign.get("name", "") or campaign.get("id", "")
     except Exception:
         campaign_names = {}
@@ -5425,8 +5563,8 @@ def recording_entry_from_file(path: Path) -> dict[str, Any]:
     }
 
 
-def recordings_payload() -> dict[str, Any]:
-    state = load_state()
+def recordings_payload(user: dict[str, Any] | None = None) -> dict[str, Any]:
+    state = scoped_state_payload(user)
     entries: list[dict[str, Any]] = []
     linked_paths: set[str] = set()
     reviews = state.get("recordingReviews", {})
@@ -5444,7 +5582,7 @@ def recordings_payload() -> dict[str, Any]:
         except OSError:
             pass
 
-    if RECORDINGS_DIR.exists():
+    if (not user or user.get("role") != ROLE_SETTER) and RECORDINGS_DIR.exists():
         for path in RECORDINGS_DIR.rglob("*"):
             if not path.is_file() or path.name == ".gitkeep":
                 continue
@@ -5471,9 +5609,9 @@ def recordings_payload() -> dict[str, Any]:
         entry["transcription"] = transcription
     return {
         "recordings": entries,
-        "recordingsDir": str(RECORDINGS_DIR),
+        "recordingsDir": "" if user and user.get("role") == ROLE_SETTER else str(RECORDINGS_DIR),
         "count": len(entries),
-        "transcriptionSettings": load_transcription_settings(masked=True),
+        "transcriptionSettings": {} if user and user.get("role") == ROLE_SETTER else load_transcription_settings(masked=True),
     }
 
 
@@ -6307,13 +6445,34 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
         return user
 
     def require_assigned_campaign(self, user: dict[str, Any], campaign_id: str) -> bool:
-        if user["role"] != ROLE_SETTER or not campaign_id:
+        if user["role"] != ROLE_SETTER:
             return True
+        if not campaign_id:
+            self.deny_access(user, "assigned_campaign", "campaign", "", "campaign_required")
+            return False
         with db_connect() as conn:
-            row = conn.execute("SELECT assigned_user_id FROM campaigns WHERE id = ?", (campaign_id,)).fetchone()
+            row = conn.execute("SELECT assigned_user_id FROM campaigns WHERE id = ? AND status = 'active'", (campaign_id,)).fetchone()
         if row and row["assigned_user_id"] == user["id"]:
             return True
         self.deny_access(user, "assigned_campaign", "campaign", campaign_id, "campaign_not_assigned")
+        return False
+
+    def require_assigned_campaign_lead(self, user: dict[str, Any], campaign_id: str, lead_id: str) -> bool:
+        if user["role"] != ROLE_SETTER:
+            return True
+        if not self.require_assigned_campaign(user, campaign_id):
+            return False
+        if not lead_id:
+            self.deny_access(user, "assigned_lead", "lead", "", "lead_required")
+            return False
+        with db_connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM campaign_leads WHERE campaign_id = ? AND lead_id = ?",
+                (campaign_id, lead_id),
+            ).fetchone()
+        if row:
+            return True
+        self.deny_access(user, "assigned_lead", "lead", lead_id, "lead_not_assigned")
         return False
 
     def require_owned_log(self, user: dict[str, Any], log_id: str) -> bool:
@@ -6410,6 +6569,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 workbook = load_lead_workbook()
                 self.send_json(
                     {
+                        "user": user,
                         "leadFile": str(LEADS_PATH),
                         "dataRoot": str(DATA_ROOT),
                         "defaultSheet": DEFAULT_SHEET,
@@ -6464,7 +6624,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 return
 
             if path == "/api/campaigns":
-                self.send_json(campaigns_payload())
+                self.send_json(campaigns_payload(user))
                 return
 
             if path == "/api/campaign-detail":
@@ -6472,8 +6632,10 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 if not campaign_id:
                     self.send_json({"error": "campaign id is required."}, 400)
                     return
+                if not self.require_assigned_campaign(user, campaign_id):
+                    return
                 try:
-                    self.send_json(campaign_detail_payload(campaign_id))
+                    self.send_json(campaign_detail_payload(campaign_id, user))
                 except FileNotFoundError as exc:
                     self.send_json({"error": str(exc)}, 404)
                 return
@@ -6483,18 +6645,24 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 if not campaign_id:
                     self.send_json({"error": "campaignId is required."}, 400)
                     return
+                if not self.require_assigned_campaign(user, campaign_id):
+                    return
                 try:
-                    self.send_json(campaign_leads_payload(campaign_id))
+                    self.send_json(campaign_leads_payload(campaign_id, user))
                 except FileNotFoundError as exc:
                     self.send_json({"error": str(exc)}, 404)
                 return
 
+            if path == "/api/campaign-setters":
+                self.send_json(campaign_setters_payload())
+                return
+
             if path == "/api/kpi-options":
-                self.send_json(kpi_options_payload())
+                self.send_json(kpi_options_payload(user))
                 return
 
             if path == "/api/kpis":
-                self.send_json(kpis_payload(query))
+                self.send_json(kpis_payload(query, user))
                 return
 
             if path == "/api/google-sheets-sync":
@@ -6510,7 +6678,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 return
 
             if path == "/api/logs":
-                self.send_json(full_log_payload())
+                self.send_json(full_log_payload(user))
                 return
 
             if path == "/api/lead-history":
@@ -6533,7 +6701,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 return
 
             if path == "/api/recordings":
-                self.send_json(recordings_payload())
+                self.send_json(recordings_payload(user))
                 return
 
             if path == "/api/transcription-settings":
@@ -6729,12 +6897,18 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
 
             if path == "/api/logs":
                 payload = self.read_json()
-                if not self.require_assigned_campaign(user, str(payload.get("campaignId") or payload.get("campaign_id") or "")):
+                campaign_id = str(payload.get("campaignId") or payload.get("campaign_id") or "")
+                lead_id = str(payload.get("leadId") or payload.get("lead_id") or "")
+                if not self.require_assigned_campaign_lead(user, campaign_id, lead_id):
                     return
                 if user["role"] == ROLE_SETTER:
                     payload["recordingPath"] = ""
                     payload["recordingFile"] = ""
-                log = insert_call_log(payload, user)
+                try:
+                    log = insert_call_log(payload, user)
+                except PermissionError:
+                    self.deny_access(user, "owned_recording", "recording", str(payload.get("recordingId") or ""), "recording_not_owned")
+                    return
                 response: dict[str, Any] = {"ok": True, "log": log}
                 if user["role"] != ROLE_SETTER:
                     response["state"] = summarize_state(load_state())
@@ -6754,15 +6928,21 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
 
             if path == "/api/lead-followup":
                 payload = self.read_json()
+                if not self.require_assigned_campaign_lead(
+                    user,
+                    str(payload.get("campaignId") or payload.get("campaign_id") or ""),
+                    str(payload.get("leadId") or payload.get("lead_id") or ""),
+                ):
+                    return
                 try:
-                    state = update_lead_followup(payload)
+                    state = update_lead_followup(payload, user)
                 except ValueError as exc:
                     self.send_json({"error": str(exc)}, 400)
                     return
                 except FileNotFoundError as exc:
                     self.send_json({"error": str(exc)}, 404)
                     return
-                self.send_json({"ok": True, "state": summarize_state(state)})
+                self.send_json({"ok": True, "state": summarize_state(scoped_state_payload(user))})
                 return
 
             if path == "/api/campaign-preview":
@@ -6866,6 +7046,16 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 self.send_json(result)
                 return
 
+            if path == "/api/campaign-assignment":
+                payload = self.read_json()
+                try:
+                    self.send_json(update_campaign_assignment(payload, user))
+                except ValueError as exc:
+                    self.send_json({"error": str(exc)}, 400)
+                except FileNotFoundError as exc:
+                    self.send_json({"error": str(exc)}, 404)
+                return
+
             if path == "/api/google-sheets-sync":
                 payload = self.read_json()
                 settings = save_google_sheets_sync_settings(payload)
@@ -6914,6 +7104,12 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                     recording_id = str(payload.get("recordingId") or payload.get("id") or "").strip()
                     recording_path = str(payload.get("recordingPath") or payload.get("path") or "").strip()
                     force = bool(payload.get("force", True))
+                    if user["role"] == ROLE_SETTER:
+                        if not recording_id or recording_id.startswith("file::") or recording_path:
+                            self.deny_access(user, "owned_recording", "recording", recording_id, "recording_id_required")
+                            return
+                        if not self.require_owned_log(user, recording_id):
+                            return
                     if recording_id and not recording_id.startswith("file::"):
                         with db_connect() as conn:
                             row = conn.execute("SELECT * FROM call_logs WHERE id = ?", (recording_id,)).fetchone()
@@ -6942,6 +7138,10 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                     self.send_json({"error": "No recording data received."}, 400)
                     return
 
+                campaign_id = str(self.headers.get("X-VC-Campaign-ID", "")).strip()
+                lead_id = str(self.headers.get("X-VC-Lead-ID", "")).strip()
+                if not self.require_assigned_campaign_lead(user, campaign_id, lead_id):
+                    return
                 company = unquote(self.headers.get("X-VC-Company", "lead"))
                 phone = unquote(self.headers.get("X-VC-Phone", ""))
                 started_at = self.headers.get("X-VC-Started-At", local_stamp())
@@ -6965,9 +7165,25 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                     except OSError as exc:
                         conversion_error = f"Converted to MP3, but raw upload cleanup failed: {exc}"
 
+                recording_id = ""
+                if user["role"] == ROLE_SETTER:
+                    recording_id = str(uuid.uuid4())
+                    with db_connect() as conn:
+                        conn.execute(
+                            """
+                            INSERT INTO recording_uploads (
+                                id, campaign_id, lead_id, setter_user_id, recording_file, recording_path, created_at
+                            )
+                            VALUES (?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (recording_id, campaign_id, lead_id, user["id"], final_path.name, str(final_path), utc_now()),
+                        )
+                        conn.commit()
+
                 self.send_json(
                     {
                         "ok": True,
+                        "recordingId": recording_id,
                         "rawPath": raw_path_text,
                         "path": str(final_path),
                         "fileName": final_path.name,

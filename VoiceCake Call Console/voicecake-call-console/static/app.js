@@ -57,6 +57,10 @@ const state = {
   transcriptSyncRunning: false,
 };
 
+function isSetter() {
+  return state.config?.user?.role === "setter";
+}
+
 const els = {
   leadFileLabel: document.querySelector("#leadFileLabel"),
   commandCampaignLabel: document.querySelector("#commandCampaignLabel"),
@@ -1619,7 +1623,9 @@ function renderCampaignSummary() {
   if (!els.campaignConsoleSummary) return;
   if (!state.activeCampaignId || !state.campaign) {
     if (els.commandCampaignLabel) els.commandCampaignLabel.textContent = state.sheet || "Sheet queue";
-    els.campaignConsoleSummary.textContent = "No campaign selected. Sheet queue mode is active.";
+    els.campaignConsoleSummary.textContent = isSetter()
+      ? "No active campaign is assigned. Ask a manager to assign your queue."
+      : "No campaign selected. Sheet queue mode is active.";
     return;
   }
   const progress = state.campaign.progress || {};
@@ -2456,6 +2462,13 @@ async function loadConfig() {
     state.sheet = state.deepLink.sheetName;
   }
   els.sheetSelect.value = state.sheet;
+  if (isSetter()) {
+    state.sheet = "";
+    state.queueSource = "sheet";
+    els.sheetSelect.value = "";
+    els.sheetSelect.disabled = true;
+    els.manualQueueTab.hidden = true;
+  }
   if (prefs.queueMode && [...els.queueMode.options].some((option) => option.value === prefs.queueMode)) {
     els.queueMode.value = prefs.queueMode;
   }
@@ -2478,7 +2491,7 @@ async function loadConfig() {
     state.callProvider = prefs.callProvider;
   }
   renderCallProvider();
-  if (prefs.queueSource === "manual") {
+  if (!isSetter() && prefs.queueSource === "manual") {
     state.queueSource = "manual";
   }
 }
@@ -2488,31 +2501,36 @@ async function loadCampaigns({ keepSelection = false } = {}) {
   state.campaigns = payload.campaigns || [];
   const linked = state.deepLink?.campaignId || "";
   const prefs = readConsolePrefs();
-  state.activeCampaignId = keepSelection
+  state.activeCampaignId = isSetter()
+    ? (state.campaigns.length === 1 ? state.campaigns[0].id : payload.activeCampaignId || "")
+    : keepSelection
     ? state.activeCampaignId
     : linked || prefs.campaignId || payload.activeCampaignId || "";
   if (state.activeCampaignId && !state.campaigns.some((campaign) => campaign.id === state.activeCampaignId)) {
     state.activeCampaignId = "";
   }
   state.campaign = state.campaigns.find((campaign) => campaign.id === state.activeCampaignId) || null;
-  els.campaignSelect.replaceChildren(
-    (() => {
+  const options = state.campaigns
+    .filter((campaign) => campaign.status !== "archived")
+    .map((campaign) => {
+      const option = document.createElement("option");
+      const progress = campaign.progress || {};
+      option.value = campaign.id;
+      option.textContent = `${campaign.name} (${progress.todayCalls || 0}/${progress.dailyTarget || campaign.dailyTarget || 0} today)`;
+      return option;
+    });
+  if (!isSetter()) {
+    options.unshift((() => {
       const option = document.createElement("option");
       option.value = "";
       option.textContent = state.sheet || "No campaign";
       return option;
-    })(),
-    ...state.campaigns
-      .filter((campaign) => campaign.status !== "archived")
-      .map((campaign) => {
-        const option = document.createElement("option");
-        const progress = campaign.progress || {};
-        option.value = campaign.id;
-        option.textContent = `${campaign.name} (${progress.todayCalls || 0}/${progress.dailyTarget || campaign.dailyTarget || 0} today)`;
-        return option;
-      }),
-  );
+    })());
+  }
+  els.campaignSelect.replaceChildren(...options);
   els.campaignSelect.value = state.activeCampaignId;
+  els.campaignSelect.disabled = isSetter() && state.campaigns.length <= 1;
+  els.campaignSelect.hidden = isSetter() && state.campaigns.length <= 1;
   renderCampaignSummary();
 }
 
@@ -2523,7 +2541,16 @@ async function ensureAllSheetLeads() {
   state.allSheetLeads = (payload.sheets || []).flatMap((sheet) => sheet.leads || []);
 }
 async function loadLeads() {
-  if (!state.sheet && !state.activeCampaignId) return;
+  if (!state.sheet && !state.activeCampaignId) {
+    if (isSetter()) {
+      const logsPayload = await api("/api/logs");
+      state.logs = logsPayload.logs || [];
+      state.leadState = logsPayload.leadState || {};
+      state.leads = [];
+      render();
+    }
+    return;
+  }
   let payload;
   if (state.activeCampaignId) {
     payload = await api(`/api/campaign-leads?campaignId=${encodeURIComponent(state.activeCampaignId)}`);
@@ -2537,7 +2564,7 @@ async function loadLeads() {
     state.campaign = null;
     els.sheetSelect.disabled = false;
   }
-  if (els.searchAllSheetsToggle?.checked) await ensureAllSheetLeads();
+  if (!isSetter() && els.searchAllSheetsToggle?.checked) await ensureAllSheetLeads();
   const logsPayload = await api("/api/logs");
   state.logs = logsPayload.logs || [];
   state.leadState = logsPayload.leadState || state.leadState || {};
@@ -2764,6 +2791,8 @@ function stopRecording() {
               "X-VC-Phone": encodeURIComponent(state.phoneOverride || lead?.phoneDial || lead?.phone || ""),
               "X-VC-Started-At": startedAt,
               "X-VC-Extension": extension,
+              "X-VC-Campaign-ID": state.activeCampaignId || "",
+              "X-VC-Lead-ID": lead?.id || "",
             },
             body: blob,
           });
@@ -2965,6 +2994,7 @@ async function persistFollowup() {
     method: "POST",
     body: JSON.stringify({
       leadId: lead.id,
+      campaignId: state.activeCampaignId || "",
       callbackAt: els.callbackInput.value,
       callbackTimezone: callbackTimezoneValue(),
       meetingAt: els.meetingInput.value,
@@ -2972,8 +3002,8 @@ async function persistFollowup() {
       updateNotes: true,
     }),
   });
-  state.leadState = result.state.leadState || {};
-  state.logs = result.state.logs || [];
+  state.leadState = result.state?.leadState || state.leadState;
+  state.logs = result.state?.logs || state.logs;
   setAttemptStatus("Follow-up details saved.", "saved");
   renderLeadHistory();
   renderCurrentLead();
@@ -3058,14 +3088,29 @@ async function saveAttempt(outcomeOverride = "") {
       durationSec: durationSec() || state.lastAttemptDurationSec,
       recordingFile: recording?.fileName || "",
       recordingPath: recording?.path || "",
+      recordingId: recording?.recordingId || "",
       campaignId: state.activeCampaignId || "",
     };
     const result = await api("/api/logs", {
       method: "POST",
       body: JSON.stringify(payload),
     });
-    state.leadState = result.state.leadState || {};
-    state.logs = result.state.logs || [];
+    if (result.state) {
+      state.leadState = result.state.leadState || {};
+      state.logs = result.state.logs || [];
+    } else if (result.log) {
+      state.logs = [...state.logs, result.log];
+      state.leadState[lead.id] = {
+        ...(state.leadState[lead.id] || {}),
+        attempts: (state.leadState[lead.id]?.attempts || 0) + (outcome === "skipped" ? 0 : 1),
+        lastOutcome: outcome,
+        lastOutcomeLabel: outcomeLabels[outcome] || outcome,
+        lastCalledAt: result.log.createdAt || "",
+        callbackAt: result.log.callbackAt || "",
+        callbackTimezone: result.log.callbackTimezone || "",
+        meetingAt: result.log.meetingAt || "",
+      };
+    }
     await loadCampaigns({ keepSelection: true });
     clearNoteDraft(lead);
     state.activeRecording = null;
@@ -3725,8 +3770,10 @@ async function init() {
   syncExportCustomDates();
   try {
     await loadConfig();
-    await loadSheetsSyncStatus({ quiet: true });
-    await loadTranscriptSyncStatus({ quiet: true });
+    if (!isSetter()) {
+      await loadSheetsSyncStatus({ quiet: true });
+      await loadTranscriptSyncStatus({ quiet: true });
+    }
     await loadCampaigns();
     await loadLeads();
     await refreshPerformanceStats({ quiet: true });

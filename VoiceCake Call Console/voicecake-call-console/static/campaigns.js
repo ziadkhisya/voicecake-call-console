@@ -3,6 +3,8 @@ const { api, decisionMakerLabel } = window.VoiceCake;
 const campaignState = {
   options: { sheets: [], categories: [], phoneTypes: [] },
   campaigns: [],
+  user: null,
+  setters: [],
   activeCampaignId: "",
   selectedCampaignId: "",
   leads: [],
@@ -40,7 +42,13 @@ const campaignEls = {
   detailTitle: document.querySelector("#campaignDetailTitle"),
   detailStats: document.querySelector("#campaignDetailStats"),
   leadsBody: document.querySelector("#campaignLeadsBody"),
+  builder: document.querySelector(".campaign-builder"),
+  preview: document.querySelector(".campaign-preview-card"),
 };
+
+function canManageCampaigns() {
+  return ["owner", "manager"].includes(campaignState.user?.role);
+}
 
 function showError(message) {
   if (!message) {
@@ -213,7 +221,9 @@ function renderCampaignCards() {
   if (!campaignState.campaigns.length) {
     const empty = document.createElement("div");
     empty.className = "campaign-empty-note dark";
-    empty.textContent = "No campaigns yet. Build one on the left, preview it, then create it.";
+    empty.textContent = canManageCampaigns()
+      ? "No campaigns yet. Build one on the left, preview it, then create it."
+      : "No active campaign is assigned. Ask a manager to assign your queue.";
     campaignEls.cards.replaceChildren(empty);
     return;
   }
@@ -272,6 +282,17 @@ function renderCampaignCards() {
     complete.dataset.status = "completed";
     complete.textContent = "Complete";
     actions.append(view, open, statusButton, complete);
+
+    if (canManageCampaigns() && campaign.status === "active") {
+      const assignment = document.createElement("select");
+      assignment.className = "ghost-btn";
+      assignment.dataset.assignmentFor = campaign.id;
+      assignment.append(new Option("Assign setter", ""));
+      campaignState.setters.forEach((setter) => assignment.append(new Option(setter.displayName || setter.email, setter.id)));
+      assignment.value = campaign.assignedUserId || "";
+      assignment.addEventListener("change", () => updateCampaignAssignment(campaign.id, assignment.value));
+      actions.append(assignment);
+    }
 
     card.append(head, stats, actions);
     fragment.append(card);
@@ -347,11 +368,16 @@ async function loadOptions() {
   renderChoices();
 }
 
+async function loadSetters() {
+  const payload = await api("/api/campaign-setters");
+  campaignState.setters = payload.setters || [];
+}
+
 async function loadCampaigns() {
   const payload = await api("/api/campaigns");
   campaignState.campaigns = payload.campaigns || [];
   campaignState.activeCampaignId = payload.activeCampaignId || "";
-  if (!campaignState.selectedCampaignId) {
+  if (!campaignState.campaigns.some((campaign) => campaign.id === campaignState.selectedCampaignId)) {
     campaignState.selectedCampaignId = campaignState.activeCampaignId || campaignState.campaigns[0]?.id || "";
   }
   renderCampaignCards();
@@ -422,6 +448,23 @@ async function updateCampaignStatus(id, status) {
   }
 }
 
+async function updateCampaignAssignment(campaignId, setterUserId) {
+  showError("");
+  if (!setterUserId) {
+    showError("Choose an active setter before assigning this campaign.");
+    return;
+  }
+  try {
+    await api("/api/campaign-assignment", {
+      method: "POST",
+      body: JSON.stringify({ campaignId, setterUserId }),
+    });
+    await loadCampaigns();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+
 function bindEvents() {
   campaignEls.previewBtn.addEventListener("click", previewCampaign);
   campaignEls.form.addEventListener("submit", createCampaign);
@@ -444,9 +487,18 @@ async function init() {
   campaignEls.end.value = addDaysIso(today, 6);
   campaignEls.dailyTarget.value = "120";
   try {
-    await loadOptions();
+    const config = await api("/api/config");
+    campaignState.user = config.user || null;
+    if (canManageCampaigns()) {
+      await Promise.all([loadOptions(), loadSetters()]);
+    } else {
+      campaignEls.builder.hidden = true;
+      campaignEls.preview.hidden = true;
+    }
     await loadCampaigns();
-    campaignEls.subtitle.textContent = `${campaignState.options.sheets.length} sheets available for campaign building.`;
+    campaignEls.subtitle.textContent = canManageCampaigns()
+      ? `${campaignState.options.sheets.length} sheets available for campaign building.`
+      : "Your assigned active campaign queue.";
   } catch (error) {
     showError(error.message);
   }

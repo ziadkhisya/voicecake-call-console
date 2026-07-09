@@ -91,6 +91,13 @@ class B1PermissionTests(unittest.TestCase):
                 """,
                 ("campaign-1", TEST_CAMPAIGN, now, now, "setter-1"),
             )
+            conn.execute(
+                """
+                INSERT INTO campaign_leads (campaign_id, lead_id, business_name, phone, position, created_at)
+                VALUES ('campaign-1', 'disposable-lead', 'Disposable Lead', '5550100', 1, ?)
+                """,
+                (now,),
+            )
             for log_id, setter_id, path in (("log-1", "setter-1", audio_one), ("log-2", "setter-2", audio_two)):
                 conn.execute(
                     """
