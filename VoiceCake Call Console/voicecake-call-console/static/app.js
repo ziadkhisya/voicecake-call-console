@@ -1306,6 +1306,50 @@ function hasDecisionMakerName(lead) {
   return Boolean(lead?.hasDecisionMakerName || String(lead?.decisionMakerName || "").trim());
 }
 
+function normalizedBusinessKey(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function leadPhoneKey(lead) {
+  const phones = leadPhoneOptions(lead);
+  return phones[0]?.dial || cleanPhone(lead?.phoneDial || lead?.phone || "");
+}
+
+function calledDuplicateKeys(excludeLeadId = "") {
+  const phones = new Set();
+  const businesses = new Set();
+  for (const log of state.logs || []) {
+    if (!log || log.outcome === "skipped" || log.leadId === excludeLeadId) continue;
+    const phone = cleanPhone(log.phone || "");
+    const business = normalizedBusinessKey(log.businessName);
+    if (phone) phones.add(phone);
+    if (business) businesses.add(business);
+  }
+  return { phones, businesses };
+}
+
+function wasCalledUnderAnotherLead(lead) {
+  const keys = calledDuplicateKeys(lead?.id || "");
+  const phone = leadPhoneKey(lead);
+  const business = normalizedBusinessKey(lead?.businessName);
+  return Boolean((phone && keys.phones.has(phone)) || (business && keys.businesses.has(business)));
+}
+
+function shouldSuppressDuplicateLead(lead, mode = els.queueMode?.value || "active") {
+  if (!lead?.id || mode === "callbacks") return false;
+  return wasCalledUnderAnotherLead(lead);
+}
+
+function nextCallableLeadIndex(startIndex) {
+  for (let index = Math.max(0, startIndex); index < state.filtered.length; index += 1) {
+    if (!wasCalledUnderAnotherLead(state.filtered[index])) return index;
+  }
+  return -1;
+}
 function sortQueueLeads() {
   const mode = els.queueSortBy?.value || "row";
   const dir = els.queueSortDir?.value === "asc" ? 1 : -1;
@@ -1333,6 +1377,7 @@ function filterLeads() {
     if (!matchesSearch(lead, term)) return false;
     if (requireDecisionMakerName && !hasDecisionMakerName(lead)) return false;
     if (mode !== "all" && !lead.phoneDial) return false;
+    if (mode !== "all" && shouldSuppressDuplicateLead(lead, mode)) return false;
     if (mode === "fresh") return !getLeadState(lead).lastOutcome && !hasImportedPriorActivity(lead);
     if (mode === "callbacks") return isCallbackLead(lead);
     if (mode === "active") return !isTerminal(lead);
@@ -2529,8 +2574,8 @@ async function nextLead() {
   filterLeads();
   if (!state.filtered.length) return;
   const visibleIndex = state.filtered.findIndex((lead) => lead.id === oldLeadId);
-  const targetIndex = visibleIndex >= 0 ? visibleIndex + 1 : oldIndex;
-  if (targetIndex >= state.filtered.length) {
+  const targetIndex = nextCallableLeadIndex(visibleIndex >= 0 ? visibleIndex + 1 : oldIndex);
+  if (targetIndex < 0 || targetIndex >= state.filtered.length) {
     const filter = activeFilterSummary();
     setAttemptStatus(
       filter
@@ -2577,8 +2622,8 @@ async function callNextLead() {
   filterLeads();
   if (!state.filtered.length) return;
   const visibleIndex = state.filtered.findIndex((lead) => lead.id === oldLeadId);
-  const targetIndex = visibleIndex >= 0 ? visibleIndex + 1 : oldIndex;
-  if (targetIndex >= state.filtered.length) {
+  const targetIndex = nextCallableLeadIndex(visibleIndex >= 0 ? visibleIndex + 1 : oldIndex);
+  if (targetIndex < 0 || targetIndex >= state.filtered.length) {
     const filter = activeFilterSummary();
     setAttemptStatus(
       filter
