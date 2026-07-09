@@ -38,7 +38,7 @@ For Quo calling, install the Quo Windows desktop app and set it as the default a
 
 ## Recording With Desktop Calling Apps
 
-Click `Arm Recorder` once at the start of the call block from Chrome or Edge. Select the entire screen and enable system audio. The console mixes shared system audio with the microphone, saves each clip, and converts it to MP3 with ffmpeg when available.
+Click `Arm Recorder` once at the start of the call block from Chrome or Edge. Select the entire screen and enable system audio. The console mixes shared system audio with the microphone, converts each clip to MP3, and removes the raw browser upload after conversion.
 
 ## Outputs
 
@@ -53,7 +53,7 @@ That folder is intentionally separate from `voicecake-call-console/` so app upda
 - Lead workbook: `VoiceCake_Data/Business_Leads.xlsx`
 - Database/logs/campaigns/reviews: `VoiceCake_Data/voicecake.sqlite3`
 - Recordings: `VoiceCake_Data/recordings/YYYY-MM-DD/`
-- Transcripts: `VoiceCake_Data/transcripts/YYYY-MM-DD/`
+- Transcripts: `VoiceCake_Data/transcripts/YYYY-MM-DD/` TXT files; JSON downloads are generated from the database when needed.
 - Exports: `VoiceCake_Data/exports/`
 - Groq/transcription settings: `VoiceCake_Data/transcription_settings.json`
 - Browser profile/permissions: `VoiceCake_Data/chrome-profile/`

@@ -2246,59 +2246,21 @@ def parse_iso(value: str) -> datetime | None:
         return None
 
 
-def srt_timestamp(seconds: float) -> str:
-    total_ms = max(0, int(round(float(seconds or 0) * 1000)))
-    hours = total_ms // 3_600_000
-    minutes = (total_ms % 3_600_000) // 60_000
-    secs = (total_ms % 60_000) // 1000
-    millis = total_ms % 1000
-    return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
-
-
-def vtt_timestamp(seconds: float) -> str:
-    return srt_timestamp(seconds).replace(",", ".")
-
-
 def write_transcript_outputs(job: dict[str, Any], text: str, segments: list[dict[str, Any]], provider: str, model: str) -> dict[str, str]:
     base = transcript_base_path(job)
     txt_path = base.with_suffix(".txt")
-    json_path = base.with_suffix(".json")
-    srt_path = base.with_suffix(".srt")
-    vtt_path = base.with_suffix(".vtt")
 
     txt_path.write_text(text.strip() + ("\n" if text.strip() else ""), encoding="utf-8")
-    json_path.write_text(
-        json.dumps(
-            {
-                "provider": provider,
-                "model": model,
-                "recordingPath": job.get("recordingPath") or job.get("recording_path") or "",
-                "text": text,
-                "segments": segments,
-            },
-            indent=2,
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
-
-    srt_blocks = []
-    vtt_blocks = ["WEBVTT", ""]
-    for index, segment in enumerate(segments, start=1):
-        start = float(segment.get("start") or 0)
-        end = float(segment.get("end") or start)
-        segment_text = str(segment.get("text") or "").strip()
-        if not segment_text:
-            continue
-        srt_blocks.append(f"{index}\n{srt_timestamp(start)} --> {srt_timestamp(end)}\n{segment_text}\n")
-        vtt_blocks.append(f"{vtt_timestamp(start)} --> {vtt_timestamp(end)}\n{segment_text}\n")
-    srt_path.write_text("\n".join(srt_blocks), encoding="utf-8")
-    vtt_path.write_text("\n".join(vtt_blocks), encoding="utf-8")
+    for suffix in (".json", ".srt", ".vtt"):
+        try:
+            base.with_suffix(suffix).unlink()
+        except FileNotFoundError:
+            pass
     return {
         "transcriptPath": str(txt_path),
-        "jsonPath": str(json_path),
-        "srtPath": str(srt_path),
-        "vttPath": str(vtt_path),
+        "jsonPath": "",
+        "srtPath": "",
+        "vttPath": "",
     }
 
 
@@ -5400,7 +5362,14 @@ def delete_recordings_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
 def ffmpeg_path() -> str | None:
     found = shutil.which("ffmpeg")
-    return found
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg  # type: ignore[import-not-found]
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
 
 
 def convert_to_mp3(source: Path, target: Path) -> tuple[bool, str]:
@@ -6217,7 +6186,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
             if path == "/api/transcript-download":
                 job_id = query.get("id", [""])[0]
                 fmt = query.get("format", ["txt"])[0].lower()
-                if fmt not in {"txt", "json", "srt", "vtt"}:
+                if fmt not in {"txt", "json"}:
                     self.send_json({"error": "Unsupported transcript format."}, 400)
                     return
                 if not job_id:
@@ -6228,19 +6197,36 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 if not row:
                     self.send_json({"error": "Transcript was not found."}, 404)
                     return
-                column = {"txt": "transcript_path", "json": "json_path", "srt": "srt_path", "vtt": "vtt_path"}[fmt]
-                output = Path(str(row[column] or "")).resolve()
+                if fmt == "json":
+                    try:
+                        segments = json.loads(row["segments_json"] or "[]")
+                    except ValueError:
+                        segments = []
+                    payload = {
+                        "provider": row["provider"] or "",
+                        "model": row["model"] or "",
+                        "recordingPath": row["recording_path"] or "",
+                        "text": row["transcript_text"] or "",
+                        "segments": segments,
+                    }
+                    filename = f"{Path(str(row['transcript_path'] or row['recording_file'] or row['id'])).stem}.json"
+                    self.send_download_bytes(
+                        json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8"),
+                        filename,
+                        "application/json; charset=utf-8",
+                    )
+                    return
+                output = Path(str(row["transcript_path"] or "")).resolve()
                 root = TRANSCRIPTS_DIR.resolve()
-                if not output.exists() or not output.is_file() or not path_is_inside(output, root):
+                if output.exists() and output.is_file() and path_is_inside(output, root):
+                    self.send_file(output, "text/plain; charset=utf-8")
+                    return
+                text = str(row["transcript_text"] or "")
+                if not text:
                     self.send_json({"error": "Transcript file was not found."}, 404)
                     return
-                content_type = {
-                    "txt": "text/plain; charset=utf-8",
-                    "json": "application/json; charset=utf-8",
-                    "srt": "application/x-subrip; charset=utf-8",
-                    "vtt": "text/vtt; charset=utf-8",
-                }[fmt]
-                self.send_file(output, content_type)
+                filename = f"{Path(str(row['recording_file'] or row['id'])).stem}.txt"
+                self.send_download_bytes((text.strip() + "\n").encode("utf-8"), filename, "text/plain; charset=utf-8")
                 return
 
             if path == "/api/recording-audio":
@@ -6295,10 +6281,13 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
 
     def send_file(self, path: Path, content_type: str) -> None:
         data = path.read_bytes()
-        filename = quote(path.name)
+        self.send_download_bytes(data, path.name, content_type)
+
+    def send_download_bytes(self, data: bytes, filename: str, content_type: str) -> None:
+        quoted_filename = quote(filename)
         self.send_response(200)
         self.send_header("Content-Type", content_type)
-        self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{filename}")
+        self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quoted_filename}")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -6563,11 +6552,19 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 mp3_path = raw_path.with_suffix(".mp3")
                 converted, conversion_error = convert_to_mp3(raw_path, mp3_path)
                 final_path = mp3_path if converted else raw_path
+                raw_path_text = str(raw_path)
+                if converted and raw_path != final_path:
+                    try:
+                        raw_path.unlink()
+                        cleanup_empty_parents(str(raw_path), RECORDINGS_DIR)
+                        raw_path_text = ""
+                    except OSError as exc:
+                        conversion_error = f"Converted to MP3, but raw upload cleanup failed: {exc}"
 
                 self.send_json(
                     {
                         "ok": True,
-                        "rawPath": str(raw_path),
+                        "rawPath": raw_path_text,
                         "path": str(final_path),
                         "fileName": final_path.name,
                         "converted": converted,

@@ -67,7 +67,7 @@ const recordingsEls = {
   transcribeNow: document.querySelector("#transcribeNowBtn"),
   retryTranscript: document.querySelector("#retryTranscriptBtn"),
   downloadTranscriptTxt: document.querySelector("#downloadTranscriptTxtBtn"),
-  downloadTranscriptSrt: document.querySelector("#downloadTranscriptSrtBtn"),
+  downloadTranscriptJson: document.querySelector("#downloadTranscriptJsonBtn"),
 };
 
 function formatBytes(bytes) {
@@ -322,11 +322,11 @@ function renderTranscript(recording) {
   recordingsEls.transcribeNow.disabled = !recording.exists;
   recordingsEls.retryTranscript.disabled = !recording.exists || !["failed", "skipped", "none"].includes(job.status || "none");
   recordingsEls.downloadTranscriptTxt.disabled = !job.hasTranscript;
-  recordingsEls.downloadTranscriptSrt.disabled = !job.hasTranscript;
+  recordingsEls.downloadTranscriptJson.disabled = !job.hasTranscript;
 }
 
 function setPlayerDisabled(disabled) {
-  [recordingsEls.back10, recordingsEls.back5, recordingsEls.forward5, recordingsEls.forward10, recordingsEls.openSelected, recordingsEls.openSelectedFolder, recordingsEls.openLead, recordingsEls.callLead, recordingsEls.saveReview, recordingsEls.transcribeNow, recordingsEls.retryTranscript, recordingsEls.downloadTranscriptTxt, recordingsEls.downloadTranscriptSrt].forEach(
+  [recordingsEls.back10, recordingsEls.back5, recordingsEls.forward5, recordingsEls.forward10, recordingsEls.openSelected, recordingsEls.openSelectedFolder, recordingsEls.openLead, recordingsEls.callLead, recordingsEls.saveReview, recordingsEls.transcribeNow, recordingsEls.retryTranscript, recordingsEls.downloadTranscriptTxt, recordingsEls.downloadTranscriptJson].forEach(
     (button) => {
       button.disabled = disabled;
     },
@@ -555,7 +555,7 @@ function bindEvents() {
     queueTranscript(selectedRecording(), true).catch((error) => (recordingsEls.subtitle.textContent = error.message));
   });
   recordingsEls.downloadTranscriptTxt.addEventListener("click", () => downloadTranscript("txt"));
-  recordingsEls.downloadTranscriptSrt.addEventListener("click", () => downloadTranscript("srt"));
+  recordingsEls.downloadTranscriptJson.addEventListener("click", () => downloadTranscript("json"));
   recordingsEls.back10.addEventListener("click", () => skipAudio(-10));
   recordingsEls.back5.addEventListener("click", () => skipAudio(-5));
   recordingsEls.forward5.addEventListener("click", () => skipAudio(5));
