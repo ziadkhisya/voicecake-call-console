@@ -399,10 +399,10 @@ async function openFolder(path) {
 function applyTranscriptionSettings(settings) {
   recordingsState.transcriptionSettings = settings || {};
   recordingsEls.autoTranscribe.checked = Boolean(settings?.autoTranscribe);
-  recordingsEls.transcribeAllRecordings.checked = settings?.transcribeAllRecordings !== false;
+  recordingsEls.transcribeAllRecordings.checked = Boolean(settings?.transcribeAllRecordings);
   recordingsEls.provider.value = settings?.provider || "groq";
   recordingsEls.groqModel.value = settings?.groqModel || "whisper-large-v3-turbo";
-  recordingsEls.minDuration.value = settings?.minDurationSec ?? 0;
+  recordingsEls.minDuration.value = settings?.minDurationSec ?? 40;
   recordingsEls.localModel.value = settings?.localModel || "large-v3";
   recordingsEls.localFallback.checked = Boolean(settings?.useLocalFallback);
   recordingsEls.discardDeadRecordings.checked = Boolean(settings?.autoDeleteNonConversationRecordings);

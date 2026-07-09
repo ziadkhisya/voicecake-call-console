@@ -108,6 +108,7 @@ GOOGLE_AUTH_CLOCK_LOCK = threading.Lock()
 GROQ_TRANSCRIPTION_RATE_LOCK = threading.Lock()
 GROQ_TRANSCRIPTION_REQUEST_TIMES: list[float] = []
 GROQ_TRANSCRIPTION_MAX_REQUESTS_PER_MINUTE = 18
+TRANSCRIPTION_SETTINGS_VERSION = 2
 
 GATEKEEPER_OUTCOMES = {
     "gatekeeper",
@@ -1634,36 +1635,40 @@ def db_recording_review_to_api(row: sqlite3.Row | None) -> dict[str, str]:
 
 def default_transcription_settings() -> dict[str, Any]:
     return {
+        "settingsVersion": TRANSCRIPTION_SETTINGS_VERSION,
         "autoTranscribe": True,
-        "transcribeAllRecordings": True,
+        "transcribeAllRecordings": False,
         "provider": "groq",
         "groqModel": "whisper-large-v3-turbo",
         "groqApiKeys": [],
         "useLocalFallback": True,
         "localModel": "large-v3",
         "language": "en",
-        "minDurationSec": 0,
+        "minDurationSec": 40,
         "autoDeleteNonConversationRecordings": False,
-        "transcribeOutcomes": sorted(OUTCOME_LABELS),
-        "skipOutcomes": [],
+        "transcribeOutcomes": sorted(AUTO_TRANSCRIBE_OUTCOMES),
+        "skipOutcomes": sorted(SKIP_AUTO_TRANSCRIBE_OUTCOMES),
     }
 
 
 def load_transcription_settings(*, masked: bool = False) -> dict[str, Any]:
     settings = default_transcription_settings()
+    stored_settings: dict[str, Any] = {}
     if TRANSCRIPTION_SETTINGS_PATH.exists():
         try:
             with TRANSCRIPTION_SETTINGS_PATH.open("r", encoding="utf-8") as handle:
                 stored = json.load(handle)
             if isinstance(stored, dict):
+                stored_settings = stored
                 settings.update(stored)
         except json.JSONDecodeError:
             backup = TRANSCRIPTION_SETTINGS_PATH.with_suffix(f".broken-{local_stamp()}.json")
             shutil.copy2(TRANSCRIPTION_SETTINGS_PATH, backup)
     settings["groqApiKeys"] = [str(key).strip() for key in settings.get("groqApiKeys", []) if str(key).strip()]
-    settings["transcribeAllRecordings"] = bool(settings.get("transcribeAllRecordings", True))
+    legacy_include_all = bool(settings.get("transcribeAllRecordings")) and int_or_none(stored_settings.get("settingsVersion")) is None
+    settings["transcribeAllRecordings"] = False if legacy_include_all else bool(settings.get("transcribeAllRecordings", False))
     min_duration = int_or_none(settings.get("minDurationSec"))
-    settings["minDurationSec"] = max(0, min_duration if min_duration is not None else 0)
+    settings["minDurationSec"] = max(0, min_duration if min_duration is not None else 40)
     settings["transcribeOutcomes"] = json_list(settings.get("transcribeOutcomes"))
     settings["skipOutcomes"] = json_list(settings.get("skipOutcomes"))
     if settings["transcribeAllRecordings"]:
@@ -1671,6 +1676,7 @@ def load_transcription_settings(*, masked: bool = False) -> dict[str, Any]:
         settings["autoDeleteNonConversationRecordings"] = False
         settings["transcribeOutcomes"] = sorted(OUTCOME_LABELS)
         settings["skipOutcomes"] = []
+    settings["settingsVersion"] = TRANSCRIPTION_SETTINGS_VERSION
     if masked:
         settings["groqKeyCount"] = len(settings["groqApiKeys"])
         settings["groqApiKeys"] = [mask_secret(key) for key in settings["groqApiKeys"]]
@@ -1719,9 +1725,9 @@ def save_transcription_settings(payload: dict[str, Any]) -> dict[str, Any]:
     merged["localModel"] = str(merged.get("localModel") or "large-v3")
     merged["language"] = str(merged.get("language") or "en").strip()
     min_duration = int_or_none(merged.get("minDurationSec"))
-    merged["minDurationSec"] = max(0, min_duration if min_duration is not None else 0)
+    merged["minDurationSec"] = max(0, min_duration if min_duration is not None else 40)
     merged["autoTranscribe"] = bool(merged.get("autoTranscribe"))
-    merged["transcribeAllRecordings"] = bool(merged.get("transcribeAllRecordings", True))
+    merged["transcribeAllRecordings"] = bool(merged.get("transcribeAllRecordings", False))
     merged["useLocalFallback"] = bool(merged.get("useLocalFallback"))
     merged["autoDeleteNonConversationRecordings"] = bool(merged.get("autoDeleteNonConversationRecordings"))
     merged["transcribeOutcomes"] = json_list(merged.get("transcribeOutcomes"))
@@ -1731,6 +1737,7 @@ def save_transcription_settings(payload: dict[str, Any]) -> dict[str, Any]:
         merged["autoDeleteNonConversationRecordings"] = False
         merged["transcribeOutcomes"] = sorted(OUTCOME_LABELS)
         merged["skipOutcomes"] = []
+    merged["settingsVersion"] = TRANSCRIPTION_SETTINGS_VERSION
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     temp = TRANSCRIPTION_SETTINGS_PATH.with_suffix(".tmp")
@@ -4874,6 +4881,33 @@ def write_google_sheet_tables(service: Any, spreadsheet_id: str, tables: dict[st
         ).execute()
 
 
+def google_sheet_existing_row_count(service: Any, spreadsheet_id: str, title: str) -> int:
+    try:
+        result = service.spreadsheets().values().get(
+            spreadsheetId=spreadsheet_id,
+            range=google_sheets_range(title, "A:A"),
+        ).execute()
+    except Exception:
+        return 0
+    values = result.get("values") or []
+    return max(0, len(values) - 1)
+
+
+def guard_transcript_sheet_shrink(service: Any, spreadsheet_id: str, tables: dict[str, list[list[Any]]]) -> None:
+    protected_tabs = ("VC_Call_Index", "VC_Transcripts", "VC_Transcript_Segments")
+    problems: list[str] = []
+    for title in protected_tabs:
+        new_rows = max(0, len(tables.get(title, [])) - 1)
+        existing_rows = google_sheet_existing_row_count(service, spreadsheet_id, title)
+        if existing_rows >= 25 and new_rows < existing_rows:
+            problems.append(f"{title}: local {new_rows} rows would replace existing {existing_rows} rows")
+    if problems:
+        raise RuntimeError(
+            "Transcript sheet sync blocked because this local VoiceCake data is smaller than the existing Google Sheet. "
+            "This prevents another PC from wiping transcript tabs. " + "; ".join(problems)
+        )
+
+
 def google_oauth_server_utcnow() -> datetime | None:
     if requests is None:
         return None
@@ -5002,6 +5036,7 @@ def run_google_transcript_sheets_sync(*, trigger: str = "manual") -> dict[str, A
         synced_at = utc_now()
         service = build_google_sheets_service(settings)
         tables = google_transcript_sheets_tables(synced_at, spreadsheet_id)
+        guard_transcript_sheet_shrink(service, spreadsheet_id, tables)
         write_google_sheet_tables(service, spreadsheet_id, tables)
 
         row_counts = {title: max(0, len(values) - 1) for title, values in tables.items()}
