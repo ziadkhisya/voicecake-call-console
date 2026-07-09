@@ -1549,7 +1549,8 @@ function setLink(link, href, label) {
 function renderCurrentLead() {
   const lead = state.currentLead;
   const current = getLeadState(lead);
-  const preservePendingOutcome = Boolean(lead && state.outcomeDirty && state.selectedOutcome);
+  const activeAttempt = Boolean(state.callActive || state.recording || state.recordingScheduled || state.pendingRecording || state.attemptEnded);
+  const preservePendingOutcome = Boolean(lead && (activeAttempt || (state.outcomeDirty && state.selectedOutcome)));
   els.queueMetric.textContent = String(state.filtered.length);
   if (els.queueCountMirror) els.queueCountMirror.textContent = String(state.filtered.length);
   els.attemptMetric.textContent = String(current.attempts || 0);
@@ -2852,15 +2853,10 @@ async function dialCurrentLead() {
   const provider = activeCallProvider();
   const providerLabel = callProviderLabel(provider);
   if (els.autoRecordToggle.checked && (!state.armed || !state.recordingStream)) {
-    const dialAnyway = window.confirm(
-      `Recorder is not armed. Click Cancel to arm Recorder before dialing, or OK to call ${providerLabel} without recording.`,
-    );
-    if (!dialAnyway) {
-      showError("Recorder is not armed. Click Arm Recorder, choose Entire screen, and enable system audio before dialing.");
-      setAttemptStatus("Dial paused. Arm recorder first, then call again.", "error");
-      renderRecordingStatus();
-      return;
-    }
+    showError("Recorder is not armed. Click Arm Recorder before dialing, or turn Auto record off to call without recording.");
+    setAttemptStatus("Dial paused. Arm recorder first, then call again.", "error");
+    renderRecordingStatus();
+    return;
   }
 
   startTimer();
