@@ -16,31 +16,54 @@ $Url = "http://127.0.0.1:$Port"
 $env:VOICECAKE_DATA_DIR = $DataRoot
 New-Item -ItemType Directory -Force -Path $DataDir, $RuntimeDir, $ProfileDir | Out-Null
 
-function Get-VoiceCakeListenerPid {
+function Test-VoiceCakeListener {
+  param([int]$ProcessId)
+
+  try {
+    Invoke-RestMethod "$Url/api/config" -TimeoutSec 2 | Out-Null
+    return $true
+  } catch {
+    return $false
+  }
+}
+
+function Stop-VoiceCakeServers {
+  $stopped = @{}
+
+  if (Test-Path $PidFile) {
+    $savedPid = [int](Get-Content -LiteralPath $PidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($savedPid -and -not $stopped.ContainsKey($savedPid)) {
+      $process = Get-Process -Id $savedPid -ErrorAction SilentlyContinue
+      if ($process) {
+        Stop-Process -Id $savedPid -Force
+        $stopped[$savedPid] = $true
+      }
+    }
+  }
+
+  Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { [string]($_.CommandLine) -like "*voicecake-call-console*app.py*" } |
+    ForEach-Object {
+      if (-not $stopped.ContainsKey([int]$_.ProcessId)) {
+        Stop-Process -Id $_.ProcessId -Force
+        $stopped[[int]$_.ProcessId] = $true
+      }
+    }
+
   $listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $listener) {
-    return $null
+    if ($stopped.Count -gt 0) {
+      Start-Sleep -Milliseconds 700
+    }
+    return
   }
 
   $process = Get-CimInstance Win32_Process -Filter "ProcessId=$($listener.OwningProcess)" -ErrorAction SilentlyContinue
   $commandLine = [string]($process.CommandLine)
-  $appPath = [string]$AppPy
-
-  if ($process -and $commandLine -like "*$appPath*") {
-    return [int]$listener.OwningProcess
-  }
-
-  if ($process -and $commandLine -like "*voicecake-call-console*app.py*") {
+  if (($process -and $commandLine -like "*voicecake-call-console*app.py*") -or (Test-VoiceCakeListener -ProcessId ([int]$listener.OwningProcess))) {
     Stop-Process -Id $listener.OwningProcess -Force
     Start-Sleep -Milliseconds 700
-    return $null
-  }
-
-  try {
-    Invoke-RestMethod "$Url/api/config" -TimeoutSec 2 | Out-Null
-    return [int]$listener.OwningProcess
-  } catch {
-    # The port is occupied, but it is not a responsive VoiceCake server.
+    return
   }
 
   throw "Port $Port is already in use by another process. Close that app or change VOICECAKE_PORT."
@@ -130,36 +153,33 @@ function Open-VoiceCakeBrowser {
   Start-Process $TargetUrl
 }
 
-$listenerPid = Get-VoiceCakeListenerPid
-if (-not $listenerPid) {
-  $pythonSpec = Resolve-PythonLaunchSpec
-  $pythonArgs = @($pythonSpec.PrefixArgs + @("`"$AppPy`""))
-  $server = Start-Process -FilePath $pythonSpec.FilePath `
-    -ArgumentList $pythonArgs `
-    -WorkingDirectory $AppDir `
-    -WindowStyle Hidden `
-    -RedirectStandardOutput $StdoutLog `
-    -RedirectStandardError $StderrLog `
-    -PassThru
+Stop-VoiceCakeServers
 
-  Set-Content -LiteralPath $PidFile -Value $server.Id -Encoding ASCII
+$pythonSpec = Resolve-PythonLaunchSpec
+$pythonArgs = @($pythonSpec.PrefixArgs + @("`"$AppPy`""))
+$server = Start-Process -FilePath $pythonSpec.FilePath `
+  -ArgumentList $pythonArgs `
+  -WorkingDirectory $AppDir `
+  -WindowStyle Hidden `
+  -RedirectStandardOutput $StdoutLog `
+  -RedirectStandardError $StderrLog `
+  -PassThru
 
-  $ready = $false
-  for ($i = 0; $i -lt 30; $i++) {
-    try {
-      Invoke-RestMethod "$Url/api/config" -TimeoutSec 1 | Out-Null
-      $ready = $true
-      break
-    } catch {
-      Start-Sleep -Milliseconds 500
-    }
+Set-Content -LiteralPath $PidFile -Value $server.Id -Encoding ASCII
+
+$ready = $false
+for ($i = 0; $i -lt 30; $i++) {
+  try {
+    Invoke-RestMethod "$Url/api/config" -TimeoutSec 1 | Out-Null
+    $ready = $true
+    break
+  } catch {
+    Start-Sleep -Milliseconds 500
   }
+}
 
-  if (-not $ready) {
-    throw "VoiceCake server did not become ready. Check $StderrLog."
-  }
-} else {
-  Set-Content -LiteralPath $PidFile -Value $listenerPid -Encoding ASCII
+if (-not $ready) {
+  throw "VoiceCake server did not become ready. Check $StderrLog."
 }
 
 $browser = Resolve-Browser

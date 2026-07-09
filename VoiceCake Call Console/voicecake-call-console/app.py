@@ -4865,20 +4865,40 @@ def google_sheets_safe_values(values: list[list[Any]]) -> list[list[Any]]:
     return [[google_sheets_safe_cell(value) for value in row] for row in values]
 
 
+def google_sheets_column_name(index: int) -> str:
+    index = max(1, int(index or 1))
+    letters = ""
+    while index:
+        index, remainder = divmod(index - 1, 26)
+        letters = chr(65 + remainder) + letters
+    return letters
+
+
 def write_google_sheet_tables(service: Any, spreadsheet_id: str, tables: dict[str, list[list[Any]]]) -> None:
     ensure_google_sheet_tabs(service, spreadsheet_id, list(tables.keys()))
     for title, values in tables.items():
         safe_values = google_sheets_safe_values(values or [["No data"]])
-        service.spreadsheets().values().clear(
-            spreadsheetId=spreadsheet_id,
-            range=google_sheets_range(title, "A:ZZ"),
-        ).execute()
+        existing_rows = google_sheet_existing_row_count(service, spreadsheet_id, title)
         service.spreadsheets().values().update(
             spreadsheetId=spreadsheet_id,
             range=google_sheets_range(title, "A1"),
             valueInputOption="RAW",
             body={"values": safe_values},
         ).execute()
+        new_row_count = max(0, len(safe_values) - 1)
+        if existing_rows > new_row_count:
+            first_extra_row = len(safe_values) + 1
+            service.spreadsheets().values().clear(
+                spreadsheetId=spreadsheet_id,
+                range=google_sheets_range(title, f"A{first_extra_row}:ZZ"),
+            ).execute()
+        max_width = max((len(row) for row in safe_values), default=1)
+        if max_width < 702:
+            first_extra_col = google_sheets_column_name(max_width + 1)
+            service.spreadsheets().values().clear(
+                spreadsheetId=spreadsheet_id,
+                range=google_sheets_range(title, f"{first_extra_col}1:ZZ{len(safe_values)}"),
+            ).execute()
 
 
 def google_sheet_existing_row_count(service: Any, spreadsheet_id: str, title: str) -> int:
