@@ -6472,6 +6472,54 @@ html.vc-nav-collapsed .console-v2-shell {
   gap: 12px;
 }
 
+.vc-role-notice {
+  grid-column: 2;
+  align-self: start;
+  margin: 32px;
+  padding: 28px;
+  border: 1px solid #dfe8e3;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 14px 32px rgba(28, 43, 35, 0.08);
+}
+
+[hidden],
+[data-vc-roles][hidden],
+.vc-nav a[hidden] {
+  display: none !important;
+}
+
+.vc-role-notice h1 {
+  margin: 0 0 8px;
+  font-size: 24px;
+}
+
+.vc-role-notice p {
+  max-width: 620px;
+  margin: 0;
+  color: #68736e;
+}
+
+html[data-vc-theme="dark"] .vc-role-notice {
+  border-color: #2a342f;
+  background: #111612;
+}
+
+html[data-vc-theme="dark"] .vc-role-notice h1 {
+  color: #eef3ed;
+}
+
+html[data-vc-theme="dark"] .vc-role-notice p {
+  color: #9ca7a0;
+}
+
+@media (max-width: 900px) {
+  .vc-role-notice {
+    grid-column: 1;
+    margin: 16px;
+  }
+}
+
 .call-provider-field {
   display: flex;
   align-items: center;

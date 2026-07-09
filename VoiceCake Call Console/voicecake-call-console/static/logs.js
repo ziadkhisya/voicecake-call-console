@@ -1,11 +1,20 @@
 const { api, decisionMakerLabel, formatDateTime, formatDuration, optionNode, parseDate } = window.VoiceCake;
 
 const logsState = {
+  user: null,
   logs: [],
   filtered: [],
   outcomes: {},
   selectedLeadId: "",
 };
+
+function isSetter() {
+  return logsState.user?.role === "setter";
+}
+
+function canReviewLogs() {
+  return ["owner", "manager"].includes(logsState.user?.role);
+}
 
 const logsEls = {
   subtitle: document.querySelector("#logsSubtitle"),
@@ -162,9 +171,9 @@ function renderTable() {
   if (!logsState.filtered.length) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
-    cell.colSpan = 10;
+    cell.colSpan = canReviewLogs() ? 10 : 9;
     cell.className = "empty-table-cell";
-    cell.textContent = "No logs match the current filters.";
+    cell.textContent = isSetter() ? "No saved calls yet. Your completed calls will appear here." : "No logs match the current filters.";
     row.append(cell);
     logsEls.tableBody.replaceChildren(row);
     return;
@@ -179,7 +188,7 @@ function renderTable() {
       render();
     });
 
-    row.append(
+    const cells = [
       td(formatDateTime(log.createdAt), "mono-cell"),
       td(log.businessName || "Lead"),
       td(decisionMakerLabel(log)),
@@ -187,10 +196,11 @@ function renderTable() {
       td(log.outcomeLabel || logsState.outcomes[log.outcome] || log.outcome || "-"),
       td(formatDuration(log.durationSec), "mono-cell"),
       td(log.recyclingQueue?.label || "-", "mono-cell"),
-      qaTd(log),
       td(log.notes || "-"),
       recordingTd(log),
-    );
+    ];
+    if (canReviewLogs()) cells.splice(7, 0, qaTd(log));
+    row.append(...cells);
     fragment.append(row);
   });
   logsEls.tableBody.replaceChildren(fragment);
@@ -243,10 +253,11 @@ function recordingTd(log) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "mini-recording-btn";
-  button.textContent = "Open recording";
+  button.textContent = isSetter() ? "View recording" : "Open recording";
   button.addEventListener("click", (event) => {
     event.stopPropagation();
-    openRecording(log.recordingPath);
+    if (isSetter()) window.location.href = "/recordings";
+    else openRecording(log.recordingPath);
   });
   cell.append(button);
   return cell;
@@ -314,7 +325,7 @@ function renderHistory() {
       const recording = document.createElement("button");
       recording.type = "button";
       recording.className = "mini-recording-btn";
-      recording.textContent = "Open recording";
+      recording.textContent = isSetter() ? "View recording" : "Open recording";
       recording.addEventListener("click", () => openRecording(log.recordingPath));
       item.append(recording);
     }
@@ -324,6 +335,10 @@ function renderHistory() {
 }
 
 async function openRecording(path) {
+  if (isSetter()) {
+    window.location.href = "/recordings";
+    return;
+  }
   try {
     await api("/api/open-recording", {
       method: "POST",
@@ -338,7 +353,9 @@ function render() {
   logsState.filtered = logsState.logs
     .filter(logMatchesFilters)
     .sort((a, b) => (parseDate(b.createdAt)?.getTime() || 0) - (parseDate(a.createdAt)?.getTime() || 0));
-  logsEls.subtitle.textContent = `${logsState.logs.length} total saved log${logsState.logs.length === 1 ? "" : "s"}`;
+  logsEls.subtitle.textContent = isSetter()
+    ? `${logsState.logs.length} saved call${logsState.logs.length === 1 ? "" : "s"} in your history`
+    : `${logsState.logs.length} total saved log${logsState.logs.length === 1 ? "" : "s"}`;
   renderKpis();
   renderTable();
   renderHistory();
@@ -374,6 +391,7 @@ function bindEvents() {
 }
 
 async function init() {
+  logsState.user = await window.VoiceCake.currentUser();
   bindEvents();
   const payload = await api("/api/logs");
   logsState.logs = payload.logs || [];

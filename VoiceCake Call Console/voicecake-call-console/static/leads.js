@@ -1048,6 +1048,7 @@ function bindEvents() {
 }
 
 async function init() {
+  if (!(await window.VoiceCake.requireRoles(["owner", "manager"]))) return;
   bindEvents();
   await loadLeadsDashboard({ applyQuery: true });
 }

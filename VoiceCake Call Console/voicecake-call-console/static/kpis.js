@@ -1,9 +1,14 @@
 const { api, optionNode: option } = window.VoiceCake;
 
 const kpiState = {
+  user: null,
   options: null,
   payload: null,
 };
+
+function isSetter() {
+  return kpiState.user?.role === "setter";
+}
 
 const kpiEls = {
   subtitle: document.querySelector("#kpiSubtitle"),
@@ -325,7 +330,9 @@ function render(payload) {
   kpiState.payload = payload;
   const summary = payload.summary || {};
   const filters = payload.filters || {};
-  kpiEls.subtitle.textContent = `${formatNumber(summary.totalCalls || 0)} calls from ${filters.from} to ${filters.to}`;
+  kpiEls.subtitle.textContent = isSetter()
+    ? `${formatNumber(summary.totalCalls || 0)} of your calls from ${filters.from} to ${filters.to}`
+    : `${formatNumber(summary.totalCalls || 0)} calls from ${filters.from} to ${filters.to}`;
   renderCards(payload.cards || [], payload.trend || []);
   renderTrend(payload.trend || []);
   renderFunnel(payload.funnel || []);
@@ -359,7 +366,7 @@ async function loadOptions() {
 }
 
 function resetFilters() {
-  kpiEls.from.value = daysAgoIso(29);
+  kpiEls.from.value = daysAgoIso(isSetter() ? 6 : 29);
   kpiEls.to.value = todayIso();
   kpiEls.period.value = "day";
   kpiEls.campaign.value = "";
@@ -380,6 +387,7 @@ function bindEvents() {
 }
 
 async function init() {
+  kpiState.user = await window.VoiceCake.currentUser();
   bindEvents();
   resetFilters();
   try {

@@ -61,6 +61,10 @@ function isSetter() {
   return state.config?.user?.role === "setter";
 }
 
+function isOwner() {
+  return state.config?.user?.role === "owner";
+}
+
 const els = {
   leadFileLabel: document.querySelector("#leadFileLabel"),
   commandCampaignLabel: document.querySelector("#commandCampaignLabel"),
@@ -1561,8 +1565,9 @@ function renderCurrentLead() {
   els.leadPosition.textContent = state.filtered.length ? `${state.selectedIndex + 1} / ${state.filtered.length}` : "0 / 0";
 
   if (!lead) {
-    els.leadMeta.textContent = "No lead selected";
-    els.companyName.textContent = "No leads in queue";
+    const noAssignment = isSetter() && !state.activeCampaignId;
+    els.leadMeta.textContent = noAssignment ? "Waiting for campaign assignment" : "No lead selected";
+    els.companyName.textContent = noAssignment ? "No campaign assigned" : "No leads in queue";
     if (els.leadDecisionMakerLine) els.leadDecisionMakerLine.textContent = "";
     els.decisionMakerValue.replaceChildren("-");
     els.phoneValue.replaceChildren("-");
@@ -2413,6 +2418,16 @@ function render() {
   renderOutcomeButtons();
   renderNoteTools();
   renderCampaignSummary();
+  if (!state.currentLead) {
+    [els.armRecorderBtn, els.callBtn, els.recordBtn, els.stopCallBtn, els.callNextBtn, els.prevBtn, els.nextBtn, els.followupSaveBtn, els.clearOutcomeBtn]
+      .filter(Boolean)
+      .forEach((button) => {
+        button.disabled = true;
+      });
+    document.querySelectorAll(".outcome-btn").forEach((button) => {
+      button.disabled = true;
+    });
+  }
 }
 
 function renderQueuePanel() {
@@ -2468,6 +2483,7 @@ async function loadConfig() {
     els.sheetSelect.value = "";
     els.sheetSelect.disabled = true;
     els.manualQueueTab.hidden = true;
+    els.searchAllSheetsToggle?.closest("label")?.setAttribute("hidden", "");
   }
   if (prefs.queueMode && [...els.queueMode.options].some((option) => option.value === prefs.queueMode)) {
     els.queueMode.value = prefs.queueMode;
@@ -3266,7 +3282,7 @@ function renderSheetsSyncStatus(status = state.sheetsSync, message = "") {
   state.sheetsSync = status || state.sheetsSync || {};
   const current = state.sheetsSync;
   if (els.sheetsSyncSpreadsheet) els.sheetsSyncSpreadsheet.value = current.spreadsheetId || "";
-  if (els.sheetsSyncCredentialsPath) els.sheetsSyncCredentialsPath.value = current.credentialsPath || "";
+  if (isOwner() && els.sheetsSyncCredentialsPath) els.sheetsSyncCredentialsPath.value = current.credentialsPath || "";
   if (els.sheetsSyncInterval) els.sheetsSyncInterval.value = sheetsSyncIntervalValue(current.autoSyncMinutes);
   if (els.sheetsSyncEnabled) els.sheetsSyncEnabled.checked = current.enabled !== false;
   if (els.sheetsSyncReadyLabel) {
@@ -3277,7 +3293,9 @@ function renderSheetsSyncStatus(status = state.sheetsSync, message = "") {
 
   const fallback = current.ready
     ? "Manual and automatic KPI sync are ready."
-    : `Place the service account JSON at ${current.credentialsPath || "the VoiceCake data secrets folder"}.`;
+    : isOwner()
+      ? `Place the service account JSON at ${current.credentialsPath || "the VoiceCake data secrets folder"}.`
+      : "Google Sheets setup is not ready yet.";
   const text = message || current.lastError || fallback;
   if (els.sheetsSyncStatus) {
     els.sheetsSyncStatus.textContent = text;
@@ -3318,7 +3336,7 @@ async function runSheetsSyncNow({ history = false } = {}) {
   state.sheetsSyncRunning = true;
   renderSheetsSyncStatus(state.sheetsSync, history ? "Syncing all historical KPI rows..." : "Syncing KPI tabs now...");
   try {
-    await saveSheetsSyncSettings({ quiet: true });
+    if (isOwner()) await saveSheetsSyncSettings({ quiet: true });
     const response = await api("/api/google-sheets-sync/run", {
       method: "POST",
       body: JSON.stringify({ mode: history ? "history" : "manual" }),
@@ -3362,7 +3380,7 @@ function renderTranscriptSyncStatus(status = state.transcriptSync, message = "")
   state.transcriptSync = status || state.transcriptSync || {};
   const current = state.transcriptSync;
   if (els.transcriptSyncSpreadsheet) els.transcriptSyncSpreadsheet.value = current.spreadsheetId || "";
-  if (els.transcriptSyncCredentialsPath) els.transcriptSyncCredentialsPath.value = current.credentialsPath || "";
+  if (isOwner() && els.transcriptSyncCredentialsPath) els.transcriptSyncCredentialsPath.value = current.credentialsPath || "";
   if (els.transcriptSyncInterval) els.transcriptSyncInterval.value = transcriptSyncIntervalValue(current.autoSyncMinutes);
   if (els.transcriptSyncEnabled) els.transcriptSyncEnabled.checked = current.enabled !== false;
   if (els.transcriptSyncReadyLabel) {
@@ -3373,7 +3391,9 @@ function renderTranscriptSyncStatus(status = state.transcriptSync, message = "")
 
   const fallback = current.ready
     ? "Manual and automatic transcript sync are ready."
-    : `Place the service account JSON at ${current.credentialsPath || "the VoiceCake data secrets folder"}.`;
+    : isOwner()
+      ? `Place the service account JSON at ${current.credentialsPath || "the VoiceCake data secrets folder"}.`
+      : "Transcript Sheets setup is not ready yet.";
   const text = message || current.lastError || fallback;
   if (els.transcriptSyncStatus) {
     els.transcriptSyncStatus.textContent = text;
@@ -3413,7 +3433,7 @@ async function runTranscriptSyncNow() {
   state.transcriptSyncRunning = true;
   renderTranscriptSyncStatus(state.transcriptSync, "Syncing transcript tabs now...");
   try {
-    await saveTranscriptSyncSettings({ quiet: true });
+    if (isOwner()) await saveTranscriptSyncSettings({ quiet: true });
     const response = await api("/api/google-transcript-sheets-sync/run", {
       method: "POST",
       body: JSON.stringify({}),

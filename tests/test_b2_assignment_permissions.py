@@ -228,6 +228,19 @@ class B2AssignmentPermissionTests(unittest.TestCase):
         status, _ = self.upload("setter1-token", "campaign-two", self.lead_two["id"])
         self.assertEqual(status, 403)
 
+    def test_setter_cannot_call_recording_management_routes_directly(self):
+        denied_routes = [
+            ("GET", "/api/transcription-settings", None),
+            ("POST", "/api/recording-review", {"recordingKey": "b2-log-one", "reviewStatus": "reviewed"}),
+            ("POST", "/api/recording-delete", {"confirm": True, "items": []}),
+            ("POST", "/api/open-folder", {"path": "C:\\disposable-recordings"}),
+            ("POST", "/api/open-recording", {"path": "C:\\disposable-recordings\\call.mp3"}),
+        ]
+        for method, path, payload in denied_routes:
+            with self.subTest(method=method, path=path):
+                status, _ = self.request(method, path, "setter1-token", payload)
+                self.assertEqual(status, 403)
+
     def test_setter_recording_log_and_transcription_use_server_identity(self):
         status, content = self.upload("setter1-token", "campaign-one", self.lead_one["id"])
         self.assertEqual(status, 200)

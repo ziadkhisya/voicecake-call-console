@@ -1,6 +1,7 @@
 const { api, decisionMakerLabel, formatDateTime, formatDuration, optionNode, parseDate } = window.VoiceCake;
 
 const recordingsState = {
+  user: null,
   recordings: [],
   filtered: [],
   recordingsDir: "",
@@ -9,6 +10,18 @@ const recordingsState = {
   transcriptionSettings: null,
   refreshTimer: null,
 };
+
+function isSetter() {
+  return recordingsState.user?.role === "setter";
+}
+
+function canManageQa() {
+  return ["owner", "manager"].includes(recordingsState.user?.role);
+}
+
+function isOwner() {
+  return recordingsState.user?.role === "owner";
+}
 
 const recordingsEls = {
   subtitle: document.querySelector("#recordingsSubtitle"),
@@ -102,7 +115,7 @@ function matchesFilters(recording) {
       recording.outcomeLabel,
       recording.sheetName,
       recording.recordingFile,
-      recording.recordingPath,
+      isSetter() ? "" : recording.recordingPath,
     ]
       .join(" ")
       .toLowerCase();
@@ -199,8 +212,9 @@ function renderList() {
   if (!recordingsState.filtered.length) {
     const empty = document.createElement("div");
     empty.className = "recordings-empty";
-    empty.innerHTML =
-      "<strong>No recordings found</strong><span>Recorded calls will appear here after a call is saved with an attached audio file.</span>";
+    empty.innerHTML = isSetter()
+      ? "<strong>No recordings yet</strong><span>Your authorized call recordings and transcripts will appear here after a saved call includes audio.</span>"
+      : "<strong>No recordings found</strong><span>Recorded calls will appear here after a call is saved with an attached audio file.</span>";
     recordingsEls.list.replaceChildren(empty);
     return;
   }
@@ -236,7 +250,8 @@ function renderList() {
     title.textContent = recording.businessName || recording.recordingFile || "Recording";
     const outcome = document.createElement("span");
     outcome.textContent = recording.exists ? recording.reviewStatus || transcriptBadge(recording) || recording.outcomeLabel || "Recording" : "Missing file";
-    head.append(check, title, outcome);
+    if (isOwner()) head.append(check);
+    head.append(title, outcome);
 
     const meta = document.createElement("small");
     meta.textContent = [
@@ -345,7 +360,9 @@ function render() {
   if (!recordingsState.selectedId && recordingsState.filtered.length) {
     recordingsState.selectedId = recordingsState.filtered[0].id;
   }
-  recordingsEls.subtitle.textContent = `${recordingsState.recordings.length} saved recording${recordingsState.recordings.length === 1 ? "" : "s"}`;
+  recordingsEls.subtitle.textContent = isSetter()
+    ? `${recordingsState.recordings.length} saved recording${recordingsState.recordings.length === 1 ? "" : "s"} from your calls`
+    : `${recordingsState.recordings.length} saved recording${recordingsState.recordings.length === 1 ? "" : "s"}`;
   renderKpis();
   renderCleanupSummary();
   renderList();
@@ -383,6 +400,7 @@ function skipAudio(seconds) {
 }
 
 async function openRecording(path) {
+  if (!isOwner()) return;
   await api("/api/open-recording", {
     method: "POST",
     body: JSON.stringify({ path }),
@@ -390,6 +408,7 @@ async function openRecording(path) {
 }
 
 async function openFolder(path) {
+  if (!isOwner()) return;
   await api("/api/open-folder", {
     method: "POST",
     body: JSON.stringify({ path }),
@@ -436,7 +455,7 @@ async function saveTranscriptionSettings() {
 }
 
 async function queueTranscript(recording, force = true) {
-  if (!recording) return;
+  if (!recording || !canManageQa()) return;
   recordingsEls.subtitle.textContent = "Queuing transcription...";
   await api("/api/transcription-job", {
     method: "POST",
@@ -458,6 +477,7 @@ function downloadTranscript(format) {
 }
 
 async function deleteSelectedRecordings() {
+  if (!isOwner()) return;
   const selected = selectedCleanupRecordings().filter((recording) => recording.exists);
   if (!selected.length) return;
   const bytes = selected.reduce((sum, recording) => sum + (Number(recording.sizeBytes) || 0), 0);
@@ -527,7 +547,7 @@ function bindEvents() {
   });
   recordingsEls.saveReview.addEventListener("click", async () => {
     const recording = selectedRecording();
-    if (!recording) return;
+    if (!recording || !canManageQa()) return;
     try {
       const payload = await api("/api/recording-review", {
         method: "POST",
@@ -566,14 +586,15 @@ async function loadRecordings({ keepSelection = false } = {}) {
   const payload = await api("/api/recordings");
   const previous = recordingsState.selectedId;
   recordingsState.recordings = payload.recordings || [];
-  recordingsState.recordingsDir = payload.recordingsDir || "";
-  applyTranscriptionSettings(payload.transcriptionSettings || {});
+  recordingsState.recordingsDir = isOwner() ? payload.recordingsDir || "" : "";
+  if (isOwner()) applyTranscriptionSettings(payload.transcriptionSettings || {});
   if (keepSelection && previous) recordingsState.selectedId = previous;
   populateFilters();
   render();
 }
 
 async function init() {
+  recordingsState.user = await window.VoiceCake.currentUser();
   bindEvents();
   await loadRecordings();
 }

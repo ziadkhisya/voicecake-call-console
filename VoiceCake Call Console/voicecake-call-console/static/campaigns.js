@@ -481,6 +481,7 @@ function bindEvents() {
 }
 
 async function init() {
+  if (!(await window.VoiceCake.requireRoles(["owner", "manager"]))) return;
   bindEvents();
   const today = todayIso();
   campaignEls.start.value = today;

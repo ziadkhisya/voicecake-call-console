@@ -1,6 +1,7 @@
 (() => {
   const THEME_KEY = "voicecake.theme";
   const SIDEBAR_KEY = "voicecake.sidebarCollapsed";
+  let currentUserPromise = null;
 
   const icons = {
     Console: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 5.3 8.9 4l3.3 5.7-2.1 1.2a10 10 0 0 0 3 3l1.2-2.1 5.7 3.3-1.3 2.3c-.6 1-1.8 1.5-3 1.2-5.3-1.2-9.1-5-10.3-10.3-.3-1.2.2-2.4 1.2-3Z"/></svg>',
@@ -98,6 +99,66 @@
     return shown.join("; ") + (decisionMakers.length > shown.length ? ` +${decisionMakers.length - shown.length} more` : "");
   }
 
+  function applyRoleAwareShell(user) {
+    const role = user?.role || "";
+    document.documentElement.dataset.vcRole = role || "unknown";
+    document.body?.setAttribute("data-vc-role", role || "unknown");
+    document.querySelectorAll("[data-vc-roles]").forEach((element) => {
+      const allowed = element.dataset.vcRoles.split(",").map((value) => value.trim());
+      element.hidden = Boolean(role) && !allowed.includes(role);
+    });
+    if (role !== "setter") return;
+
+    document.querySelectorAll('.vc-nav a[href="/campaigns"], .vc-nav a[href="/leads"]').forEach((link) => {
+      link.hidden = true;
+    });
+    const sideNote = document.querySelector(".vc-side-note");
+    if (sideNote) {
+      const title = sideNote.querySelector("strong");
+      const copy = sideNote.querySelector("p");
+      if (title) title.textContent = "Assigned work";
+      if (copy) copy.textContent = "Call assigned leads, save outcomes, and review your own history.";
+    }
+  }
+
+  async function currentUser() {
+    if (!currentUserPromise) {
+      currentUserPromise = api("/api/config")
+        .then((config) => {
+          const user = config.user || null;
+          applyRoleAwareShell(user);
+          return user;
+        })
+        .catch((error) => {
+          currentUserPromise = null;
+          throw error;
+        });
+    }
+    return currentUserPromise;
+  }
+
+  function renderAccessDenied() {
+    const main = document.querySelector(".vc-main");
+    if (!main || document.querySelector("[data-vc-access-denied]")) return;
+    const notice = document.createElement("section");
+    notice.className = "vc-role-notice";
+    notice.dataset.vcAccessDenied = "true";
+    const title = document.createElement("h1");
+    title.textContent = "This page is not part of your setter workspace";
+    const copy = document.createElement("p");
+    copy.textContent = "Use Console, KPIs, Logs, or Recordings for your assigned work. A manager can help with campaign changes or lead administration.";
+    notice.append(title, copy);
+    main.before(notice);
+    main.hidden = true;
+  }
+
+  async function requireRoles(roles) {
+    const user = await currentUser();
+    if (!user || roles.includes(user.role)) return true;
+    renderAccessDenied();
+    return false;
+  }
+
   window.VoiceCake = {
     ...(window.VoiceCake || {}),
     api,
@@ -106,6 +167,8 @@
     formatDuration,
     optionNode,
     parseDate,
+    currentUser,
+    requireRoles,
   };
 
   function applyTheme(theme) {
@@ -185,6 +248,7 @@
     addSidebarControls();
     applyTheme(safeGet(THEME_KEY) || document.documentElement.dataset.vcTheme || "light");
     applySidebarState(true);
+    currentUser().catch(() => {});
   }
 
   if (document.readyState === "loading") {

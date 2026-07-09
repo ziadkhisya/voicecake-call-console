@@ -55,7 +55,7 @@
             <p id="recordingsSubtitle">Loading recordings</p>
           </div>
         </div>
-        <div class="top-actions">
+        <div class="top-actions" data-vc-roles="owner">
           <button id="recordingsOpenFolderBtn" class="ghost-btn" type="button">Open Folder</button>
         </div>
       </header>
@@ -97,7 +97,7 @@
               <option value="missing">Missing files</option>
             </select>
           </label>
-          <label class="field">
+          <label class="field" data-vc-roles="owner,manager">
             <span>Review</span>
             <select id="recordingReviewFilter">
               <option value="">All review states</option>
@@ -121,7 +121,7 @@
             </select>
           </label>
           <button id="clearRecordingFiltersBtn" class="secondary-btn" type="button">Clear filters</button>
-          <section class="transcription-settings-box">
+          <section class="transcription-settings-box" data-vc-roles="owner">
             <div class="history-head">
               <span>Automation</span>
               <strong>Transcription</strong>
@@ -207,7 +207,7 @@
             </div>
           </section>
 
-          <section class="recordings-cleanup-bar">
+          <section class="recordings-cleanup-bar" data-vc-roles="owner">
             <div>
               <span>Cleanup selection</span>
               <strong id="recordingSelectionSummary">0 selected / 0 B</strong>
@@ -249,9 +249,9 @@
             <button id="forward10Btn" class="secondary-btn" type="button">+10s</button>
           </div>
           <div class="player-actions">
-            <button id="openSelectedRecordingBtn" class="ghost-btn" type="button">Open File</button>
-            <button id="openSelectedFolderBtn" class="ghost-btn" type="button">Open Folder</button>
-            <button id="openRecordingLeadBtn" class="ghost-btn" type="button">Open Lead</button>
+            <button id="openSelectedRecordingBtn" class="ghost-btn" type="button" data-vc-roles="owner">Open File</button>
+            <button id="openSelectedFolderBtn" class="ghost-btn" type="button" data-vc-roles="owner">Open Folder</button>
+            <button id="openRecordingLeadBtn" class="ghost-btn" type="button" data-vc-roles="owner,manager">Open Lead</button>
             <button id="callRecordingLeadBtn" class="ghost-btn" type="button">Call Lead</button>
           </div>
           <div class="transcript-box">
@@ -260,15 +260,15 @@
               <strong id="transcriptStatus">Not queued</strong>
             </div>
             <div class="player-actions transcript-actions">
-              <button id="transcribeNowBtn" class="ghost-btn" type="button">Transcribe Now</button>
-              <button id="retryTranscriptBtn" class="ghost-btn" type="button">Retry</button>
+              <button id="transcribeNowBtn" class="ghost-btn" type="button" data-vc-roles="owner,manager">Transcribe Now</button>
+              <button id="retryTranscriptBtn" class="ghost-btn" type="button" data-vc-roles="owner,manager">Retry</button>
               <button id="downloadTranscriptTxtBtn" class="ghost-btn" type="button">TXT</button>
               <button id="downloadTranscriptJsonBtn" class="ghost-btn" type="button">JSON</button>
             </div>
             <p id="transcriptMeta" class="transcript-meta">Select a recording to inspect its transcript state.</p>
             <pre id="transcriptText" class="transcript-text">No transcript loaded.</pre>
           </div>
-          <div class="recording-review-box">
+          <div class="recording-review-box" data-vc-roles="owner,manager">
             <label class="field">
               <span>Review status</span>
               <select id="recordingReviewStatus">

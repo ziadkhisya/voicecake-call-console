@@ -55,7 +55,7 @@
             <p id="logsSubtitle">Loading logs</p>
           </div>
         </div>
-        <div class="top-actions">
+        <div class="top-actions" data-vc-roles="owner,manager">
           <button id="logsExportCsvBtn" class="ghost-btn" type="button">Export CSV</button>
           <button id="logsExportXlsxBtn" class="ghost-btn" type="button">Export XLSX</button>
         </div>
@@ -103,7 +103,7 @@
               <option value="">All queues</option>
             </select>
           </label>
-          <label class="field">
+          <label class="field" data-vc-roles="owner,manager">
             <span>QA</span>
             <select id="logQaFilter">
               <option value="">All QA states</option>
@@ -147,7 +147,7 @@
                   <th>Outcome</th>
                   <th>Duration</th>
                   <th>Queue</th>
-                  <th>QA</th>
+                  <th data-vc-roles="owner,manager">QA</th>
                   <th>Notes</th>
                   <th>Recording</th>
                 </tr>
@@ -182,7 +182,7 @@
           </dl>
           <div id="historyList" class="history-list"></div>
           <div class="history-actions">
-            <button id="historyOpenLeadBtn" class="secondary-btn" type="button">Open Lead</button>
+            <button id="historyOpenLeadBtn" class="secondary-btn" type="button" data-vc-roles="owner,manager">Open Lead</button>
             <button id="historyCallLeadBtn" class="primary-btn" type="button">Call Lead</button>
           </div>
         </aside>

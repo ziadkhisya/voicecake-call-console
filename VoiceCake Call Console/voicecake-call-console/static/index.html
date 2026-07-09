@@ -64,18 +64,18 @@
           </div>
           <div class="top-actions console-command-actions">
             <span class="console-date">Today</span>
-            <div class="export-popover sheets-sync-popover" id="sheetsSyncPopover">
+            <div class="export-popover sheets-sync-popover" id="sheetsSyncPopover" data-vc-roles="owner,manager">
               <button id="sheetsSyncMenuBtn" class="ghost-btn export-menu-btn" type="button" aria-expanded="false" aria-controls="sheetsSyncMenu">Sheets</button>
               <section id="sheetsSyncMenu" class="export-menu sheets-sync-menu hidden" aria-label="Google Sheets sync options">
-                <label class="export-field">
+                <label class="export-field" data-vc-roles="owner">
                   <span>Spreadsheet ID</span>
                   <input id="sheetsSyncSpreadsheet" type="text" autocomplete="off" />
                 </label>
-                <label class="export-field">
+                <label class="export-field" data-vc-roles="owner">
                   <span>Credential JSON path</span>
                   <input id="sheetsSyncCredentialsPath" type="text" autocomplete="off" />
                 </label>
-                <label class="export-field">
+                <label class="export-field" data-vc-roles="owner">
                   <span>Auto sync</span>
                   <select id="sheetsSyncInterval">
                     <option value="0">Off</option>
@@ -84,7 +84,7 @@
                     <option value="60">Every hour</option>
                   </select>
                 </label>
-                <label class="sheets-sync-toggle">
+                <label class="sheets-sync-toggle" data-vc-roles="owner">
                   <input id="sheetsSyncEnabled" type="checkbox" />
                   <span>Run while VoiceCake is open</span>
                 </label>
@@ -95,7 +95,7 @@
                 </div>
                 <div id="sheetsSyncStatus" class="sync-status-line">KPI sync is waiting for setup.</div>
                 <div class="sheets-sync-actions">
-                  <button id="sheetsSyncSaveBtn" class="ghost-btn" type="button">Save</button>
+                  <button id="sheetsSyncSaveBtn" class="ghost-btn" type="button" data-vc-roles="owner">Save</button>
                   <button id="sheetsSyncNowBtn" class="export-run-btn" type="button">Sync now</button>
                   <button id="sheetsSyncHistoryBtn" class="ghost-btn sheets-history-sync-btn" type="button">Sync all history</button>
                 </div>
@@ -104,15 +104,15 @@
                   <strong>Transcript sheet</strong>
                   <span>Calls, transcripts, segments, and analysis pack rows</span>
                 </div>
-                <label class="export-field">
+                <label class="export-field" data-vc-roles="owner">
                   <span>Spreadsheet ID</span>
                   <input id="transcriptSyncSpreadsheet" type="text" autocomplete="off" />
                 </label>
-                <label class="export-field">
+                <label class="export-field" data-vc-roles="owner">
                   <span>Credential JSON path</span>
                   <input id="transcriptSyncCredentialsPath" type="text" autocomplete="off" />
                 </label>
-                <label class="export-field">
+                <label class="export-field" data-vc-roles="owner">
                   <span>Auto sync</span>
                   <select id="transcriptSyncInterval">
                     <option value="0">Off</option>
@@ -121,7 +121,7 @@
                     <option value="60">Every hour</option>
                   </select>
                 </label>
-                <label class="sheets-sync-toggle">
+                <label class="sheets-sync-toggle" data-vc-roles="owner">
                   <input id="transcriptSyncEnabled" type="checkbox" />
                   <span>Run while VoiceCake is open</span>
                 </label>
@@ -132,12 +132,12 @@
                 </div>
                 <div id="transcriptSyncStatus" class="sync-status-line">Transcript sync is waiting for setup.</div>
                 <div class="sheets-sync-actions">
-                  <button id="transcriptSyncSaveBtn" class="ghost-btn" type="button">Save</button>
+                  <button id="transcriptSyncSaveBtn" class="ghost-btn" type="button" data-vc-roles="owner">Save</button>
                   <button id="transcriptSyncNowBtn" class="export-run-btn" type="button">Sync now</button>
                 </div>
               </section>
             </div>
-            <div class="export-popover" id="exportPopover">
+            <div class="export-popover" id="exportPopover" data-vc-roles="owner,manager">
               <button id="exportMenuBtn" class="ghost-btn export-menu-btn" type="button" aria-expanded="false" aria-controls="exportMenu">Export</button>
               <section id="exportMenu" class="export-menu hidden" aria-label="Export options">
                 <label class="export-field">
