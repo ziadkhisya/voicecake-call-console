@@ -403,8 +403,8 @@ const outcomeBranchByOutcome = {
   bad_lead_no_contact_path: "bad_lead",
   duplicate_remove: "bad_lead",
   gatekeeper: "access",
-  gatekeeper_blocked_no_transfer: "access",
-  gatekeeper_dm_unavailable: "access",
+  gatekeeper_blocked_no_transfer: "call_status",
+  gatekeeper_dm_unavailable: "call_status",
   gatekeeper_transferred_dm_not_reached: "access",
   ivr_phone_tree_blocked: "access",
   asked_call_head_office: "access",
@@ -641,6 +641,7 @@ function resetAttemptState(message = "Ready to call.") {
   state.callActive = false;
   state.attemptEnded = false;
   state.selectedOutcome = "";
+  state.outcomeBranch = "call_status";
   state.lastAttemptDurationSec = "";
   state.activeRecording = null;
   setAttemptStatus(message, "idle");
@@ -2139,7 +2140,10 @@ function renderLatestClip() {
   els.latestClipName.textContent = fileName;
   els.latestClipPanel.classList.remove("hidden");
   if (relative) {
-    els.latestClipAudio.src = `/api/recording-audio?path=${encodeURIComponent(relative)}`;
+    const audioUrl = `/api/recording-audio?path=${encodeURIComponent(relative)}`;
+    if (els.latestClipAudio.getAttribute("src") !== audioUrl) {
+      els.latestClipAudio.src = audioUrl;
+    }
   } else {
     els.latestClipAudio.removeAttribute("src");
   }
@@ -2845,12 +2849,25 @@ async function dialCurrentLead() {
     return;
   }
 
-  startTimer();
   const provider = activeCallProvider();
   const providerLabel = callProviderLabel(provider);
+  if (els.autoRecordToggle.checked && (!state.armed || !state.recordingStream)) {
+    const dialAnyway = window.confirm(
+      `Recorder is not armed. Click Cancel to arm Recorder before dialing, or OK to call ${providerLabel} without recording.`,
+    );
+    if (!dialAnyway) {
+      showError("Recorder is not armed. Click Arm Recorder, choose Entire screen, and enable system audio before dialing.");
+      setAttemptStatus("Dial paused. Arm recorder first, then call again.", "error");
+      renderRecordingStatus();
+      return;
+    }
+  }
+
+  startTimer();
   state.callActive = true;
   state.attemptEnded = false;
   state.selectedOutcome = "";
+  state.outcomeBranch = "call_status";
   state.activeRecording = null;
   setAttemptStatus(`${providerLabel} call in progress. Recording will run automatically if the recorder is armed.`, "live");
   scheduleAutoRecording();

@@ -233,7 +233,7 @@ OUTCOME_LABELS = {
 }
 
 LEAD_FIELD_ALIASES = {
-    "businessName": ("business_name", "company_name", "company", "business"),
+    "businessName": ("business_name", "businessname", "company_name", "companyname", "company", "business"),
     "decisionMakerName": (
         "decision_maker_name",
         "decision_maker_full_name",
@@ -252,6 +252,10 @@ LEAD_FIELD_ALIASES = {
         "dm_1_name",
         "dm_name_1",
         "dm",
+        "owner_full_name",
+        "owner_first_name",
+        "owner_last_name",
+        "owner",
         "contact_name",
         "contact_full_name",
         "contact_person",
@@ -277,6 +281,10 @@ LEAD_FIELD_ALIASES = {
         "dm_title",
         "dm_position",
         "dm_job_title",
+        "owner_role",
+        "owner_title",
+        "owner_position",
+        "owner_job_title",
         "dm_1_role",
         "dm_role_1",
         "dm_1_title",
@@ -294,6 +302,10 @@ LEAD_FIELD_ALIASES = {
     ),
     "ownerName": (
         "owner_name",
+        "owner_full_name",
+        "owner",
+        "owner_first_name",
+        "owner_last_name",
         "business_owner",
         "business_owner_name",
         "name",
@@ -304,7 +316,7 @@ LEAD_FIELD_ALIASES = {
     "city": ("city", "town", "locality"),
     "region": ("state", "region", "county", "province", "territory"),
     "country": ("country",),
-    "phone": ("phone_number", "phone", "primary_phone", "primary_number", "main_number"),
+    "phone": ("phone_number", "phonenumber", "phone", "telephone", "tel", "primary_phone", "primary_number", "main_number"),
     "businessPhone": ("business_phone", "office_phone", "main_phone", "business_number", "office_number"),
     "mobilePhone": ("mobile_phone", "mobile", "cell_phone", "cell", "whatsapp", "whatsapp_number"),
     "fixedPhone": ("fixed_phone", "fixed_number", "landline", "landline_phone", "landline_number"),
@@ -565,7 +577,15 @@ def is_decision_maker_role_key(key: str) -> bool:
         return True
     tokens = set(compact.split("_"))
     has_role = bool(tokens & {"role", "title", "position", "job"})
-    return ("decision" in tokens and "maker" in tokens and has_role) or ("dm" in tokens and has_role)
+    return ("decision" in tokens and "maker" in tokens and has_role) or ("dm" in tokens and has_role) or ("owner" in tokens and has_role)
+
+
+def is_person_name_part_key(key: str, part: str) -> bool:
+    compact = compact_dm_key(base_raw_key(key))
+    tokens = set(compact.split("_"))
+    has_person = "owner" in tokens or "contact" in tokens or "dm" in tokens or ("decision" in tokens and "maker" in tokens)
+    part_tokens = {"first", "given"} if part == "first" else {"last", "surname", "family"}
+    return has_person and bool(tokens & part_tokens) and ("name" in tokens or "owner" in tokens or "contact" in tokens or "dm" in tokens)
 
 
 def split_numbered_people(value: str) -> dict[str, str]:
@@ -590,6 +610,7 @@ def split_numbered_people(value: str) -> dict[str, str]:
 
 def decision_makers_from_raw(raw: dict[str, Any]) -> list[dict[str, str]]:
     people: dict[str, dict[str, str]] = {}
+    name_parts: dict[str, dict[str, str]] = {}
 
     def ensure_person(slot: str) -> dict[str, str]:
         if slot not in people:
@@ -601,12 +622,20 @@ def decision_makers_from_raw(raw: dict[str, Any]) -> list[dict[str, str]]:
             continue
         slot = decision_maker_slot(key)
         text = str(value).strip()
-        if is_decision_maker_name_key(key):
+        if is_person_name_part_key(key, "first"):
+            name_parts.setdefault(slot, {})["first"] = text
+        elif is_person_name_part_key(key, "last"):
+            name_parts.setdefault(slot, {})["last"] = text
+        elif is_decision_maker_name_key(key):
             for part_slot, part in split_numbered_people(text).items():
                 ensure_person(part_slot if part_slot != "1" or slot == "1" else slot)["name"] = part
         elif is_decision_maker_role_key(key):
             for part_slot, part in split_numbered_people(text).items():
                 ensure_person(part_slot if part_slot != "1" or slot == "1" else slot)["role"] = part
+
+    for slot, parts in name_parts.items():
+        person = ensure_person(slot)
+        person["name"] = person["name"] or " ".join(part for part in (parts.get("first", ""), parts.get("last", "")) if part).strip()
 
     primary_name = raw_value(raw, LEAD_FIELD_ALIASES["decisionMakerName"])
     primary_role = raw_value(raw, LEAD_FIELD_ALIASES["decisionMakerRole"])

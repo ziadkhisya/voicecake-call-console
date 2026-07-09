@@ -721,6 +721,7 @@ function render() {
   renderTable();
   renderBulkBar();
   renderInspector();
+  renderDeleteListState();
 }
 
 function applyInitialQuery() {

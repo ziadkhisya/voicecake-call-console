@@ -454,6 +454,8 @@
                       <button class="outcome-btn" data-outcome="not_called" type="button">Not Called</button>
                       <button class="outcome-btn" data-outcome="no_answer" type="button"><span>1</span>No Answer</button>
                       <button class="outcome-btn" data-outcome="voicemail" type="button"><span>2</span>Voicemail / Answer Machine</button>
+                      <button class="outcome-btn" data-outcome="gatekeeper_blocked_no_transfer" type="button"><span>3</span>Gatekeeper - Blocked / No Transfer</button>
+                      <button class="outcome-btn" data-outcome="gatekeeper_dm_unavailable" type="button">Gatekeeper - DM Unavailable</button>
                       <button class="outcome-btn" data-outcome="hung_up_disconnected" type="button">Hung Up / Disconnected</button>
                       <button class="outcome-btn negative" data-outcome="connection_issue_call_failed" type="button">Connection Issue / Call Failed</button>
                     </div>
@@ -469,21 +471,20 @@
                       <span>Access</span>
                       <button class="outcome-btn" data-outcome="ivr_phone_tree_blocked" type="button">IVR / Bot / Phone Tree Blocked</button>
                       <button class="outcome-btn" data-outcome="asked_call_head_office" type="button">Asked To Call Head Office / Main Office</button>
-                      <button class="outcome-btn" data-outcome="gatekeeper_blocked_no_transfer" type="button"><span>3</span>Gatekeeper - Blocked / No Transfer</button>
-                      <button class="outcome-btn" data-outcome="gatekeeper_dm_unavailable" type="button">Gatekeeper - DM Unavailable</button>
                       <button class="outcome-btn" data-outcome="gatekeeper_transferred_dm_not_reached" type="button">Gatekeeper - Transferred / DM Not Reached</button>
                       <button class="outcome-btn negative" data-outcome="wrong_dm_name" type="button">Wrong DM Name</button>
                     </div>
                     <div class="outcome-group hidden" data-outcome-group="dm_reached">
                       <span>DM reached</span>
                       <button class="outcome-btn" data-outcome="dm_reached_no_pitch" type="button">DM Reached - No Pitch</button>
+                      <button class="outcome-btn negative" data-outcome="not_interested_before_pitch" type="button">Not Interested - Pre Pitch</button>
                       <button class="outcome-btn callback" data-outcome="dm_reached_busy_callback" type="button">DM Reached - Busy / Call Back</button>
                       <button class="outcome-btn" data-outcome="dm_reached_wants_email_info" type="button">DM Reached - Wants Email / Info First</button>
                       <button class="outcome-btn" data-outcome="dm_reached_internal_review" type="button">DM Reached - Needs Internal Review / Partner Approval</button>
                     </div>
                     <div class="outcome-group hidden" data-outcome-group="pitch_result">
                       <span>Pitch/result</span>
-                      <button class="outcome-btn negative" data-outcome="dm_reached_not_interested" type="button">DM Reached - Not Interested</button>
+                      <button class="outcome-btn negative" data-outcome="not_interested_after_pitch" type="button">Not Interested - Post Pitch</button>
                       <button class="outcome-btn negative" data-outcome="dm_reached_already_has_solution" type="button">DM Reached - Already Has Solution</button>
                       <button class="outcome-btn negative" data-outcome="dm_reached_already_has_good_ai" type="button">DM Reached - Already Has Good AI</button>
                       <button class="outcome-btn negative" data-outcome="dm_reached_ai_skeptical" type="button">DM Reached - AI Skeptical / Against AI</button>

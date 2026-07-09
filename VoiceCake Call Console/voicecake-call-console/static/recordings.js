@@ -130,6 +130,8 @@ function matchesFilters(recording) {
 function populateFilters() {
   const outcomes = new Map();
   const sheets = new Set();
+  const selectedOutcome = recordingsEls.outcome.value;
+  const selectedSheet = recordingsEls.sheet.value;
   for (const recording of recordingsState.recordings) {
     if (recording.outcome) outcomes.set(recording.outcome, recording.outcomeLabel || recording.outcome);
     if (recording.sheetName) sheets.add(recording.sheetName);
@@ -144,6 +146,12 @@ function populateFilters() {
     optionNode("", "All sheets"),
     ...[...sheets].sort().map((sheet) => optionNode(sheet, sheet)),
   );
+  if ([...recordingsEls.outcome.options].some((option) => option.value === selectedOutcome)) {
+    recordingsEls.outcome.value = selectedOutcome;
+  }
+  if ([...recordingsEls.sheet.options].some((option) => option.value === selectedSheet)) {
+    recordingsEls.sheet.value = selectedSheet;
+  }
 }
 
 function renderKpis() {
@@ -284,11 +292,15 @@ function renderPlayer() {
   recordingsEls.reviewStatus.value = recording.reviewStatus || "";
   recordingsEls.reviewNotes.value = recording.reviewNotes || "";
   if (recording.exists && recording.audioUrl) {
-    recordingsEls.audio.src = recording.audioUrl;
+    if (recordingsEls.audio.getAttribute("src") !== recording.audioUrl) {
+      recordingsEls.audio.src = recording.audioUrl;
+    }
     setPlayerDisabled(false);
   } else {
-    recordingsEls.audio.removeAttribute("src");
-    recordingsEls.audio.load();
+    if (recordingsEls.audio.getAttribute("src")) {
+      recordingsEls.audio.removeAttribute("src");
+      recordingsEls.audio.load();
+    }
     setPlayerDisabled(true);
   }
   recordingsEls.openLead.disabled = !recording.leadId;
