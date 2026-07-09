@@ -14,6 +14,9 @@ $Port = 8765
 $Url = "http://127.0.0.1:$Port"
 
 $env:VOICECAKE_DATA_DIR = $DataRoot
+$env:VOICECAKE_HOST = "127.0.0.1"
+$env:VOICECAKE_PORT = "$Port"
+$env:VOICECAKE_LOCAL_DEV = "1"
 New-Item -ItemType Directory -Force -Path $DataDir, $RuntimeDir, $ProfileDir | Out-Null
 
 function Test-VoiceCakeListener {

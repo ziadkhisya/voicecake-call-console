@@ -1,16 +1,23 @@
+import base64
 import http.client
 import importlib.util
+import io
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import uuid
 import gc
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,9 +42,25 @@ def load_app(data_dir: Path):
     return app
 
 
+def base64url_encode(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+
+def signed_access_token(private_key, kid: str, claims: dict[str, object]) -> str:
+    header = base64url_encode(json.dumps({"alg": "RS256", "kid": kid}, separators=(",", ":")).encode("utf-8"))
+    payload = base64url_encode(json.dumps(claims, separators=(",", ":")).encode("utf-8"))
+    signing_input = f"{header}.{payload}".encode("ascii")
+    signature = private_key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
+    return f"{header}.{payload}.{base64url_encode(signature)}"
+
+
 class B1PermissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.original_local_dev = os.environ.get("VOICECAKE_LOCAL_DEV")
+        cls.original_host = os.environ.get("VOICECAKE_HOST")
+        os.environ["VOICECAKE_LOCAL_DEV"] = "1"
+        os.environ["VOICECAKE_HOST"] = "127.0.0.1"
         cls.temp_dir = tempfile.TemporaryDirectory()
         cls.data_dir = Path(cls.temp_dir.name) / "VoiceCake_Data"
         cls.app = load_app(cls.data_dir)
@@ -61,6 +84,14 @@ class B1PermissionTests(unittest.TestCase):
         gc.collect()
         cls.temp_dir.cleanup()
         os.environ.pop("VOICECAKE_DATA_DIR", None)
+        if cls.original_local_dev is None:
+            os.environ.pop("VOICECAKE_LOCAL_DEV", None)
+        else:
+            os.environ["VOICECAKE_LOCAL_DEV"] = cls.original_local_dev
+        if cls.original_host is None:
+            os.environ.pop("VOICECAKE_HOST", None)
+        else:
+            os.environ["VOICECAKE_HOST"] = cls.original_host
 
     @classmethod
     def seed_disposable_data(cls):
@@ -177,6 +208,14 @@ class B1PermissionTests(unittest.TestCase):
         status, _, _ = self.request("GET", "/api/config")
         self.assertEqual(status, 200)
 
+    def test_remote_mode_disables_loopback_owner_fallback(self):
+        os.environ["VOICECAKE_LOCAL_DEV"] = "0"
+        try:
+            status, _, _ = self.request("GET", "/api/config")
+        finally:
+            os.environ["VOICECAKE_LOCAL_DEV"] = "1"
+        self.assertEqual(status, 403)
+
     def test_static_path_cannot_escape_static_directory(self):
         status, content, _ = self.request("GET", "/%2e%2e/app.py")
         self.assertEqual(status, 404)
@@ -211,6 +250,103 @@ class B1PermissionTests(unittest.TestCase):
         finally:
             self.app.ACCESS_IDENTITY_VERIFIER = verifier
         self.assertEqual(status, 403)
+
+    def test_cloudflare_access_jwt_requires_signature_claims_and_active_user(self):
+        private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        public_numbers = private_key.public_key().public_numbers()
+        kid = "disposable-key"
+        jwks = {
+            "keys": [
+                {
+                    "kid": kid,
+                    "kty": "RSA",
+                    "alg": "RS256",
+                    "use": "sig",
+                    "e": base64url_encode(public_numbers.e.to_bytes((public_numbers.e.bit_length() + 7) // 8, "big")),
+                    "n": base64url_encode(public_numbers.n.to_bytes((public_numbers.n.bit_length() + 7) // 8, "big")),
+                }
+            ]
+        }
+        team_domain = "https://disposable.cloudflareaccess.com"
+        audience = "disposable-aud"
+        verifier = self.app.CloudflareAccessIdentityVerifier(team_domain, audience, lambda _: jwks)
+
+        def token(email: str, **overrides):
+            claims = {
+                "iss": team_domain,
+                "aud": [audience],
+                "email": email,
+                "exp": time.time() + 60,
+                "nbf": time.time() - 1,
+            }
+            claims.update(overrides)
+            return signed_access_token(private_key, kid, claims)
+
+        self.assertEqual(verifier(token("setter1@voicecake.test"))["email"], "setter1@voicecake.test")
+        with self.assertRaises(ValueError):
+            verifier(token("setter1@voicecake.test", aud=["wrong-aud"]))
+        with self.assertRaises(ValueError):
+            verifier(token("setter1@voicecake.test", iss="https://wrong.cloudflareaccess.com"))
+        with self.assertRaises(ValueError):
+            verifier(token("setter1@voicecake.test", exp=time.time() - 1))
+
+        original_verifier = self.app.ACCESS_IDENTITY_VERIFIER
+        self.app.ACCESS_IDENTITY_VERIFIER = verifier
+        os.environ["VOICECAKE_LOCAL_DEV"] = "0"
+        try:
+            status, _, _ = self.request("GET", "/api/config", token("setter1@voicecake.test"))
+            self.assertEqual(status, 200)
+            invalid_signature = token("setter1@voicecake.test").rsplit(".", 1)[0] + "." + base64url_encode(b"invalid")
+            status, _, _ = self.request("GET", "/api/config", invalid_signature)
+            self.assertEqual(status, 403)
+            status, _, _ = self.request("GET", "/api/config", token("unknown@voicecake.test"))
+            self.assertEqual(status, 403)
+            with self.app.db_connect() as conn:
+                conn.execute("UPDATE users SET status = 'disabled' WHERE id = 'setter-1'")
+                conn.commit()
+            status, _, _ = self.request("GET", "/api/config", token("setter1@voicecake.test"))
+            self.assertEqual(status, 403)
+            with self.app.db_connect() as conn:
+                conn.execute("UPDATE users SET status = 'active' WHERE id = 'setter-1'")
+                conn.commit()
+        finally:
+            self.app.ACCESS_IDENTITY_VERIFIER = original_verifier
+            os.environ["VOICECAKE_LOCAL_DEV"] = "1"
+
+    def test_disposable_remote_mode_never_bootstraps_legacy_data(self):
+        source = self.data_dir / "legacy-leads.xlsx"
+        source.write_bytes(b"disposable legacy data")
+        original_source = self.app.LEGACY_LEADS_PATH
+        os.environ["VOICECAKE_DISABLE_LEGACY_BOOTSTRAP"] = "1"
+        self.app.LEGACY_LEADS_PATH = source
+        try:
+            self.app.bootstrap_external_data_dir()
+            self.assertFalse(self.app.LEADS_PATH.exists())
+        finally:
+            self.app.LEGACY_LEADS_PATH = original_source
+            os.environ.pop("VOICECAKE_DISABLE_LEGACY_BOOTSTRAP", None)
+
+    def test_disposable_fixture_rejects_workspace_data_root(self):
+        environment = os.environ | {
+            "VOICECAKE_TEST_OWNER_EMAIL": "owner@voicecake.test",
+            "VOICECAKE_TEST_MANAGER_EMAIL": "manager@voicecake.test",
+            "VOICECAKE_TEST_SETTER_EMAIL": "setter@voicecake.test",
+        }
+        completed = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "VoiceCake Call Console" / "voicecake-call-console" / "prepare_disposable_access_test.py"),
+                "--data-dir",
+                str(ROOT / "VoiceCake_Remote_Test"),
+                "--confirm-disposable",
+            ],
+            capture_output=True,
+            text=True,
+            env=environment,
+            check=False,
+        )
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("inside VoiceCake workspace", completed.stderr)
 
     def test_setter_is_denied_every_manager_or_owner_route(self):
         for (method, path), roles in self.app.API_ROUTE_ROLES.items():
@@ -273,6 +409,42 @@ class B1PermissionTests(unittest.TestCase):
         self.assertNotIn(str(self.app.DATA_ROOT), rendered)
         safe = self.app.setter_safe_payload({"recordingPath": str(self.app.RECORDINGS_DIR), "apiKey": "not-a-real-secret"})
         self.assertEqual(safe, {})
+
+    def test_remote_manager_config_is_redacted(self):
+        os.environ["VOICECAKE_LOCAL_DEV"] = "0"
+        try:
+            status, content, _ = self.request("GET", "/api/config", "manager-token")
+        finally:
+            os.environ["VOICECAKE_LOCAL_DEV"] = "1"
+        self.assertEqual(status, 200)
+        payload = json.loads(content)
+        rendered = json.dumps(payload)
+        self.assertNotIn("dataRoot", payload)
+        self.assertNotIn("databasePath", payload)
+        self.assertNotIn(str(self.app.DATA_ROOT), rendered)
+
+    def test_remote_manager_export_has_no_local_recording_path(self):
+        os.environ["VOICECAKE_LOCAL_DEV"] = "0"
+        try:
+            status, content, _ = self.request("GET", "/api/export/logs.csv", "manager-token")
+        finally:
+            os.environ["VOICECAKE_LOCAL_DEV"] = "1"
+        self.assertEqual(status, 200)
+        self.assertNotIn(str(self.app.RECORDINGS_DIR).encode("utf-8"), content)
+
+    def test_remote_console_csv_and_xlsx_exports_have_no_local_recording_path(self):
+        os.environ["VOICECAKE_LOCAL_DEV"] = "0"
+        try:
+            status, csv_content, _ = self.request("GET", "/api/export/console?type=logs&format=csv&range=all_time", "manager-token")
+            self.assertEqual(status, 200)
+            status, xlsx_content, _ = self.request("GET", "/api/export/console?type=logs&format=xlsx&range=all_time", "manager-token")
+        finally:
+            os.environ["VOICECAKE_LOCAL_DEV"] = "1"
+        self.assertEqual(status, 200)
+        self.assertNotIn(str(self.app.RECORDINGS_DIR).encode("utf-8"), csv_content)
+        workbook = self.app.load_workbook(io.BytesIO(xlsx_content), data_only=True)
+        rows = list(workbook["Logs"].iter_rows(values_only=True))
+        self.assertNotIn("recordingPath", rows[0])
 
     def test_z_owner_status_change_writes_audit_event(self):
         status, _, _ = self.request(

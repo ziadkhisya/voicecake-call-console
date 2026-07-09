@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import base64
 import csv
 import io
 import json
+import math
 import mimetypes
 import os
 import re
@@ -21,7 +23,7 @@ from email.utils import parsedate_to_datetime
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import parse_qs, quote, unquote, urlparse
 from xml.etree import ElementTree as ET
 
@@ -38,6 +40,14 @@ try:
     import requests
 except Exception:  # pragma: no cover - surfaced through transcription job errors
     requests = None
+
+try:
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+except Exception:  # pragma: no cover - hosted Access identity stays denied without this dependency
+    hashes = None
+    padding = None
+    rsa = None
 
 try:
     from google.oauth2 import service_account as google_service_account
@@ -167,9 +177,10 @@ API_ROUTE_ROLES: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/api/open-recording"): OWNER_ROLES,
 }
 
-# B1 remains local-only. B4 will install verified Cloudflare Access validation;
-# arbitrary request headers never become an identity.
+# Arbitrary request headers never become an identity. B4 configures this verifier
+# from Cloudflare Access team/AUD environment values; otherwise hosted identity denies.
 ACCESS_IDENTITY_VERIFIER: Any = None
+CLOUDFLARE_ACCESS_JWKS_CACHE_SECONDS = 300
 
 GATEKEEPER_OUTCOMES = {
     "gatekeeper",
@@ -472,6 +483,8 @@ def copy_tree_missing(source: Path, target: Path, report: list[dict[str, str]]) 
 
 def bootstrap_external_data_dir() -> None:
     DATA_ROOT.mkdir(parents=True, exist_ok=True)
+    if os.environ.get("VOICECAKE_DISABLE_LEGACY_BOOTSTRAP", "").strip().lower() in {"1", "true", "yes", "on"}:
+        return
     report: list[dict[str, str]] = []
 
     copy_file_if_missing(LEGACY_LEADS_PATH, LEADS_PATH, report)
@@ -1776,6 +1789,147 @@ def upsert_user(payload: dict[str, Any], actor: dict[str, Any]) -> dict[str, str
     return user_to_api(row)
 
 
+def base64url_decode(value: str) -> bytes:
+    if not value or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
+        raise ValueError("invalid base64url value")
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def fetch_cloudflare_access_jwks(url: str) -> dict[str, Any]:
+    if requests is None:
+        raise RuntimeError("requests dependency is unavailable")
+    response = requests.get(url, timeout=5)
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise ValueError("Cloudflare Access JWKS payload is invalid")
+    return payload
+
+
+class CloudflareAccessIdentityVerifier:
+    def __init__(
+        self,
+        team_domain: str,
+        audience: str,
+        fetch_jwks: Callable[[str], dict[str, Any]] = fetch_cloudflare_access_jwks,
+    ) -> None:
+        self.team_domain = team_domain.rstrip("/")
+        self.audience = audience
+        self.jwks_url = f"{self.team_domain}/cdn-cgi/access/certs"
+        self.fetch_jwks = fetch_jwks
+        self._keys: dict[str, dict[str, Any]] = {}
+        self._keys_expire_at = 0.0
+        self._lock = threading.Lock()
+
+    def _load_keys(self, force: bool = False) -> None:
+        with self._lock:
+            if not force and self._keys and time.time() < self._keys_expire_at:
+                return
+            payload = self.fetch_jwks(self.jwks_url)
+            keys = payload.get("keys")
+            if not isinstance(keys, list):
+                raise ValueError("Cloudflare Access JWKS is missing keys")
+            self._keys = {
+                str(key.get("kid")): key
+                for key in keys
+                if isinstance(key, dict) and str(key.get("kid") or "")
+            }
+            if not self._keys:
+                raise ValueError("Cloudflare Access JWKS has no usable keys")
+            self._keys_expire_at = time.time() + CLOUDFLARE_ACCESS_JWKS_CACHE_SECONDS
+
+    def _key_for(self, kid: str) -> dict[str, Any]:
+        self._load_keys()
+        with self._lock:
+            key = self._keys.get(kid)
+        if key:
+            return key
+        self._load_keys(force=True)
+        with self._lock:
+            key = self._keys.get(kid)
+        if not key:
+            raise ValueError("Cloudflare Access JWT key is unknown")
+        return key
+
+    def __call__(self, token: str) -> dict[str, Any]:
+        if hashes is None or padding is None or rsa is None:
+            raise RuntimeError("cryptography dependency is unavailable")
+        parts = token.split(".")
+        if len(parts) != 3:
+            raise ValueError("Cloudflare Access JWT is malformed")
+        header = json.loads(base64url_decode(parts[0]))
+        payload = json.loads(base64url_decode(parts[1]))
+        if not isinstance(header, dict) or not isinstance(payload, dict):
+            raise ValueError("Cloudflare Access JWT claims are invalid")
+        kid = str(header.get("kid") or "")
+        if header.get("alg") != "RS256" or not kid:
+            raise ValueError("Cloudflare Access JWT algorithm is invalid")
+        key = self._key_for(kid)
+        if key.get("kty") != "RSA" or key.get("alg") != "RS256" or key.get("use") != "sig":
+            raise ValueError("Cloudflare Access signing key is invalid")
+        try:
+            public_key = rsa.RSAPublicNumbers(
+                int.from_bytes(base64url_decode(str(key["e"])), "big"),
+                int.from_bytes(base64url_decode(str(key["n"])), "big"),
+            ).public_key()
+            public_key.verify(
+                base64url_decode(parts[2]),
+                f"{parts[0]}.{parts[1]}".encode("ascii"),
+                padding.PKCS1v15(),
+                hashes.SHA256(),
+            )
+        except Exception as exc:
+            raise ValueError("Cloudflare Access JWT signature is invalid") from exc
+        if payload.get("iss") != self.team_domain:
+            raise ValueError("Cloudflare Access JWT issuer is invalid")
+        audience = payload.get("aud")
+        audiences = audience if isinstance(audience, list) else [audience]
+        if self.audience not in audiences:
+            raise ValueError("Cloudflare Access JWT audience is invalid")
+        try:
+            expires_at = float(payload["exp"])
+            not_before = float(payload.get("nbf", 0))
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Cloudflare Access JWT time claims are invalid") from exc
+        if not math.isfinite(expires_at) or not math.isfinite(not_before):
+            raise ValueError("Cloudflare Access JWT time claims are invalid")
+        if expires_at <= time.time():
+            raise ValueError("Cloudflare Access JWT is expired")
+        if not_before > time.time():
+            raise ValueError("Cloudflare Access JWT is not active")
+        if not isinstance(payload.get("email"), str) or not payload["email"].strip():
+            raise ValueError("Cloudflare Access JWT email is missing")
+        return payload
+
+
+def cloudflare_access_team_domain() -> str:
+    raw = os.environ.get("VOICECAKE_ACCESS_TEAM_DOMAIN", "").strip().rstrip("/")
+    parsed = urlparse(raw)
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or not host.endswith(".cloudflareaccess.com")
+        or parsed.port is not None
+        or parsed.path not in {"", "/"}
+        or parsed.params
+        or parsed.query
+        or parsed.fragment
+    ):
+        return ""
+    return f"https://{host}"
+
+
+def configured_access_identity_verifier() -> CloudflareAccessIdentityVerifier | None:
+    team_domain = cloudflare_access_team_domain()
+    audience = os.environ.get("VOICECAKE_ACCESS_AUD", "").strip()
+    if not team_domain or not audience:
+        return None
+    return CloudflareAccessIdentityVerifier(team_domain, audience)
+
+
+ACCESS_IDENTITY_VERIFIER = configured_access_identity_verifier()
+
+
 def verified_access_email(headers: Any) -> str | None:
     token = str(headers.get("CF-Access-Jwt-Assertion") or "").strip()
     if not token or ACCESS_IDENTITY_VERIFIER is None:
@@ -1792,10 +1946,9 @@ def verified_access_email(headers: Any) -> str | None:
 
 
 def local_development_request(handler: Any) -> bool:
-    enabled = os.environ.get("VOICECAKE_LOCAL_DEV")
-    if enabled is not None and enabled.strip().lower() not in {"1", "true", "yes", "on"}:
+    if os.environ.get("VOICECAKE_LOCAL_DEV", "").strip().lower() not in {"1", "true", "yes", "on"}:
         return False
-    if enabled is None and os.environ.get("VOICECAKE_HOST", "127.0.0.1") not in {"127.0.0.1", "::1", "localhost"}:
+    if os.environ.get("VOICECAKE_HOST", "127.0.0.1") not in {"127.0.0.1", "::1", "localhost"}:
         return False
     if str(handler.client_address[0]) not in {"127.0.0.1", "::1", "localhost"}:
         return False
@@ -1812,7 +1965,7 @@ def setter_safe_payload(value: Any) -> Any:
         }
     if isinstance(value, list):
         return [setter_safe_payload(item) for item in value]
-    if isinstance(value, str) and (re.match(r"^[A-Za-z]:[\\\\/]", value) or value.startswith("\\\\")):
+    if isinstance(value, str) and re.search(r"(?:[A-Za-z]:[\\/]|\\\\)", value):
         return "[redacted]"
     return value
 
@@ -5805,7 +5958,7 @@ def convert_to_mp3(source: Path, target: Path) -> tuple[bool, str]:
     return True, ""
 
 
-def export_logs_csv() -> Path:
+def export_logs_csv(redact_paths: bool = False) -> Path:
     state = load_state()
     EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
     output = EXPORTS_DIR / f"voicecake_call_log_{local_stamp()}.csv"
@@ -5837,11 +5990,12 @@ def export_logs_csv() -> Path:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         for log in state.get("logs", []):
-            writer.writerow({field: log.get(field, "") for field in fields})
+            row = {field: log.get(field, "") for field in fields}
+            writer.writerow(setter_safe_payload(row) if redact_paths else row)
     return output
 
 
-def export_leads_csv(sheet_name: str = "") -> Path:
+def export_leads_csv(sheet_name: str = "", redact_paths: bool = False) -> Path:
     workbook_data = load_lead_workbook()
     state = load_state()
     lead_state = state.get("leadState", {})
@@ -5884,7 +6038,7 @@ def export_leads_csv(sheet_name: str = "") -> Path:
                         current.get("callbackAt", ""),
                         current.get("callbackTimezone", ""),
                         current.get("meetingAt", ""),
-                        current.get("recordingPath", ""),
+                        "" if redact_paths else current.get("recordingPath", ""),
                         current.get("notes", ""),
                     ]
                 )
@@ -5894,7 +6048,7 @@ def export_leads_csv(sheet_name: str = "") -> Path:
     return output
 
 
-def export_updated_xlsx() -> Path:
+def export_updated_xlsx(redact_paths: bool = False) -> Path:
     if Workbook is None:
         raise RuntimeError("openpyxl is unavailable.")
 
@@ -5940,7 +6094,7 @@ def export_updated_xlsx() -> Path:
                     current.get("callbackAt", ""),
                     current.get("callbackTimezone", ""),
                     current.get("meetingAt", ""),
-                    current.get("recordingPath", ""),
+                    "" if redact_paths else current.get("recordingPath", ""),
                     current.get("notes", ""),
                 ]
             )
@@ -6277,7 +6431,7 @@ def export_performance_csv_rows(performance: dict[str, Any]) -> list[dict[str, A
     return rows
 
 
-def export_console_bundle(query: dict[str, list[str]]) -> tuple[Path, str]:
+def export_console_bundle(query: dict[str, list[str]], redact_paths: bool = False) -> tuple[Path, str]:
     export_type = str(query.get("type", ["logs"])[0] or "logs").strip().lower()
     fmt = str(query.get("format", ["xlsx"])[0] or "xlsx").strip().lower()
     if export_type not in {"logs", "performance", "transcriptions", "analysis_pack", "everything"}:
@@ -6300,6 +6454,11 @@ def export_console_bundle(query: dict[str, list[str]]) -> tuple[Path, str]:
         if export_type in {"analysis_pack", "everything"}
         else []
     )
+    if redact_paths:
+        logs = setter_safe_payload(logs)
+        performance = setter_safe_payload(performance)
+        transcriptions = setter_safe_payload(transcriptions)
+        analysis_pack = setter_safe_payload(analysis_pack)
     period_label = str(query.get("range", ["today"])[0] or "today").replace("_", "-")
     EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -6316,6 +6475,8 @@ def export_console_bundle(query: dict[str, list[str]]) -> tuple[Path, str]:
         payload["transcriptions"] = transcriptions
     if export_type in {"analysis_pack", "everything"}:
         payload["analysisPack"] = analysis_pack
+    if redact_paths:
+        payload = setter_safe_payload(payload)
 
     label = safe_name(f"voicecake_{export_type}_{period_label}_{local_stamp()}", "voicecake_export")
     if fmt == "json":
@@ -6497,7 +6658,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
 
     def send_json(self, payload: Any, status: int = 200) -> None:
         user = getattr(self, "_request_user", None)
-        if user and user.get("role") == ROLE_SETTER:
+        if user and (user.get("role") == ROLE_SETTER or not local_development_request(self)):
             payload = setter_safe_payload(payload)
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -6740,7 +6901,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                         "text": row["transcript_text"] or "",
                         "segments": segments,
                     }
-                    if user["role"] == ROLE_SETTER:
+                    if user["role"] == ROLE_SETTER or not local_development_request(self):
                         payload = setter_safe_payload(payload)
                     filename = f"{Path(str(row['transcript_path'] or row['recording_file'] or row['id'])).stem}.json"
                     self.send_download_bytes(
@@ -6785,14 +6946,17 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 return
 
             if path == "/api/export/logs.csv":
-                output = export_logs_csv()
+                output = export_logs_csv(redact_paths=not local_development_request(self))
                 self.audit(user, "export_run", "export", "logs.csv")
                 self.send_file(output, "text/csv; charset=utf-8")
                 return
 
             if path == "/api/export/leads.csv":
                 try:
-                    output = export_leads_csv(str(query.get("sheet", [""])[0] or ""))
+                    output = export_leads_csv(
+                        str(query.get("sheet", [""])[0] or ""),
+                        redact_paths=not local_development_request(self),
+                    )
                 except FileNotFoundError as exc:
                     self.send_json({"error": str(exc)}, 404)
                     return
@@ -6801,7 +6965,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 return
 
             if path == "/api/export/updated.xlsx":
-                output = export_updated_xlsx()
+                output = export_updated_xlsx(redact_paths=not local_development_request(self))
                 self.audit(user, "export_run", "export", "updated.xlsx")
                 self.send_file(
                     output,
@@ -6811,7 +6975,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
 
             if path == "/api/export/console":
                 try:
-                    output, content_type = export_console_bundle(query)
+                    output, content_type = export_console_bundle(query, redact_paths=not local_development_request(self))
                 except ValueError as exc:
                     self.send_json({"error": str(exc)}, 400)
                     return
