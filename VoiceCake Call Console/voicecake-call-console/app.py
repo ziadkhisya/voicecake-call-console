@@ -2280,29 +2280,49 @@ def groq_transcribe(path: Path, settings: dict[str, Any]) -> tuple[str, list[dic
             data = {"model": current_model, "response_format": "verbose_json"}
             if language:
                 data["language"] = language
-            try:
-                with path.open("rb") as handle:
-                    response = requests.post(
-                        GROQ_TRANSCRIPTION_URL,
-                        headers={"Authorization": f"Bearer {api_key}"},
-                        data=data,
-                        files={"file": (path.name, handle, mimetypes.guess_type(path.name)[0] or "application/octet-stream")},
-                        timeout=180,
-                    )
-                if response.status_code == 429 and key_index < len(keys):
-                    errors.append(f"{current_model} key {key_index}: rate limited")
-                    continue
-                if response.status_code >= 400:
-                    errors.append(f"{current_model} key {key_index}: {response.status_code} {response.text[:300]}")
-                    continue
-                payload = response.json()
-                text = str(payload.get("text") or "")
-                segments = normalize_segments(payload.get("segments") or [])
-                return text, segments, "groq", current_model
-            except Exception as exc:
-                errors.append(f"{current_model} key {key_index}: {exc}")
-                continue
+            for attempt in range(1, 6):
+                try:
+                    with path.open("rb") as handle:
+                        response = requests.post(
+                            GROQ_TRANSCRIPTION_URL,
+                            headers={"Authorization": f"Bearer {api_key}"},
+                            data=data,
+                            files={"file": (path.name, handle, mimetypes.guess_type(path.name)[0] or "application/octet-stream")},
+                            timeout=180,
+                        )
+                    if response.status_code == 429 and attempt < 5:
+                        time.sleep(groq_retry_after_seconds(response))
+                        continue
+                    if response.status_code == 429 and key_index < len(keys):
+                        errors.append(f"{current_model} key {key_index}: rate limited")
+                        break
+                    if response.status_code >= 400:
+                        errors.append(f"{current_model} key {key_index}: {response.status_code} {response.text[:300]}")
+                        break
+                    payload = response.json()
+                    text = str(payload.get("text") or "")
+                    segments = normalize_segments(payload.get("segments") or [])
+                    return text, segments, "groq", current_model
+                except Exception as exc:
+                    errors.append(f"{current_model} key {key_index}: {exc}")
+                    break
     raise RuntimeError("; ".join(errors) or "Groq transcription failed.")
+
+
+def groq_retry_after_seconds(response: Any) -> float:
+    retry_header = ""
+    try:
+        retry_header = str(response.headers.get("Retry-After") or "").strip()
+    except Exception:
+        retry_header = ""
+    if retry_header:
+        seconds = float_or_none(retry_header)
+        if seconds is not None:
+            return max(1.0, min(seconds, 30.0))
+    match = re.search(r"try again in\s+(\d+(?:\.\d+)?)s", str(getattr(response, "text", "") or ""), re.IGNORECASE)
+    if match:
+        return max(1.0, min(float(match.group(1)), 30.0))
+    return 5.0
 
 
 def local_transcribe(path: Path, settings: dict[str, Any]) -> tuple[str, list[dict[str, Any]], str, str]:
