@@ -1605,7 +1605,7 @@ def default_transcription_settings() -> dict[str, Any]:
         "autoTranscribe": True,
         "transcribeAllRecordings": True,
         "provider": "groq",
-        "groqModel": "whisper-large-v3",
+        "groqModel": "whisper-large-v3-turbo",
         "groqApiKeys": [],
         "useLocalFallback": True,
         "localModel": "large-v3",
@@ -1683,7 +1683,7 @@ def save_transcription_settings(payload: dict[str, Any]) -> dict[str, Any]:
             merged["groqApiKeys"] = [key]
 
     merged["provider"] = merged.get("provider") if merged.get("provider") in {"groq", "local"} else "groq"
-    merged["groqModel"] = str(merged.get("groqModel") or "whisper-large-v3")
+    merged["groqModel"] = str(merged.get("groqModel") or "whisper-large-v3-turbo")
     merged["localModel"] = str(merged.get("localModel") or "large-v3")
     merged["language"] = str(merged.get("language") or "en").strip()
     min_duration = int_or_none(merged.get("minDurationSec"))
@@ -2269,35 +2269,39 @@ def groq_transcribe(path: Path, settings: dict[str, Any]) -> tuple[str, list[dic
     keys = [str(key).strip() for key in settings.get("groqApiKeys", []) if str(key).strip()]
     if not keys:
         raise RuntimeError("Groq API key is missing. Save a key in Transcription settings.")
-    model = str(settings.get("groqModel") or "whisper-large-v3")
+    model = str(settings.get("groqModel") or "whisper-large-v3-turbo")
+    models = [model]
+    if model != "whisper-large-v3-turbo":
+        models.append("whisper-large-v3-turbo")
     language = str(settings.get("language") or "").strip()
     errors: list[str] = []
-    for key_index, api_key in enumerate(keys, start=1):
-        data = {"model": model, "response_format": "verbose_json"}
-        if language:
-            data["language"] = language
-        try:
-            with path.open("rb") as handle:
-                response = requests.post(
-                    GROQ_TRANSCRIPTION_URL,
-                    headers={"Authorization": f"Bearer {api_key}"},
-                    data=data,
-                    files={"file": (path.name, handle, mimetypes.guess_type(path.name)[0] or "application/octet-stream")},
-                    timeout=180,
-                )
-            if response.status_code == 429 and key_index < len(keys):
-                errors.append(f"key {key_index}: rate limited")
+    for current_model in models:
+        for key_index, api_key in enumerate(keys, start=1):
+            data = {"model": current_model, "response_format": "verbose_json"}
+            if language:
+                data["language"] = language
+            try:
+                with path.open("rb") as handle:
+                    response = requests.post(
+                        GROQ_TRANSCRIPTION_URL,
+                        headers={"Authorization": f"Bearer {api_key}"},
+                        data=data,
+                        files={"file": (path.name, handle, mimetypes.guess_type(path.name)[0] or "application/octet-stream")},
+                        timeout=180,
+                    )
+                if response.status_code == 429 and key_index < len(keys):
+                    errors.append(f"{current_model} key {key_index}: rate limited")
+                    continue
+                if response.status_code >= 400:
+                    errors.append(f"{current_model} key {key_index}: {response.status_code} {response.text[:300]}")
+                    continue
+                payload = response.json()
+                text = str(payload.get("text") or "")
+                segments = normalize_segments(payload.get("segments") or [])
+                return text, segments, "groq", current_model
+            except Exception as exc:
+                errors.append(f"{current_model} key {key_index}: {exc}")
                 continue
-            if response.status_code >= 400:
-                errors.append(f"key {key_index}: {response.status_code} {response.text[:300]}")
-                continue
-            payload = response.json()
-            text = str(payload.get("text") or "")
-            segments = normalize_segments(payload.get("segments") or [])
-            return text, segments, "groq", model
-        except Exception as exc:
-            errors.append(f"key {key_index}: {exc}")
-            continue
     raise RuntimeError("; ".join(errors) or "Groq transcription failed.")
 
 

@@ -389,7 +389,7 @@ function applyTranscriptionSettings(settings) {
   recordingsEls.autoTranscribe.checked = Boolean(settings?.autoTranscribe);
   recordingsEls.transcribeAllRecordings.checked = settings?.transcribeAllRecordings !== false;
   recordingsEls.provider.value = settings?.provider || "groq";
-  recordingsEls.groqModel.value = settings?.groqModel || "whisper-large-v3";
+  recordingsEls.groqModel.value = settings?.groqModel || "whisper-large-v3-turbo";
   recordingsEls.minDuration.value = settings?.minDurationSec ?? 0;
   recordingsEls.localModel.value = settings?.localModel || "large-v3";
   recordingsEls.localFallback.checked = Boolean(settings?.useLocalFallback);
