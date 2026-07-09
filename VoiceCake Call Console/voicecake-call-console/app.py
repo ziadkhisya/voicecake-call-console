@@ -2332,6 +2332,13 @@ def local_transcription_available() -> bool:
         return False
 
 
+def transcription_failure_should_retry(error: str) -> bool:
+    text = str(error or "").lower()
+    if "model_permission_blocked_org" in text or "blocked at the organization level" in text:
+        return False
+    return True
+
+
 def normalize_segments(raw_segments: Any) -> list[dict[str, Any]]:
     segments: list[dict[str, Any]] = []
     if not isinstance(raw_segments, list):
@@ -2477,7 +2484,9 @@ def queue_transcription_backlog() -> None:
         job = jobs_by_log_id.get(str(log.get("id") or "")) or jobs.get(transcription_recording_key(log))
         status = str((job or {}).get("status") or "none")
         has_transcript = bool((job or {}).get("hasTranscript"))
-        if status in {"none", "skipped", "failed"} and not has_transcript:
+        error = str((job or {}).get("error") or "")
+        retryable = status != "failed" or transcription_failure_should_retry(error)
+        if status in {"none", "skipped", "failed"} and retryable and not has_transcript:
             try:
                 upsert_transcription_job_for_log(log, force=True)
             except Exception:
