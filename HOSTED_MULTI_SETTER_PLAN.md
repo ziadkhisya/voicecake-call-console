@@ -1,7 +1,9 @@
 # VoiceCake Hosted Multi-Setter Plan
 
 Date: 2026-07-09
-Status: planning baseline. No app code changed by this document.
+Status: architecture baseline. No app code changed by this document.
+
+Execution detail: [HOSTED_MULTI_SETTER_EXECUTION_PLAYBOOK.md](HOSTED_MULTI_SETTER_EXECUTION_PLAYBOOK.md).
 
 ## Direct Decision
 
