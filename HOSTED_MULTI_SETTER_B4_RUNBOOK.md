@@ -61,6 +61,8 @@ ngrok http 127.0.0.1:8766 --url https://<assigned-development-domain> --inspect=
 
 `--inspect=false` prevents ngrok from retaining HTTP login bodies, cookies, or replayable requests. Never use `0.0.0.0`, router port forwarding, a Quick Tunnel substitute, custom DNS, Cloudflare, desktop port `8765`, ngrok request inspection, or request replay for this test.
 
+Free ngrok endpoints can return an `ngrok-agent-ips` header that exposes origin public IP. Loopback binding still keeps VoiceCake port unexposed, but this remains fake-data test deployment only; do not treat free ngrok as production network isolation. See [ngrok browser-warning and origin-IP behavior](https://ngrok.com/abuse).
+
 ## Captured Remote Verification
 
 Do not invoke password-display helper through captured agent output. Run this before any persistent service or endpoint exists on `127.0.0.1:8766` or assigned domain. The opt-in runner creates its own fake accounts in memory, never prints credentials, starts exactly one inspection-disabled endpoint, then proves host-offline and ngrok-shutdown behavior before it exits.
