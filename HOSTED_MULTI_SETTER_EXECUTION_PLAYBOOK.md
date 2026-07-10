@@ -2,7 +2,9 @@
 
 Date: 2026-07-09
 
-Status: execution playbook. G0 business decisions remain pending. This is the operating document for future implementation conversations. It complements [HOSTED_MULTI_SETTER_PLAN.md](HOSTED_MULTI_SETTER_PLAN.md), which remains the architecture and infrastructure baseline.
+Status: B0-B7 historical execution playbook. B8 is governed by
+[HOSTED_MULTI_SETTER_B8_EXECUTION_PLAN.md](HOSTED_MULTI_SETTER_B8_EXECUTION_PLAN.md).
+This document remains authoritative for accepted B0-B7 behavior and history.
 
 ## 1. Outcome
 
@@ -580,35 +582,10 @@ Switch storage provider to local, stop new cloud uploads, retain R2 objects, and
 
 ## 16. Cloud-Native API Migration Batch: B8
 
-### Purpose
-
-Remove always-on local host only after role, storage, retention, and remote workflow are proven.
-
-### Go/No-Go Conditions
-
-Start B8 only when all are true:
-
-- B4 remote bridge stable for agreed observation window.
-- Permissions have no unresolved bypasses.
-- B5 manager metrics reconcile.
-- B6/B7 storage metadata and rollback path work.
-- Team volume fits known Cloudflare limits or paid-plan decision is approved.
-- API port scope is estimated from current route inventory.
-
-### Porting Strategy
-
-1. Define an API contract from current routes, not from UI guesses.
-2. Port one vertical slice at a time: identity -> campaigns/leads -> logs/follow-up -> recordings -> transcripts -> KPIs/Sheets sync.
-3. Map SQLite schema to D1 with explicit migration scripts and disposable test database.
-4. Use R2 for audio objects; never place audio blobs in D1.
-5. Replace filesystem paths with storage keys throughout affected routes.
-6. Choose queue/scheduled worker mechanism for transcription and retention; avoid long work in request handler.
-7. Run both routes against fake data until parity tests pass.
-8. Migrate real data only with backup, reconciliation report, explicit G4/G5 approval, and rollback window.
-
-### Non-Goal
-
-Do not move to Workers simply because it is available. The centralized protected bridge is successful product delivery, not a temporary failure.
+Superseded by
+[HOSTED_MULTI_SETTER_B8_EXECUTION_PLAN.md](HOSTED_MULTI_SETTER_B8_EXECUTION_PLAN.md).
+That document contains current architecture, capacity calculations, zero-dollar
+gates, B8.0-B8.7 batch contracts, live-data approvals, and completion evidence.
 
 ## 17. Permission Test Matrix
 
@@ -773,4 +750,6 @@ Current model-positioning references:
 
 ## 24. Immediate Next Action
 
-Current immediate action: complete B4-ngrok fake-data verification after G1 sign-in and G2 endpoint approval. Do not start Cloudflare publication, R2, D1, or a Worker port.
+Superseded. B0-B7 are accepted. Current immediate action is B8.0 contract and
+capacity baseline from
+[HOSTED_MULTI_SETTER_B8_EXECUTION_PLAN.md](HOSTED_MULTI_SETTER_B8_EXECUTION_PLAN.md).

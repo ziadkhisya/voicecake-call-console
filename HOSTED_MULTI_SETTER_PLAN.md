@@ -1,9 +1,10 @@
 # VoiceCake Hosted Multi-Setter Plan
 
 Date: 2026-07-09
-Status: B4 immediate bridge uses native sessions plus ngrok free HTTPS. Cloudflare deployment is cancelled until separately approved.
+Status: B0-B7 accepted. B8 Cloudflare-native migration is now the approved planning target; ngrok is rollback/test-only.
 
 Execution detail: [HOSTED_MULTI_SETTER_EXECUTION_PLAYBOOK.md](HOSTED_MULTI_SETTER_EXECUTION_PLAYBOOK.md).
+B8 authority: [HOSTED_MULTI_SETTER_B8_EXECUTION_PLAN.md](HOSTED_MULTI_SETTER_B8_EXECUTION_PLAN.md).
 
 ## Direct Decision
 
@@ -378,19 +379,12 @@ Remove or hard-gate before external access:
 
 ## What To Build Next
 
-Completed: B1 local role/endpoint gates, B2 campaign/recording ownership, and B3 role-aware UI.
+Completed: B0-B7, including roles, ownership, remote sessions, manager dashboard,
+retention, private R2 support, and end-to-end fake-data release smoke.
 
-Current authorized task: B4 fake-data ngrok verification only.
-
-> Publish protected current app through ngrok's assigned free HTTPS domain for a fake-data test setter after ngrok sign-in and exact public-endpoint approval.
-
-Keep origin loopback-only, native sessions enabled, Cloudflare compatibility disabled, and use disposable accounts/data.
-
-B5 and later remain future work:
-
-> Build manager dashboard/QA views after B4 acceptance.
-
-Do not start R2, D1, Workers, storage migration, transcription queue migration, or retention deletion in B4.
+Current next task: B8.0 contract and capacity baseline from
+[HOSTED_MULTI_SETTER_B8_EXECUTION_PLAN.md](HOSTED_MULTI_SETTER_B8_EXECUTION_PLAN.md).
+Do not resume ngrok capacity work or skip directly to live D1 migration.
 
 ## Sources Checked
 
