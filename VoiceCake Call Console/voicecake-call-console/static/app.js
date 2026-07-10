@@ -2398,9 +2398,11 @@ async function refreshPerformanceStats({ quiet = true } = {}) {
 
 function startLiveRefresh() {
   clearInterval(state.liveRefreshTimer);
+  if (isSetter()) return;
   state.liveRefreshTimer = setInterval(() => {
+    if (document.visibilityState !== "visible") return;
     refreshConsoleData().catch(() => {});
-  }, 15000);
+  }, 60000);
 }
 
 function render() {

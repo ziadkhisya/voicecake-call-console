@@ -49,6 +49,8 @@ def build_fixture_package(mode: str = "pbkdf2") -> dict[str, Any]:
         ("owner", "fixture-owner", "b8owner", "Disposable owner"),
         ("manager", "fixture-manager", "b8manager", "Disposable manager"),
         ("setter", "fixture-setter", "b8setter", "Disposable setter"),
+        ("setter2", "fixture-setter-2", "b8setter2", "Disposable setter two"),
+        ("setter3", "fixture-setter-3", "b8setter3", "Disposable setter three"),
         ("disabled", "fixture-disabled", "b8disabled", "Disposable disabled user"),
         ("attacker", "fixture-attacker", "b8attacker", "Disposable lockout target"),
     ]
@@ -58,10 +60,17 @@ def build_fixture_package(mode: str = "pbkdf2") -> dict[str, Any]:
         "DELETE FROM user_sessions WHERE id LIKE 'fixture-%';",
         "DELETE FROM auth_rate_limits;",
         "DELETE FROM audit_events WHERE id LIKE 'fixture-%';",
+        "DELETE FROM daily_kpi_aggregates WHERE campaign_id LIKE 'fixture-%';",
+        "DELETE FROM log_reviews WHERE log_id LIKE 'fixture-%';",
+        "DELETE FROM call_logs WHERE campaign_id LIKE 'fixture-%';",
+        "DELETE FROM lead_annotations WHERE lead_id LIKE 'fixture-%';",
+        "DELETE FROM lead_status WHERE lead_id LIKE 'fixture-%';",
+        "DELETE FROM campaign_leads WHERE campaign_id LIKE 'fixture-%';",
+        "DELETE FROM campaigns WHERE id LIKE 'fixture-%';",
     ]
     for key, user_id, username, display_name in users:
         password = secrets.token_urlsafe(24)
-        role = "setter" if key in {"disabled", "attacker"} else key
+        role = "setter" if key in {"setter", "setter2", "setter3", "disabled", "attacker"} else key
         status = "disabled" if key == "disabled" else "active"
         package["users"][key] = {
             "id": user_id,
@@ -90,6 +99,21 @@ def build_fixture_package(mode: str = "pbkdf2") -> dict[str, Any]:
             "status=excluded.status, updated_at=excluded.updated_at, username=excluded.username, "
             "credential_verifier=excluded.credential_verifier;"
         )
+
+    for index, setter_id in enumerate(("fixture-setter", "fixture-setter-2", "fixture-setter-3"), start=1):
+        campaign_id = f"fixture-campaign-{index}"
+        statements.append(
+            "INSERT INTO campaigns "
+            "(id, name, status, start_date, end_date, daily_target, total_target, filters_json, selected_count, created_at, updated_at, assigned_user_id) "
+            f"VALUES ({', '.join(sql(value) for value in (campaign_id, f'Disposable campaign {index}', 'active', now[:10], now[:10], 200, 600, '{}', 200, now, now, setter_id))});"
+        )
+        for lead_index in range(1, 201):
+            lead_id = f"fixture-lead-{index}-{lead_index}"
+            statements.append(
+                "INSERT INTO campaign_leads "
+                "(campaign_id, lead_id, sheet_name, row_number, business_name, phone, decision_maker_name, decision_maker_role, decision_makers_json, phone_type, priority_score, position, created_at) "
+                f"VALUES ({', '.join(sql(value) for value in (campaign_id, lead_id, 'Fixture', lead_index, f'Fixture business {index}-{lead_index}', f'+1555000{index}{lead_index}', 'Fixture contact', 'owner', '[]', 'mobile', 10 - lead_index, lead_index, now))});"
+            )
 
     expired_token = secrets.token_urlsafe(32)
     package["expiredSessionToken"] = expired_token

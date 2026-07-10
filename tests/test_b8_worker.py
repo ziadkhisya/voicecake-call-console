@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import http.client
 import importlib.util
 import json
@@ -31,6 +32,14 @@ FIXTURE_SPEC = importlib.util.spec_from_file_location(
 assert FIXTURE_SPEC and FIXTURE_SPEC.loader
 FIXTURES = importlib.util.module_from_spec(FIXTURE_SPEC)
 FIXTURE_SPEC.loader.exec_module(FIXTURES)
+B8_3_ROUTES = {
+    "GET /api/campaign-detail", "GET /api/campaign-leads", "GET /api/campaign-options", "GET /api/campaign-setters",
+    "GET /api/campaigns", "GET /api/export/console", "GET /api/export/leads.csv", "GET /api/export/logs.csv",
+    "GET /api/export/updated.xlsx", "GET /api/kpi-options", "GET /api/kpis", "GET /api/lead-detail", "GET /api/lead-history",
+    "GET /api/leads", "GET /api/leads-dashboard", "GET /api/logs", "GET /api/state", "POST /api/campaign-assignment",
+    "POST /api/campaign-preview", "POST /api/campaign-status", "POST /api/campaigns", "POST /api/lead-annotation",
+    "POST /api/lead-followup", "POST /api/lead-reset", "POST /api/log-review", "POST /api/logs",
+}
 
 
 class Client:
@@ -78,7 +87,7 @@ class Client:
         return set_cookie.split(";", 1)[0], elapsed_ms, set_cookie
 
 
-def acceptance(client: Client, package: dict[str, Any]) -> dict[str, Any]:
+def acceptance(client: Client, package: dict[str, Any], include_load: bool = True) -> dict[str, Any]:
     checks = 0
 
     def expect(condition: bool, message: str) -> None:
@@ -150,7 +159,7 @@ def acceptance(client: Client, package: dict[str, Any]) -> dict[str, Any]:
                 status, payload, _, _, _ = client.request(method, path, {} if method == "POST" else None, cookie)
                 expect(status == 403 and payload["code"] == "forbidden", f"role route failed: {role} {method} {path}")
         route_key = f"{method} {path}"
-        if route_key not in {"GET /api/config", "GET /api/users", "POST /api/users"}:
+        if route_key not in {"GET /api/config", "GET /api/users", "POST /api/users", *B8_3_ROUTES}:
             role = roles[0]
             status, payload, _, _, _ = client.request(
                 method, path, {} if method == "POST" else None, cookies[role]
@@ -201,6 +210,77 @@ def acceptance(client: Client, package: dict[str, Any]) -> dict[str, Any]:
     )
     expect(status == 429 and locked["code"] == "rate_limited", "lockout failed")
     expect(any(name.lower() == "retry-after" for name, _ in headers), "lockout omitted Retry-After")
+
+    setter2_cookie, _, _ = client.login(users["setter2"]["username"], users["setter2"]["password"])
+    setter3_cookie, _, _ = client.login(users["setter3"]["username"], users["setter3"]["password"])
+    scoped_cookies = {
+        "fixture-setter": setter_cookie,
+        "fixture-setter-2": setter2_cookie,
+        "fixture-setter-3": setter3_cookie,
+    }
+    for index, (setter_id, cookie) in enumerate(scoped_cookies.items(), start=1):
+        status, campaigns, _, _, _ = client.request("GET", "/api/campaigns", cookie=cookie)
+        expect(status == 200 and [row["assignedUserId"] for row in campaigns["campaigns"]] == [setter_id], f"setter {index} campaign scope failed")
+        campaign_id = f"fixture-campaign-{index}"
+        lead_id = f"fixture-lead-{index}-1"
+        status, created_log, _, _, _ = client.request(
+            "POST",
+            "/api/logs",
+            {"campaignId": campaign_id, "leadId": lead_id, "outcome": "pitched", "durationSec": 42, "setterUserId": "fixture-setter-2"},
+            cookie,
+        )
+        expect(status == 200 and created_log["log"]["setterUserId"] == setter_id, f"setter {index} identity was trusted from payload")
+        expect(all(key in created_log for key in ("lead", "campaignProgress", "kpiDelta", "nextWork", "state")), "mutation delta missing")
+        status, followup, _, _, _ = client.request(
+            "POST",
+            "/api/lead-followup",
+            {"campaignId": campaign_id, "leadId": lead_id, "callbackAt": "2030-01-01T09:00", "notes": "fixture callback", "updateNotes": True},
+            cookie,
+        )
+        expect(status == 200 and followup["lead"]["callbackAt"] == "2030-01-01T09:00", f"setter {index} follow-up failed")
+        status, denied, _, _, _ = client.request("GET", "/api/campaign-leads?campaignId=fixture-campaign-1", cookie=setter2_cookie if index != 2 else setter3_cookie)
+        expect(status == 403 and denied["code"] == "forbidden", "setter read another assignment")
+
+    def load_call(index: int, lead_index: int) -> int:
+        status, _, _, _, _ = client.request(
+            "POST",
+            "/api/logs",
+            {
+                "campaignId": f"fixture-campaign-{index}",
+                "leadId": f"fixture-lead-{index}-{lead_index}",
+                "outcome": ("callback", "resonated", "booked")[lead_index % 3],
+                "durationSec": 30 + lead_index % 31,
+            },
+            scoped_cookies[("fixture-setter", "fixture-setter-2", "fixture-setter-3")[index - 1]],
+        )
+        return status
+
+    if include_load:
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            statuses = list(executor.map(lambda pair: load_call(*pair), ((index, lead_index) for index in range(1, 4) for lead_index in range(2, 201))))
+        expect(statuses == [200] * 597, "D1 600-call workload failed")
+
+    status, own_logs, _, _, _ = client.request("GET", "/api/logs", cookie=setter_cookie)
+    expect(status == 200 and {row["setterUserId"] for row in own_logs["logs"]} == {"fixture-setter"}, "setter log scope failed")
+    status, manager_logs, _, _, _ = client.request("GET", "/api/logs", cookie=manager_cookie)
+    expect(status == 200 and {row["setterUserId"] for row in manager_logs["logs"]} >= set(scoped_cookies), "manager log scope failed")
+    status, reviewed, _, _, _ = client.request(
+        "POST", "/api/log-review", {"logId": manager_logs["logs"][0]["id"], "qaStatus": "good", "qaNotes": "fixture"}, manager_cookie
+    )
+    expect(status == 200 and reviewed["review"]["qaStatus"] == "good", "manager QA failed")
+    status, annotation, _, _, _ = client.request(
+        "POST", "/api/lead-annotation", {"leadId": "fixture-lead-1-1", "tags": ["fixture"], "priority": "high", "nextAction": "callback"}, manager_cookie
+    )
+    expect(status == 200 and annotation["annotation"]["tags"] == ["fixture"], "manager annotation failed")
+    status, kpis, _, _, _ = client.request("GET", "/api/kpis", cookie=manager_cookie)
+    expect(status == 200 and kpis["summary"]["totalCalls"] == (600 if include_load else 3), "manager daily KPI aggregate failed")
+    for path in ("/api/export/console", "/api/export/leads.csv", "/api/export/logs.csv", "/api/export/updated.xlsx"):
+        status, _, headers, raw, _ = client.request("GET", path, cookie=manager_cookie)
+        expect(status == 200 and raw.startswith(b'"') and any(name.lower() == "content-disposition" for name, _ in headers), f"manager export failed: {path}")
+    status, media, _, _, _ = client.request("GET", "/api/recordings", cookie=owner_cookie)
+    expect(status == 501 and media["code"] == "not_implemented", "B8.4 route did not remain explicit")
+    status, media_denied, _, _, _ = client.request("POST", "/api/recording-retention-cleanup", {}, cookie=setter_cookie)
+    expect(status == 403 and media_denied["code"] == "forbidden", "unauthorized B8.4 route did not fail closed")
 
     status, _, _, _, _ = client.request("POST", "/api/logout", cookie=manager_cookie)
     expect(status == 200, "logout failed")
@@ -340,7 +420,7 @@ def main() -> int:
         if not args.fixtures:
             raise SystemExit("--fixtures is required with --remote-url")
         package = json.loads(args.fixtures.read_text(encoding="utf-8"))
-        result = acceptance(Client(args.remote_url), package)
+        result = acceptance(Client(args.remote_url), package, include_load=False)
         print(json.dumps(result, sort_keys=True))
         return 0
     unittest.main(argv=[sys.argv[0], *remaining])

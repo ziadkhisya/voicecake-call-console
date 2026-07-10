@@ -20,7 +20,7 @@
     }
   ],
   "vars": {
-    "RELEASE": "b8.2-staging",
+    "RELEASE": "b8.3-staging",
     "CREDENTIAL_MODE": "hmac"
   },
   "observability": {

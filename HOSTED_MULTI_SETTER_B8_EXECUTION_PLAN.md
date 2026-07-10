@@ -1,7 +1,7 @@
 # VoiceCake B8 Cloud-Native Execution Plan
 
 Date: 2026-07-10
-Status: B8.0 contract/capacity baseline complete. B8.1 Worker foundation is next.
+Status: B8.3 relational workflow complete in disposable staging. B8.4 media storage is next.
 
 B8.0 evidence: [HOSTED_MULTI_SETTER_B8_BASELINE.md](HOSTED_MULTI_SETTER_B8_BASELINE.md).
 
@@ -414,6 +414,8 @@ mutation deltas.
 
 Acceptance: three concurrent fake setters remain isolated; manager/owner totals
 reconcile; 600-call load fits model; desktop/narrow UI passes.
+
+Status: complete on disposable staging. B8.4 remains explicitly unimplemented.
 
 ### B8.4 - R2, Queue, Retention
 
