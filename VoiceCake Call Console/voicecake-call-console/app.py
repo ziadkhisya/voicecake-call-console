@@ -2413,6 +2413,8 @@ def load_transcription_settings(*, masked: bool = False) -> dict[str, Any]:
             backup = TRANSCRIPTION_SETTINGS_PATH.with_suffix(f".broken-{local_stamp()}.json")
             shutil.copy2(TRANSCRIPTION_SETTINGS_PATH, backup)
     settings["groqApiKeys"] = [str(key).strip() for key in settings.get("groqApiKeys", []) if str(key).strip()]
+    if not settings["groqApiKeys"] and (environment_key := os.environ.get("VOICECAKE_GROQ_API_KEY", "").strip()):
+        settings["groqApiKeys"] = [environment_key]
     legacy_include_all = bool(settings.get("transcribeAllRecordings")) and int_or_none(stored_settings.get("settingsVersion")) is None
     settings["transcribeAllRecordings"] = False if legacy_include_all else bool(settings.get("transcribeAllRecordings", False))
     min_duration = int_or_none(settings.get("minDurationSec"))
@@ -7443,6 +7445,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
         if clean == "/":
             clean = "/index.html"
         page_paths = {
+            "/index.html": "index.html",
             "/leads": "leads.html",
             "/leads/": "leads.html",
             "/campaigns": "campaigns.html",

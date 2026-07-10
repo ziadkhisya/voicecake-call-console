@@ -309,8 +309,24 @@ class B4NativeSessionTests(unittest.TestCase):
                 else:
                     os.environ[name] = value
 
+    def test_transcription_credential_can_stay_in_environment(self):
+        previous = os.environ.get("VOICECAKE_GROQ_API_KEY")
+        try:
+            os.environ["VOICECAKE_GROQ_API_KEY"] = "disposable-environment-key"
+            settings = self.app.load_transcription_settings(masked=True)
+            self.assertEqual(settings["groqKeyCount"], 1)
+            self.assertNotIn("disposable-environment-key", settings["groqApiKeys"])
+        finally:
+            if previous is None:
+                os.environ.pop("VOICECAKE_GROQ_API_KEY", None)
+            else:
+                os.environ["VOICECAKE_GROQ_API_KEY"] = previous
+
     def test_setter_session_keeps_b1_b2_boundaries(self):
         cookie = self.login("setter1")
+        status, content, _ = self.request("GET", "/", headers={"Cookie": cookie})
+        self.assertEqual(status, 200)
+        self.assertIn(b"Call Console", content)
         status, _, _ = self.request("GET", "/api/config", headers={"Cookie": cookie})
         self.assertEqual(status, 200)
         status, _, _ = self.request("GET", "/api/export/logs.csv", headers={"Cookie": cookie})
