@@ -92,7 +92,16 @@ class B4NativeSessionTests(unittest.TestCase):
     @classmethod
     def start_ngrok_endpoint(cls):
         parsed = urlparse(cls.remote_url)
-        if parsed.scheme != "https" or not parsed.netloc or parsed.path not in {"", "/"}:
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.port is not None
+            or parsed.username
+            or parsed.password
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+        ):
             raise RuntimeError("VOICECAKE_TEST_NGROK_URL must be one exact https development URL.")
         ngrok = os.environ.get("VOICECAKE_TEST_NGROK_BIN") or shutil.which("ngrok")
         if not ngrok:

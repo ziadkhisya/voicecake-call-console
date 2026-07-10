@@ -660,9 +660,9 @@ This is an agent-operated runbook. Codex drives Chrome after G1; it pauses at G2
 ### Account And Endpoint
 
 1. Open signed-in ngrok dashboard in Chrome and inspect assigned free development domain read-only.
-2. Install ngrok locally; keep authtoken in ngrok's user config outside repository and never in app environment, source, or docs.
+2. Install ngrok locally, run `ngrok update`, and keep authtoken in ngrok's user config outside repository and never in app environment, source, or docs.
 3. Confirm isolated service binds only `127.0.0.1:8766` with `VOICECAKE_LOCAL_DEV=0` and a disposable data root.
-4. Before endpoint creation, present exact `https://<assigned>.ngrok-free.app`, loopback origin, fake-data scope, and expected reachability for one approval.
+4. Before endpoint creation, present exact `https://<assigned-development-domain>`, loopback origin, fake-data scope, and expected reachability for one approval.
 5. After approval, start one HTTPS endpoint to loopback only. Do not create Cloudflare resources or direct public port forwarding.
 
 ### Backend Identity

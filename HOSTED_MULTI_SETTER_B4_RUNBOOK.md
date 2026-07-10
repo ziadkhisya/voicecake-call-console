@@ -1,8 +1,10 @@
 # VoiceCake B4 ngrok Remote Test Runbook
 
-Status: native-session preflight. No Cloudflare resource, ngrok endpoint, public URL, payment change, or real data has been created or used.
+Status: native-session/ngrok runbook. Keep account-specific endpoint state out of Git; report it only in deployment handoff.
 
 Scope: current centralized Python app behind ngrok's assigned free HTTPS development domain. Use only isolated fake data and generated disposable accounts. Do not start R2, D1, Workers, storage migration, transcription migration, or retention deletion.
+
+Execution order: configure ngrok, run Captured Remote Verification with no persistent service or endpoint already using `127.0.0.1:8766` or assigned domain, then start persistent fake-data service only after harness exits. Harness owns and shuts down its temporary service/endpoint.
 
 ## Boundary
 
@@ -31,7 +33,9 @@ $testRoot = Join-Path $env:LOCALAPPDATA 'VoiceCake\VoiceCake_Remote_Test'
 
 The command makes the sole initial password display in its own console. Do not redirect, save, paste into chat, or commit that output. Generated passwords are never placed in SQLite plaintext, audit events, app logs, config, or Git.
 
-Start only isolated test service:
+For an agent-run endpoint that remains online after automated verification, replace `--show-one-time-passwords` with `--discard-one-time-passwords`. That mode deliberately leaves disposable accounts unusable by humans and prints no credentials.
+
+After Captured Remote Verification succeeds, start only isolated persistent test service:
 
 ```powershell
 $env:VOICECAKE_DATA_DIR = $testRoot
@@ -46,25 +50,25 @@ $env:VOICECAKE_PORT = '8766'
 
 ## ngrok Setup And Gate
 
-1. Sign into one free ngrok account in Chrome. Inspect assigned development domain read-only. This task targets an auto-assigned `*.ngrok-free.app` domain; if account has a different suffix, stop before endpoint creation and report it.
-2. Install ngrok from official ngrok instructions. Store account authtoken only with ngrok's `config add-authtoken` flow in its user config outside repository. Never write it into `voicecake-ngrok.env`, app scripts, source, or chat; do not retain it in copied command history.
+1. Sign into one free ngrok account in Chrome. Inspect assigned development domain read-only and use its exact hostname only after endpoint approval.
+2. Install ngrok from official ngrok instructions, then run `ngrok update` before endpoint startup. Store account authtoken only with ngrok's `config add-authtoken` flow in its user config outside repository. Never write it into `voicecake-ngrok.env`, app scripts, source, or chat; do not retain it in copied command history.
 3. Before starting any public endpoint, ask exactly one approval question with assigned HTTPS URL, loopback origin `127.0.0.1:8766`, isolated fake-data root, and expected public reachability.
 4. Only after approval, start one endpoint against exact assigned URL:
 
 ```powershell
-ngrok http 127.0.0.1:8766 --url https://<assigned>.ngrok-free.app --inspect=false
+ngrok http 127.0.0.1:8766 --url https://<assigned-development-domain> --inspect=false
 ```
 
 `--inspect=false` prevents ngrok from retaining HTTP login bodies, cookies, or replayable requests. Never use `0.0.0.0`, router port forwarding, a Quick Tunnel substitute, custom DNS, Cloudflare, desktop port `8765`, ngrok request inspection, or request replay for this test.
 
 ## Captured Remote Verification
 
-Do not invoke password-display helper through captured agent output. The opt-in test runner creates its own fake accounts in memory, never prints credentials, starts exactly one inspection-disabled endpoint, then proves host-offline and ngrok-shutdown behavior before it exits.
+Do not invoke password-display helper through captured agent output. Run this before any persistent service or endpoint exists on `127.0.0.1:8766` or assigned domain. The opt-in runner creates its own fake accounts in memory, never prints credentials, starts exactly one inspection-disabled endpoint, then proves host-offline and ngrok-shutdown behavior before it exits.
 
 Run only after G2 approval:
 
 ```powershell
-$env:VOICECAKE_TEST_NGROK_URL = 'https://<assigned>.ngrok-free.app'
+$env:VOICECAKE_TEST_NGROK_URL = 'https://<assigned-development-domain>'
 $env:VOICECAKE_TEST_NGROK_PORT = '8766'
 $env:VOICECAKE_TEST_NGROK_BIN = 'C:\Path\To\ngrok.exe'
 & "C:\Users\lakhs\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe" `
@@ -102,14 +106,15 @@ Official references: [ngrok pricing and limits](https://ngrok.com/docs/pricing-l
 3. If login fails, confirm account is active in owner-only Users page. Reset password to revoke existing sessions; do not weaken cookie, hash, or rate-limit checks.
 4. If an authtoken might be exposed, revoke and replace it in ngrok dashboard first, then stop endpoint and remove local user-level config. Never commit or archive token material.
 5. Remove disposable test root manually only after sign-off. Never overwrite or restore live `VoiceCake_Data` from it.
+6. If ngrok returns `ERR_NGROK_121`, run `ngrok update`, verify `ngrok version`, then restart only the approved endpoint. Do not upgrade plan or change billing to bypass an agent-version requirement.
 
 ## Resource Ledger
 
-Fill only after public-endpoint approval:
+Keep exact account-specific values out of Git. Record them only in final deployment report or local operator handoff after public-endpoint approval:
 
 | Resource | Value | State |
 | --- | --- | --- |
-| ngrok account | `<not inspected>` | Awaiting sign-in. |
-| Assigned development domain | `<none yet>` | Read-only inspection after sign-in. |
-| Public endpoint | `<none yet>` | Requires exact approval. |
-| Loopback origin | `127.0.0.1:8766` | Planned fake-data service only. |
+| ngrok account | `<outside Git>` | Inspect through Chrome only. |
+| Assigned development domain | `<outside Git>` | Read-only dashboard value. |
+| Public endpoint | `<outside Git>` | Requires exact approval. |
+| Loopback origin | `127.0.0.1:8766` | Fake-data service only. |

@@ -36,13 +36,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Prepare isolated fake VoiceCake data for an ngrok test.")
     parser.add_argument("--data-dir", required=True, type=Path)
     parser.add_argument("--confirm-disposable", action="store_true")
-    parser.add_argument("--show-one-time-passwords", action="store_true")
+    password_mode = parser.add_mutually_exclusive_group(required=True)
+    password_mode.add_argument("--show-one-time-passwords", action="store_true")
+    password_mode.add_argument("--discard-one-time-passwords", action="store_true")
     args = parser.parse_args()
     data_dir = args.data_dir.expanduser().resolve()
     if not args.confirm_disposable or data_dir.name.lower() != "voicecake_remote_test":
         raise SystemExit("Refusing to write. Use an empty directory named VoiceCake_Remote_Test with --confirm-disposable.")
-    if not args.show_one_time_passwords:
-        raise SystemExit("Refusing to create unusable accounts. Add --show-one-time-passwords for the initial console display.")
     try:
         data_dir.relative_to(WORKSPACE_ROOT)
     except ValueError:
@@ -95,9 +95,12 @@ def main() -> None:
         conn.commit()
 
     print(f"Disposable VoiceCake ngrok test data prepared at {data_dir}.")
-    print("Initial one-time passwords. Do not redirect, save, or paste this output:")
-    for username, _, _ in DISPOSABLE_ACCOUNTS:
-        print(f"{username}: {accounts[username]['password']}")
+    if args.show_one_time_passwords:
+        print("Initial one-time passwords. Do not redirect, save, or paste this output:")
+        for username, _, _ in DISPOSABLE_ACCOUNTS:
+            print(f"{username}: {accounts[username]['password']}")
+    else:
+        print("Initial one-time passwords were intentionally discarded for non-interactive endpoint verification.")
 
 
 if __name__ == "__main__":
