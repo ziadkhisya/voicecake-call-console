@@ -19,6 +19,7 @@ VoiceCake Call Console/voicecake-call-console_repo_*/
 **/VoiceCake_Remote_Test/
 VoiceCake Call Console/voicecake-call-console/voicecake-access.env
 VoiceCake Call Console/voicecake-call-console/voicecake-ngrok.env
+VoiceCake Call Console/voicecake-call-console/voicecake-r2.env
 VoiceCake Call Console/voicecake-call-console/ngrok.yml
 VoiceCake Call Console/voicecake-call-console/ngrok.yaml
 **/ngrok.yml

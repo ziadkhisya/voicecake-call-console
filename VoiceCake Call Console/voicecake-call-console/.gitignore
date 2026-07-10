@@ -18,6 +18,7 @@ recordings/*
 **/google_transcript_sheets_sync.json
 **/transcription_settings.json
 voicecake-ngrok.env
+voicecake-r2.env
 ngrok.yml
 ngrok.yaml
 **/.ngrok2/

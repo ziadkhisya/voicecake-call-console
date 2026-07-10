@@ -108,6 +108,8 @@ NS_REL = {"r": "http://schemas.openxmlformats.org/package/2006/relationships"}
 NS_DOC_REL = {"r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships"}
 
 SCHEMA_VERSION = "5"
+R2_STORAGE_PROVIDER = "r2"
+R2_OBJECT_KEY_PATTERN = re.compile(r"recordings/\d{4}-\d{2}-\d{2}/[a-f0-9]{32}\.[a-z0-9]{1,8}")
 DB_INIT_LOCK = threading.Lock()
 DB_READY = False
 WORKBOOK_CACHE_LOCK = threading.Lock()
@@ -2758,6 +2760,7 @@ def insert_call_log(payload: dict[str, Any], actor: dict[str, Any] | None = None
                 conn.execute("UPDATE recording_uploads SET log_id = ? WHERE id = ?", (log["id"], recording_id))
         conn.commit()
     if inserted and log.get("recordingPath"):
+        maybe_upload_recording_to_r2(log, actor)
         try:
             upsert_transcription_job_for_log(log)
         except Exception:
@@ -2846,6 +2849,185 @@ def local_recording_path_from_key(object_key: str) -> Path:
     if not path_is_inside(target, root):
         raise PermissionError("Recording object key is outside the recordings folder.")
     return target
+
+
+def r2_recording_storage_enabled() -> bool:
+    return os.environ.get("VOICECAKE_RECORDING_STORAGE", "local").strip().lower() == R2_STORAGE_PROVIDER
+
+
+def r2_storage_config() -> dict[str, str]:
+    account_id = os.environ.get("VOICECAKE_R2_ACCOUNT_ID", "").strip()
+    bucket = os.environ.get("VOICECAKE_R2_BUCKET", "").strip()
+    access_key_id = os.environ.get("VOICECAKE_R2_ACCESS_KEY_ID", "").strip()
+    secret_access_key = os.environ.get("VOICECAKE_R2_SECRET_ACCESS_KEY", "").strip()
+    endpoint = os.environ.get("VOICECAKE_R2_ENDPOINT", "").strip().rstrip("/")
+    if not endpoint and account_id:
+        endpoint = f"https://{account_id}.r2.cloudflarestorage.com"
+    parsed = urlparse(endpoint)
+    if not account_id or not bucket or not access_key_id or not secret_access_key:
+        raise RuntimeError("R2 storage credentials are not configured.")
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.path not in {"", "/"}:
+        raise RuntimeError("R2 storage endpoint is invalid.")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,62}[a-z0-9]", bucket):
+        raise RuntimeError("R2 bucket name is invalid.")
+    return {
+        "bucket": bucket,
+        "accessKeyId": access_key_id,
+        "secretAccessKey": secret_access_key,
+        "endpoint": endpoint,
+        "host": parsed.netloc,
+    }
+
+
+def r2_object_key(recording: sqlite3.Row, path: Path) -> str:
+    suffix = re.sub(r"[^a-z0-9]", "", path.suffix.lower())[:8] or "bin"
+    digest = hashlib.sha256(str(recording["id"]).encode("utf-8")).hexdigest()[:32]
+    object_key = f"recordings/{datetime.now(timezone.utc).strftime('%Y-%m-%d')}/{digest}.{suffix}"
+    if not R2_OBJECT_KEY_PATTERN.fullmatch(object_key):
+        raise ValueError("R2 recording object key is invalid.")
+    return object_key
+
+
+def r2_signed_request(
+    method: str,
+    object_key: str,
+    *,
+    payload: bytes = b"",
+    content_type: str = "",
+    range_header: str = "",
+    stream: bool = False,
+) -> Any:
+    if requests is None:
+        raise RuntimeError("R2 storage requires the requests package.")
+    if not R2_OBJECT_KEY_PATTERN.fullmatch(object_key):
+        raise ValueError("R2 recording object key is invalid.")
+    config = r2_storage_config()
+    now = datetime.now(timezone.utc)
+    amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+    date_stamp = now.strftime("%Y%m%d")
+    payload_hash = hashlib.sha256(payload).hexdigest()
+    headers = {
+        "host": config["host"],
+        "x-amz-content-sha256": payload_hash,
+        "x-amz-date": amz_date,
+    }
+    if content_type:
+        headers["content-type"] = content_type
+    if range_header:
+        headers["range"] = range_header
+    canonical_headers = "".join(f"{name}:{' '.join(value.split())}\n" for name, value in sorted(headers.items()))
+    signed_headers = ";".join(sorted(headers))
+    canonical_uri = "/" + quote(f"{config['bucket']}/{object_key}", safe="/-_.~")
+    canonical_request = "\n".join(
+        [method.upper(), canonical_uri, "", canonical_headers, signed_headers, payload_hash]
+    )
+    credential_scope = f"{date_stamp}/auto/s3/aws4_request"
+    string_to_sign = "\n".join(
+        ["AWS4-HMAC-SHA256", amz_date, credential_scope, hashlib.sha256(canonical_request.encode("utf-8")).hexdigest()]
+    )
+    signing_key = hmac.new(("AWS4" + config["secretAccessKey"]).encode("utf-8"), date_stamp.encode("utf-8"), hashlib.sha256).digest()
+    for value in ("auto", "s3", "aws4_request"):
+        signing_key = hmac.new(signing_key, value.encode("utf-8"), hashlib.sha256).digest()
+    signature = hmac.new(signing_key, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
+    headers["authorization"] = (
+        "AWS4-HMAC-SHA256 "
+        f"Credential={config['accessKeyId']}/{credential_scope}, SignedHeaders={signed_headers}, Signature={signature}"
+    )
+    try:
+        return requests.request(
+            method.upper(),
+            f"{config['endpoint']}{canonical_uri}",
+            data=payload if method.upper() == "PUT" else None,
+            headers=headers,
+            timeout=60,
+            stream=stream,
+        )
+    except requests.RequestException as exc:
+        raise RuntimeError("R2 request failed.") from exc
+
+
+def upload_recording_to_r2(path: Path, object_key: str) -> None:
+    payload = path.read_bytes()
+    response = r2_signed_request(
+        "PUT",
+        object_key,
+        payload=payload,
+        content_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream",
+    )
+    try:
+        if not 200 <= response.status_code < 300:
+            raise RuntimeError("R2 upload failed.")
+    finally:
+        response.close()
+
+
+def delete_recording_from_r2(object_key: str) -> None:
+    response = r2_signed_request("DELETE", object_key)
+    try:
+        if not 200 <= response.status_code < 300:
+            raise RuntimeError("R2 delete failed.")
+    finally:
+        response.close()
+
+
+def maybe_upload_recording_to_r2(log: dict[str, Any], actor: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    if not r2_recording_storage_enabled():
+        return None
+    path = Path(str(log.get("recordingPath") or "")).resolve()
+    if not path.exists() or not path.is_file():
+        return None
+    try:
+        with db_connect() as conn:
+            recording = ensure_recording_object_for_log(conn, log)
+            if not recording or recording["storage_provider"] == R2_STORAGE_PROVIDER:
+                return db_recording_object_to_api(recording)
+            object_key = r2_object_key(recording, path)
+        upload_recording_to_r2(path, object_key)
+    except (FileNotFoundError, OSError, PermissionError, RuntimeError, ValueError):
+        with db_connect() as conn:
+            recording = ensure_recording_object_for_log(conn, log)
+            if recording:
+                write_audit_event(
+                    conn,
+                    str((actor or {}).get("id") or "") or None,
+                    "recording_r2_upload_failed",
+                    "recording_object",
+                    recording["id"],
+                    {"provider": R2_STORAGE_PROVIDER, "reason": "upload_failed"},
+                )
+                conn.commit()
+                return db_recording_object_to_api(recording)
+        return None
+
+    with db_connect() as conn:
+        now = utc_now()
+        conn.execute(
+            """
+            UPDATE recording_objects
+            SET storage_provider = ?, object_key = ?, mime_type = ?, size_bytes = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                R2_STORAGE_PROVIDER,
+                object_key,
+                mimetypes.guess_type(path.name)[0] or "application/octet-stream",
+                path.stat().st_size,
+                now,
+                recording["id"],
+            ),
+        )
+        updated = conn.execute("SELECT * FROM recording_objects WHERE id = ?", (recording["id"],)).fetchone()
+        if updated:
+            write_audit_event(
+                conn,
+                str((actor or {}).get("id") or "") or None,
+                "recording_r2_uploaded",
+                "recording_object",
+                updated["id"],
+                {"provider": R2_STORAGE_PROVIDER, "objectKey": object_key, "sizeBytes": int(updated["size_bytes"] or 0)},
+            )
+        conn.commit()
+    return db_recording_object_to_api(updated)
 
 
 def db_recording_object_to_api(row: sqlite3.Row | None) -> dict[str, Any]:
@@ -3054,7 +3236,7 @@ def retention_cleanup_candidates(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(
         """
         SELECT * FROM recording_objects
-        WHERE storage_provider = 'local'
+        WHERE storage_provider IN ('local', 'r2')
           AND retention_status = 'delete_pending'
           AND delete_after <> ''
           AND delete_after <= ?
@@ -3092,15 +3274,24 @@ def recording_retention_cleanup(actor: dict[str, Any], *, dry_run: bool, confirm
         if dry_run:
             return report
         for recording in candidates:
-            try:
-                target = local_recording_path_from_key(recording["object_key"])
-                removed, bytes_freed, reason = safe_unlink(str(target), RECORDINGS_DIR)
-            except (OSError, PermissionError) as exc:
-                removed, bytes_freed, reason = False, 0, str(exc)
+            target: Path | None = None
+            if recording["storage_provider"] == R2_STORAGE_PROVIDER:
+                try:
+                    delete_recording_from_r2(str(recording["object_key"] or ""))
+                    removed, bytes_freed, reason = True, int(recording["size_bytes"] or 0), ""
+                except (RuntimeError, ValueError) as exc:
+                    removed, bytes_freed, reason = False, 0, str(exc)
+            else:
+                try:
+                    target = local_recording_path_from_key(recording["object_key"])
+                    removed, bytes_freed, reason = safe_unlink(str(target), RECORDINGS_DIR)
+                except (OSError, PermissionError) as exc:
+                    removed, bytes_freed, reason = False, 0, str(exc)
             if not removed:
                 report["skipped"].append({"id": recording["id"], "objectKey": recording["object_key"], "reason": reason})
                 continue
-            cleanup_empty_parents(str(target), RECORDINGS_DIR)
+            if target:
+                cleanup_empty_parents(str(target), RECORDINGS_DIR)
             now = utc_now()
             conn.execute(
                 """
@@ -6466,15 +6657,24 @@ def recordings_payload(user: dict[str, Any] | None = None) -> dict[str, Any]:
     }
 
 
-def resolve_recording_request(query: dict[str, list[str]]) -> Path:
+def resolve_recording_request(query: dict[str, list[str]]) -> tuple[str, Path | str, Path | None]:
     requested_id = query.get("id", [""])[0]
     requested_path = query.get("path", [""])[0]
 
     if requested_id:
         ensure_database()
         with db_connect() as conn:
-            recording = conn.execute("SELECT object_key FROM recording_objects WHERE log_id = ?", (requested_id,)).fetchone()
+            recording = conn.execute("SELECT * FROM recording_objects WHERE log_id = ?", (requested_id,)).fetchone()
             row = conn.execute("SELECT recording_path FROM call_logs WHERE id = ?", (requested_id,)).fetchone()
+        if recording and recording["retention_status"] == "deleted":
+            raise FileNotFoundError("Recording was deleted by retention policy.")
+        if recording and recording["storage_provider"] == R2_STORAGE_PROVIDER:
+            fallback: Path | None = None
+            if row and row["recording_path"]:
+                candidate = Path(row["recording_path"]).resolve()
+                if path_is_inside(candidate, RECORDINGS_DIR.resolve()) and candidate.exists() and candidate.is_file():
+                    fallback = candidate
+            return R2_STORAGE_PROVIDER, str(recording["object_key"]), fallback
         if recording and recording["object_key"]:
             target = local_recording_path_from_key(recording["object_key"])
         elif row and row["recording_path"]:
@@ -6491,7 +6691,7 @@ def resolve_recording_request(query: dict[str, list[str]]) -> Path:
         raise PermissionError("Recording is outside the recordings folder.")
     if not target.exists() or not target.is_file():
         raise FileNotFoundError("Recording file was not found.")
-    return target
+    return "local", target, None
 
 
 def safe_unlink(path_text: str, allowed_root: Path) -> tuple[bool, int, str]:
@@ -6553,6 +6753,12 @@ def delete_recordings_payload(payload: dict[str, Any], actor: dict[str, Any] | N
                 skipped.append({"id": recording_id, "path": recording_path, "reason": "missing path"})
                 continue
             recording = ensure_recording_object_for_log(conn, db_log_to_api(row)) if row else None
+            if recording and recording["storage_provider"] == R2_STORAGE_PROVIDER:
+                try:
+                    delete_recording_from_r2(str(recording["object_key"] or ""))
+                except (RuntimeError, ValueError) as exc:
+                    skipped.append({"id": recording_id, "path": recording_path, "reason": str(exc)})
+                    continue
 
             removed, bytes_freed, reason = safe_unlink(recording_path, RECORDINGS_DIR)
             if not removed:
@@ -7734,7 +7940,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                     if not self.require_owned_log(user, recording_id):
                         return
                 try:
-                    recording_path = resolve_recording_request(query)
+                    provider, recording_source, fallback_path = resolve_recording_request(query)
                 except ValueError as exc:
                     self.send_json({"error": str(exc)}, 400)
                     return
@@ -7744,7 +7950,17 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                 except FileNotFoundError as exc:
                     self.send_json({"error": str(exc)}, 404)
                     return
-                self.send_recording_audio(recording_path)
+                if provider == R2_STORAGE_PROVIDER:
+                    try:
+                        self.send_r2_recording_audio(str(recording_source))
+                    except (FileNotFoundError, RuntimeError, ValueError):
+                        if not fallback_path:
+                            self.send_json({"error": "Recording is temporarily unavailable."}, 503)
+                            return
+                        self.audit(user, "recording_r2_playback_fallback", "recording", recording_id)
+                        self.send_recording_audio(fallback_path)
+                    return
+                self.send_recording_audio(recording_source)
                 return
 
             if path == "/api/export/logs.csv":
@@ -7843,6 +8059,27 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                     break
                 self.wfile.write(chunk)
                 remaining -= len(chunk)
+
+    def send_r2_recording_audio(self, object_key: str) -> None:
+        response = r2_signed_request("GET", object_key, range_header=self.headers.get("Range", ""), stream=True)
+        try:
+            if response.status_code == 404:
+                raise FileNotFoundError("Recording file was not found.")
+            if response.status_code not in {200, 206}:
+                raise RuntimeError("R2 playback failed.")
+            self.send_response(response.status_code)
+            self.send_header("Content-Type", response.headers.get("Content-Type") or "application/octet-stream")
+            self.send_header("Accept-Ranges", "bytes")
+            for name in ("Content-Length", "Content-Range"):
+                if response.headers.get(name):
+                    self.send_header(name, response.headers[name])
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            for chunk in response.iter_content(1024 * 1024):
+                if chunk:
+                    self.wfile.write(chunk)
+        finally:
+            response.close()
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
