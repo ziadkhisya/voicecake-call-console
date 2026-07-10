@@ -10140,3 +10140,139 @@ html.vc-nav-collapsed .console-v2-shell {
     border-right: 0;
   }
 }
+
+/* Native-session login and owner-only account controls. */
+.vc-login-body {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 24px;
+}
+
+.vc-login-shell {
+  width: min(100%, 430px);
+}
+
+.vc-login-card,
+.vc-users-card {
+  border: 1px solid var(--line-dark);
+  border-radius: var(--radius);
+  background: var(--dark-panel);
+  box-shadow: var(--shadow-soft);
+  padding: 26px;
+}
+
+.vc-login-card > p,
+.vc-one-time-password p,
+.vc-users-status,
+.vc-user-row > p {
+  color: var(--muted-on-dark);
+  line-height: 1.55;
+}
+
+.vc-login-mark {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  margin-bottom: 18px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--ink-on-dark);
+  font-family: var(--mono);
+  font-weight: 900;
+}
+
+.vc-login-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 24px;
+}
+
+.vc-form-error {
+  margin: 0;
+  color: #ffae9d;
+  font-weight: 750;
+}
+
+.vc-users-shell {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+
+.vc-users-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.vc-users-card {
+  display: grid;
+  gap: 14px;
+}
+
+.vc-one-time-password {
+  align-content: start;
+  border-color: rgba(185, 239, 111, 0.42);
+}
+
+.vc-one-time-password code {
+  display: block;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line-dark);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink-on-dark);
+  padding: 12px;
+}
+
+.vc-users-list-card {
+  min-width: 0;
+}
+
+.vc-users-list {
+  display: grid;
+  gap: 12px;
+}
+
+.vc-user-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) minmax(150px, 1.3fr) repeat(3, minmax(110px, 1fr)) auto;
+  gap: 10px;
+  align-items: end;
+  border-top: 1px solid var(--line-dark);
+  padding-top: 14px;
+}
+
+.vc-user-row .action-row {
+  justify-content: flex-end;
+}
+
+@media (max-width: 1040px) {
+  .vc-users-grid,
+  .vc-user-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .vc-user-row .action-row {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 620px) {
+  .vc-login-body {
+    padding: 14px;
+  }
+
+  .vc-login-card,
+  .vc-users-card {
+    padding: 18px;
+  }
+
+  .vc-users-grid,
+  .vc-user-row {
+    grid-template-columns: 1fr;
+  }
+}

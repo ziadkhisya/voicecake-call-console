@@ -208,6 +208,21 @@ class B1PermissionTests(unittest.TestCase):
         status, _, _ = self.request("GET", "/api/config")
         self.assertEqual(status, 200)
 
+    def test_local_manager_fallback_is_explicit_and_limited(self):
+        original_role = os.environ.get("VOICECAKE_LOCAL_DEV_ROLE")
+        os.environ["VOICECAKE_LOCAL_DEV_ROLE"] = "manager"
+        try:
+            status, content, _ = self.request("GET", "/api/config")
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(content)["user"]["role"], "manager")
+            status, _, _ = self.request("GET", "/api/users")
+            self.assertEqual(status, 403)
+        finally:
+            if original_role is None:
+                os.environ.pop("VOICECAKE_LOCAL_DEV_ROLE", None)
+            else:
+                os.environ["VOICECAKE_LOCAL_DEV_ROLE"] = original_role
+
     def test_remote_mode_disables_loopback_owner_fallback(self):
         os.environ["VOICECAKE_LOCAL_DEV"] = "0"
         try:
@@ -327,22 +342,17 @@ class B1PermissionTests(unittest.TestCase):
             os.environ.pop("VOICECAKE_DISABLE_LEGACY_BOOTSTRAP", None)
 
     def test_disposable_fixture_rejects_workspace_data_root(self):
-        environment = os.environ | {
-            "VOICECAKE_TEST_OWNER_EMAIL": "owner@voicecake.test",
-            "VOICECAKE_TEST_MANAGER_EMAIL": "manager@voicecake.test",
-            "VOICECAKE_TEST_SETTER_EMAIL": "setter@voicecake.test",
-        }
         completed = subprocess.run(
             [
                 sys.executable,
-                str(ROOT / "VoiceCake Call Console" / "voicecake-call-console" / "prepare_disposable_access_test.py"),
+                str(ROOT / "VoiceCake Call Console" / "voicecake-call-console" / "prepare_disposable_ngrok_test.py"),
                 "--data-dir",
                 str(ROOT / "VoiceCake_Remote_Test"),
                 "--confirm-disposable",
+                "--show-one-time-passwords",
             ],
             capture_output=True,
             text=True,
-            env=environment,
             check=False,
         )
         self.assertNotEqual(completed.returncode, 0)
@@ -447,11 +457,19 @@ class B1PermissionTests(unittest.TestCase):
         self.assertNotIn("recordingPath", rows[0])
 
     def test_z_owner_status_change_writes_audit_event(self):
+        status, content, _ = self.request(
+            "POST",
+            "/api/users",
+            "owner-token",
+            {"action": "create", "username": "setter3", "displayName": "Setter Three", "role": "setter"},
+        )
+        self.assertEqual(status, 200)
+        user_id = json.loads(content)["user"]["id"]
         status, _, _ = self.request(
             "POST",
             "/api/users",
             "owner-token",
-            {"email": "setter2@voicecake.test", "displayName": "Setter Two", "role": "setter", "status": "disabled"},
+            {"action": "update", "id": user_id, "status": "disabled"},
         )
         self.assertEqual(status, 200)
         with self.app.db_connect() as conn:

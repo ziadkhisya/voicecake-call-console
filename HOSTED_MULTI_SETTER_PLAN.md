@@ -1,7 +1,7 @@
 # VoiceCake Hosted Multi-Setter Plan
 
 Date: 2026-07-09
-Status: architecture baseline. No app code changed by this document.
+Status: B4 immediate bridge uses native sessions plus ngrok free HTTPS. Cloudflare deployment is cancelled until separately approved.
 
 Execution detail: [HOSTED_MULTI_SETTER_EXECUTION_PLAYBOOK.md](HOSTED_MULTI_SETTER_EXECUTION_PLAYBOOK.md).
 
@@ -9,7 +9,7 @@ Execution detail: [HOSTED_MULTI_SETTER_EXECUTION_PLAYBOOK.md](HOSTED_MULTI_SETTE
 
 Best path is two-step, not one giant rewrite.
 
-1. Production-quality bridge: keep current Python app centralized, add app-level users/roles/audit, then publish it behind Cloudflare Tunnel plus Cloudflare Access. Setters get a URL and login, no source code, no app folder, no `VoiceCake_Data`. Access can be revoked.
+1. Immediate test bridge: keep current Python app centralized, use native username/password sessions, then publish isolated fake data through ngrok's assigned free HTTPS development domain. Setters get a URL and login, no app folder or `VoiceCake_Data`. Owner can disable or reset accounts.
 2. Cloud-native target: move API and storage to Cloudflare Pages/Workers, D1, R2, and Workers AI once the role model and manager/setter workflow are stable.
 
 Reason: current app is a local Python `ThreadingHTTPServer` with local SQLite/filesystem state. Cloudflare Workers will not run this backend unchanged. A full Cloudflare-native move means porting API, persistence, file storage, background jobs, and parts of transcription flow.
@@ -32,7 +32,7 @@ Observed code and docs:
 - Transcripts: transcription jobs in SQLite, transcript text stored in DB and TXT output files under `VoiceCake_Data/transcripts/YYYY-MM-DD/`
 - Sync: Google Sheets sync for KPI tables and transcript tables
 - Campaigns: already exist in SQLite, with `campaigns` and `campaign_leads`
-- Auth/roles: not present yet
+- Auth/roles: B1-B3 backend role/ownership gates; B4 native username/password sessions, owner-only account controls, and local loopback fallback
 
 Important existing endpoint risk before external access:
 
@@ -76,8 +76,8 @@ Current app on one trusted machine or small server:
 
 ```text
 Setter browser
-  -> Cloudflare Access login
-  -> Cloudflare Tunnel
+  -> ngrok free HTTPS dev domain
+  -> VoiceCake native username/password session
   -> centralized VoiceCake Python app
   -> VoiceCake_Data SQLite/filesystem
 ```
@@ -94,7 +94,7 @@ Pros:
 - Fastest safe path.
 - Almost no infrastructure rewrite.
 - Source code stays private.
-- Access revoke is immediate.
+- Owner disable/reset revokes native sessions.
 - Current workflow keeps working.
 
 Cons:
@@ -102,14 +102,14 @@ Cons:
 - Host machine must stay on and online.
 - Not truly cloud-native.
 - Local disk remains central storage.
-- Need in-app roles before external users touch it.
+- Use existing B1-B4 role/session controls before external users touch it.
 - Need backups because one machine holds live data.
 
 Quality bar for Route A:
 
-- Remotely managed Cloudflare Tunnel, not a temporary quick tunnel.
-- Cloudflare Access deny-by-default.
-- Backend token validation or tunnel-side Access protection.
+- ngrok assigned HTTPS development domain, never raw port forwarding.
+- VoiceCake server-side password hashes, Secure/HttpOnly sessions, logout, and login rate limiting.
+- Owner-only internal account create/reset/disable flow; no real email requirement.
 - App-level users table and role checks.
 - All setter writes tagged with user id/email.
 - Backup before exposing real data.
@@ -223,7 +223,9 @@ Add first:
 
 - `users`
   - `id`
-  - `email`
+  - `username`
+  - `email` optional reserved `.test` label only during B4 fake testing
+  - `password_hash`
   - `display_name`
   - `role`: `owner`, `manager`, `setter`
   - `status`: `active`, `disabled`
@@ -309,7 +311,7 @@ Remove or hard-gate before external access:
 
 1. Add auth identity layer while still local.
    - Local dev owner fallback for `127.0.0.1`.
-   - Cloudflare Access JWT/email support for tunneled requests.
+   - Native username/password sessions for remote requests; Cloudflare verifier optional only.
    - `current_user()` helper.
    - Disabled users rejected server-side.
 
@@ -328,10 +330,10 @@ Remove or hard-gate before external access:
    - recording/transcription rows inherit setter id.
    - KPIs can group by setter.
 
-5. Publish current app behind Cloudflare Access and Tunnel.
-   - Use a real domain route, not TryCloudflare quick tunnel.
-   - Deny by default.
-   - Invite partner plus one test setter.
+5. Publish isolated fake-data service through ngrok free assigned HTTPS domain.
+   - Use only account-assigned development domain; no custom DNS or Cloudflare resources.
+   - Bind origin to `127.0.0.1` and test native login/disable/logout behavior.
+   - Invite only disposable test accounts.
    - Run test calls with fake data first.
 
 6. Add manager dashboard views.
@@ -365,7 +367,7 @@ Remove or hard-gate before external access:
 
 - Source code remains private GitHub only.
 - Setters never receive repo, zip, app folder, database, or secrets.
-- Cloudflare Access policy deny by default.
+- Native sessions deny by default: missing, invalid, unknown, disabled, and rate-limited login requests receive no app access.
 - App backend still checks role on every API route.
 - Do not trust hidden UI controls as security.
 - No service account JSON in browser.
@@ -376,26 +378,19 @@ Remove or hard-gate before external access:
 
 ## What To Build Next
 
-First build task should be:
+Completed: B1 local role/endpoint gates, B2 campaign/recording ownership, and B3 role-aware UI.
 
-> Add local user/role model and protect manager-only endpoints, with local owner fallback and Cloudflare Access JWT/email support.
+Current authorized task: B4 fake-data ngrok verification only.
 
-Why first:
+> Publish protected current app through ngrok's assigned free HTTPS domain for a fake-data test setter after ngrok sign-in and exact public-endpoint approval.
 
-- It directly solves source/access control concern.
-- It is required for both tunnel route and cloud-native route.
-- It keeps current app working.
-- It avoids premature storage/provider rewrite.
+Keep origin loopback-only, native sessions enabled, Cloudflare compatibility disabled, and use disposable accounts/data.
 
-Second build task:
+B5 and later remain future work:
 
-> Add campaign assignment to setter and make Console/Logs/Recordings/KPIs role-aware.
+> Build manager dashboard/QA views after B4 acceptance.
 
-Third build task:
-
-> Publish protected current app through Cloudflare Access + Tunnel for a fake-data test setter.
-
-Only after those should R2/D1/Workers migration begin.
+Do not start R2, D1, Workers, storage migration, transcription queue migration, or retention deletion in B4.
 
 ## Sources Checked
 
@@ -410,6 +405,9 @@ Only after those should R2/D1/Workers migration begin.
 - Cloudflare Quick Tunnels limits: https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/
 - Cloudflare Workers AI pricing: https://developers.cloudflare.com/workers-ai/platform/pricing/
 - Cloudflare Workers AI Whisper: https://developers.cloudflare.com/workers-ai/models/whisper/
+- ngrok pricing and limits: https://ngrok.com/docs/pricing-limits/
+- ngrok development domains: https://ngrok.com/docs/universal-gateway/domains/
+- ngrok free browser warning: https://ngrok.com/docs/errors/err_ngrok_6024/
 - Supabase billing/free limits: https://supabase.com/docs/guides/platform/billing-on-supabase
 - Supabase project pausing: https://supabase.com/docs/guides/platform/free-project-pausing
 - MDN `getDisplayMedia`: https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia

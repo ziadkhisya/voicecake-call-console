@@ -12,8 +12,8 @@ First usable release:
 
 ```text
 Setter browser
-  -> Cloudflare Access
-  -> Cloudflare Tunnel
+  -> ngrok assigned free HTTPS development domain
+  -> VoiceCake native username/password session
   -> centralized current Python app
   -> local SQLite/filesystem data on trusted host
 ```
@@ -38,7 +38,7 @@ Do not merge these releases into one rewrite. First release proves secure roles,
 - No setter receives repository access, a zip handoff, application folder, SQLite file, local data folder, service-account JSON, or provider secret.
 - Backend authorization is mandatory. Hidden UI controls are never authorization.
 - Every destructive operation is auditable and every database migration has a restorable backup.
-- Temporary Cloudflare Quick Tunnels are never a production route.
+- B4 creates no Cloudflare resources. Do not expose a raw local port; ngrok is the only approved public bridge.
 - Existing live data is never used for a public-access test. Use fake, disposable test data and test accounts first.
 
 ## 3. Current-State Contract
@@ -53,7 +53,7 @@ These are implementation facts, not assumptions:
 - Browser recorder uploads to `/api/recordings`; backend converts uploaded audio to MP3 and saves it locally.
 - Transcription job state is in SQLite; transcripts also have local text/JSON artifacts.
 - Existing Google Sheets KPI and transcript sync remain important integration points.
-- Current app has no user identity, role model, or permission gate.
+- B1-B3 now provide role/ownership enforcement. B4 adds native remote sessions and isolated ngrok publication only.
 
 Before an implementation batch, confirm current source with CCE and then open only source files CCE identifies. Do not treat this document, Graphify output, or a previous conversation as a substitute for current source inspection.
 
@@ -97,27 +97,27 @@ Goal: Codex executes work; human input is limited to identity, business decision
 - Inspect code, write code, run tests, create local backups, update safe documentation, commit, and push.
 - Create database schema migrations and verify migration/rollback on a disposable copy.
 - Build role-aware UI and backend permission tests.
-- Operate signed-in Cloudflare pages through Chrome after access is available.
-- Create Access application, policies, tunnel configuration, DNS route, and test identities after action-time approval.
+- Operate signed-in ngrok pages through Chrome after access is available.
+- Inspect assigned ngrok development domain after sign-in and start one public endpoint only after action-time approval.
 - Validate remote route, denied access, disabled user, assigned campaign flow, recordings, transcripts, and Sheets sync with fake data.
 
 ### Human Supplies Or Confirms
 
 | Gate | Human action | Why it remains a gate |
 | --- | --- | --- |
-| G0: business choices | Confirm initial owner/manager/setter emails, allowed identity method, test campaign mapping, retention thresholds, and whether manager exports are allowed | Product policy, not code inference |
-| G1: account sign-in | Sign into Cloudflare/Google and enter one-time codes when asked | Account authentication cannot be inferred or bypassed |
-| G2: public route | Approve exact hostname, Access policy, and DNS/Tunnel publication | Changes public reachability and permissions |
+| G0: business choices | Confirm initial username roles, test campaign mapping, retention thresholds, and whether manager exports are allowed | Product policy, not code inference |
+| G1: account sign-in | Sign into ngrok/Google and enter one-time codes when asked | Account authentication cannot be inferred or bypassed |
+| G2: public route | Approve exact assigned ngrok HTTPS URL and loopback origin publication | Changes public reachability |
 | G3: billing | Approve any paid plan, payment method, or spend limit | External financial commitment |
 | G4: production data | Approve move from fake data to real setter/real campaign | Real business-data exposure |
 | G5: destructive action | Approve bulk delete, permanent data purge, or irreversible provider migration | Prevents accidental data loss |
 | G6: CAPTCHA | Confirm whether Codex should solve a presented CAPTCHA | Browser safety requirement |
 
-At a gate, Codex asks one exact question: action, target account/site, data affected, and expected outcome. Human responds once; Codex performs remaining clicks and verification. Human should not need to manually navigate Cloudflare.
+At a gate, Codex asks one exact question: action, target account/site, data affected, and expected outcome. Human responds once; Codex performs remaining clicks and verification.
 
 ### Chrome And Computer Use
 
-- Use Chrome control for Cloudflare and other web accounts because it uses existing logged-in browser state.
+- Use Chrome control for ngrok and other web accounts because it uses existing logged-in browser state.
 - At start of a browser batch, verify Chrome extension connection; availability can change between conversations.
 - Prefer provider API/CLI when it is already authenticated and materially safer or more deterministic.
 - Use Computer Use only when a necessary native desktop surface cannot be completed through Chrome or CLI.
@@ -127,7 +127,7 @@ At a gate, Codex asks one exact question: action, target account/site, data affe
 
 ### Default Choice
 
-Use GPT-5.6 Terra with `Very High` reasoning for a normal cross-file implementation batch. Use `High` for small, contained fixes or failing-test follow-ups. Use `Ultra` only for security design/review, Cloudflare publication, or architecture decisions crossing backend, frontend, data, and deployment.
+Use GPT-5.6 Terra with `Very High` reasoning for a normal cross-file implementation batch. Use `High` for small, contained fixes or failing-test follow-ups. Use `Ultra` only for security design/review, public endpoint publication, or architecture decisions crossing backend, frontend, data, and deployment.
 
 Use GPT-5.5 Extra High only as optional independent review before first real-data rollout. It is a second opinion, not the daily implementation model.
 
@@ -139,7 +139,7 @@ Public OpenAI guidance names Sol as strongest and Terra as balanced, with perfor
 | --- | --- | --- |
 | CCE retrieval, code orientation, one-file test fix | Terra High | Enough reasoning; avoid overspending |
 | Role model, schema migration, permission checks, role-aware UI | Terra Very High | Shared contracts across frontend/backend/data |
-| Access/Tunnel policy, public exposure, migration design, final security review | Terra Ultra | Cross-cutting risk justifies extra deliberation |
+| Native session policy, public exposure, migration design, final security review | Terra Ultra | Cross-cutting risk justifies extra deliberation |
 | Independent go-live audit | GPT-5.5 Extra High or Terra Ultra | Diversity or highest available review |
 
 Do not use Ultra merely because it exists. Ultra is a deliberate escalation, not an always-on setting.
@@ -153,9 +153,9 @@ Use every available tool where it creates signal. Do not use tools ceremonially.
 | CCE | Every non-trivial implementation batch | `session_recall`, targeted `context_search`, exact `expand_chunk`, then record decision/code area | Query first; source only relevant functions; retain standard compression |
 | Graphify | Architecture, dependencies, caller/data-flow questions when `graphify-out/graph.json` exists | `graphify query`; use `path` or `explain` when tracing one relationship | Use small query budgets; do not rebuild graph for routine edits |
 | Ponytail | Every code/design decision | Reuse current patterns, standard library, native platform behavior, smallest safe diff | No speculative framework, one-off abstraction, or dependency |
-| Chrome control | Existing logged-in web account, Cloudflare, OAuth, browser verification | Inspect visible state, configure, verify exact success signal | One focused task/session; avoid repeated broad DOM dumps |
+| Chrome control | Existing logged-in web account, ngrok, OAuth, browser verification | Inspect visible state, configure, verify exact success signal | One focused task/session; avoid repeated broad DOM dumps |
 | Computer Use | Native UI required and Chrome/CLI cannot perform task | Minimal, visible operation | Use only as fallback |
-| Agent Reach + official docs | Current provider limits, changing Cloudflare/OpenAI facts, unfamiliar external service | Fetch official source before designing against a limit | Search narrowly; cite primary docs; do not research repeatedly |
+| Agent Reach + official docs | Current provider limits, changing ngrok/OpenAI facts, unfamiliar external service | Fetch official source before designing against a limit | Search narrowly; cite primary docs; do not research repeatedly |
 | Git | Every safe batch completion | status, pull before edit, verify stage, commit, push | One intentional commit per complete batch |
 | Browser/local tests | Any user-facing or permission-sensitive change | Test exact changed flow and forbidden flow | Focus on affected page/endpoints, not broad manual retest |
 
@@ -199,12 +199,12 @@ Create a reliable starting point before auth or migration work. No public URL an
 
 ### Human Gate
 
-G0: provide initial emails/names and confirm role policy:
+G0: provide initial username roles and confirm role policy:
 
-- owner email(s)
-- manager email(s)
-- first test setter email
-- chosen initial identity source: Cloudflare Access email identity
+- owner username
+- manager username
+- first test setter username
+- chosen initial identity source: VoiceCake-native username/password session
 - first test campaign and fake data source
 - retention defaults
 - whether managers may export
@@ -234,7 +234,7 @@ Add identity, role enforcement, disabled-user rejection, and audit trail while a
 
 Add minimal SQLite tables/columns:
 
-- `users(id, email, display_name, role, status, created_at, updated_at)`
+- `users(id, username, email, password_hash, display_name, role, status, created_at, updated_at)`
 - `audit_events(id, actor_user_id, event_type, target_type, target_id, detail_json, created_at)`
 - `campaigns.assigned_user_id` nullable initially
 - `call_logs.setter_user_id` nullable for preexisting rows
@@ -247,16 +247,16 @@ Use a one-user-per-campaign column first. Do not create a join table until share
 1. Add idempotent schema migration in `ensure_database()`.
 2. Add a small `current_user()` boundary:
    - local loopback owner fallback only in local development;
-   - tunneled request identity from verified Cloudflare Access data;
-   - no unverified email header trust;
-   - disabled or unknown external identity rejected.
+   - remote request identity from a server-side native session;
+   - no unverified email/header trust;
+   - disabled, unknown, missing, invalid, or rate-limited credentials rejected.
 3. Add `require_role()` / `require_assigned_campaign()` helpers close to request handling.
 4. Gate every route before loading data or opening local file paths.
 5. Redact local filesystem paths from setter-safe configuration and payloads.
 6. Write audit events for user creation/disable, role change, assignment, export, settings changes, and destructive action.
 7. Preserve current local owner workflow so development is not locked out.
 
-### Explicitly Gate Before Tunnel Exposure
+### Explicitly Gate Before Public Exposure
 
 - `/api/config`
 - local folder/open-recording actions
@@ -406,52 +406,50 @@ Make centralized current app accessible to invited users without distributing co
 
 B1-B3 acceptance complete using fake data. No exception.
 
-### Cloudflare Configuration
+### Native Session And ngrok Configuration
 
-1. Create or choose Cloudflare Zero Trust organization.
-2. Create self-hosted Access application for exact VoiceCake hostname.
-3. Set deny-by-default policy.
-4. Add only approved test identities/email domain rule.
-5. Create named, remotely managed Cloudflare Tunnel on trusted host.
-6. Route exact hostname to local application service.
-7. Bind Cloudflare Access identity validation to backend request handling according to chosen verification method.
-8. Use HTTPS hostname. Do not expose local port directly to Internet.
-9. Ensure host starts/restarts application and Tunnel intentionally; document service recovery.
+1. Create only internal disposable username accounts: `owner`, `manager`, `setter1`, `setter2`, and `setter3`; optional labels use `.test` only.
+2. Hash passwords server-side, issue Secure/HttpOnly/`SameSite=Strict` session cookies, support logout, and rate-limit failed login attempts.
+3. Bind isolated fake-data service to `127.0.0.1:8766`; never forward desktop port `8765`.
+4. Sign into free ngrok account and inspect its assigned development domain read-only.
+5. Install/configure ngrok with credentials outside Git and use exact assigned HTTPS development URL.
+6. Start only one approved `ngrok http 127.0.0.1:8766 --url https://<assigned-domain> --inspect=false` endpoint; inspection/replay must stay off because login bodies contain passwords.
+7. Do not create Cloudflare zone, DNS, Access, Tunnel, R2, D1, or Workers resources.
 
 ### Human Gates
 
-- G1: sign in to Cloudflare and complete one-time auth.
-- G2: approve exact hostname, Access policy, and DNS/Tunnel publication after Codex presents them.
+- G1: sign in to ngrok and complete one-time auth.
+- G2: approve exact assigned HTTPS URL and publication from `127.0.0.1:8766` after Codex presents them.
 - G3: approve any plan/payment change if free tier does not cover selected service.
 
 ### Fake-Data Remote Test Script
 
 | Scenario | Expected result |
 | --- | --- |
-| unknown email opens hostname | Cloudflare Access denied |
-| approved test setter opens hostname | Access allowed, setter app scope only |
-| disabled in-app user opens hostname | app denies use even if Access allows login |
+| unknown username opens URL | native login denies without account enumeration |
+| approved fake setter signs in | setter app scope only |
+| disabled in-app user signs in or reuses a session | app denies before data access |
 | setter calls protected endpoint directly | backend denies |
 | manager opens app | manager operations available |
-| test setter removed from Access policy | access revoked |
-| Tunnel host offline | clear operational failure; no alternate local-data exposure |
+| owner disables test setter | session revoked and future login denied |
+| ngrok host/agent offline | clear operational failure; no alternate local-data exposure |
 
 ### Operational Requirements
 
 - Host machine remains on, online, patched, and backed up.
-- Document host restart, app restart, tunnel restart, and backup verification.
-- Never use a temporary TryCloudflare URL for real setters.
-- Record Access policy and hostname in safe docs, never tunnel credentials.
+- Document host restart, app restart, ngrok restart, and backup verification.
+- Acknowledge ngrok free browser warning manually; do not bypass it in app code.
+- Record approved URL and non-secret endpoint status in safe docs, never authtoken material.
 
 ### Acceptance
 
 - A remote test setter performs complete fake call logging flow.
-- Access revocation works at Cloudflare and disabled-user level.
+- Owner disable/reset revocation works at native-session level.
 - No source, raw local path, secret, or unauthorized recording is visible remotely.
 
 ### Rollback
 
-Remove test identity from Access policy or disable Access application route. Keep local app available to owner. Do not delete Tunnel before preserving configuration/recovery notes.
+Stop ngrok endpoint. Keep local desktop app available to owner and preserve non-secret recovery notes.
 
 ### Commit
 
@@ -655,44 +653,36 @@ Test both direct API calls and browser UI. The direct API test is the security t
 - Preserve evidence of failed migration; do not delete logs, backups, or cloud objects to make status look clean.
 - Document exact restore command/procedure in batch handoff before production migration.
 
-## 19. Cloudflare Runbook
+## 19. ngrok Runbook
 
-This is an agent-operated runbook. Codex drives Chrome after G1; it pauses only at G2/G3 or another listed gate.
+This is an agent-operated runbook. Codex drives Chrome after G1; it pauses at G2/G3 or another listed gate.
 
-### Access Application
+### Account And Endpoint
 
-1. Open Cloudflare Zero Trust in signed-in Chrome.
-2. Create self-hosted application for exact production hostname.
-3. Add deny-by-default policy model with explicit allow rule for approved identities.
-4. Set session duration appropriate to operations; do not use a permanent broad bypass.
-5. Verify unapproved identity receives denial before tunnel work is considered complete.
-
-### Tunnel
-
-1. Create named remote-managed tunnel, not quick tunnel.
-2. Install/run connector on trusted host using provider-recommended method.
-3. Route hostname to VoiceCake local service only.
-4. Confirm no direct public port forward exists.
-5. Document restart/recovery procedure without embedding connector token.
+1. Open signed-in ngrok dashboard in Chrome and inspect assigned free development domain read-only.
+2. Install ngrok locally; keep authtoken in ngrok's user config outside repository and never in app environment, source, or docs.
+3. Confirm isolated service binds only `127.0.0.1:8766` with `VOICECAKE_LOCAL_DEV=0` and a disposable data root.
+4. Before endpoint creation, present exact `https://<assigned>.ngrok-free.app`, loopback origin, fake-data scope, and expected reachability for one approval.
+5. After approval, start one HTTPS endpoint to loopback only. Do not create Cloudflare resources or direct public port forwarding.
 
 ### Backend Identity
 
-1. Validate Cloudflare Access identity artifact server-side according to official validation guidance.
-2. Map verified email to active local `users` row.
-3. Reject missing, invalid, unknown, or disabled identity.
-4. Do not accept arbitrary browser header/email as proof of identity.
+1. Authenticate native username/password against scrypt hashes; never require deliverable email.
+2. Persist only session-token hashes; set Secure, HttpOnly, `SameSite=Strict` cookies and provide logout.
+3. Reject missing, invalid, unknown, disabled, and rate-limited users before route data access.
+4. Owner-only user controls create/reset/disable internal accounts; password response is one-time only and never audited.
 
 ### Production Switch
 
 Before G4 approval, present:
 
-- hostname
-- exact allow policy
-- test identities
+- assigned ngrok URL
+- loopback-only origin confirmation
+- fake disposable usernames only
 - backup status
 - permission-test result
 - fake-data remote test result
-- rollback switch
+- ngrok-stop rollback switch
 - expected host uptime responsibility
 
 ## 20. Observability And Operations
@@ -700,7 +690,7 @@ Before G4 approval, present:
 ### Minimum Audit Events
 
 - user created, role changed, disabled/enabled
-- Access identity first seen/denied
+- native login/session denial and rate-limit events
 - campaign assigned/reassigned
 - export, import, Sheets sync triggered
 - retention keep/delete decision
@@ -716,7 +706,7 @@ Before G4 approval, present:
 - recording storage use and retention candidates
 - active/disabled users
 
-Avoid a separate observability stack in first release. Existing logs, SQLite metadata, Cloudflare dashboard, and one manager panel are enough until volume proves otherwise.
+Avoid a separate observability stack in first release. Existing logs, SQLite metadata, ngrok dashboard, and one manager panel are enough until volume proves otherwise.
 
 ## 21. Future-Conversation Handoff Prompt
 
@@ -745,19 +735,19 @@ Work on VoiceCake batch B1: local user/role model, backend authorization, disabl
 **B4:**
 
 ```text
-Work on VoiceCake batch B4: protected Cloudflare Access plus named Tunnel bridge. B1-B3 are accepted. Use fake test data only. Chrome control is authorized after I sign in; ask at G2 before publishing hostname or changing Access/DNS permissions. Use Terra Ultra. Verify allow, deny, disabled-user, revoke, and host-offline behavior. Do not expose direct local port.
+Work on VoiceCake batch B4-ngrok: native username/password sessions plus one ngrok free assigned HTTPS development URL. B1-B3 are accepted. Use fake test data only. Chrome control is authorized after I sign in; inspect assigned domain, then ask once at G2 before starting public endpoint from `127.0.0.1:8766`. Do not create Cloudflare resources or expose direct local port. Verify login, denial, disabled-user session revocation, manager, owner controls, logout, and ngrok shutdown.
 ```
 
 ## 22. Definition Of Done
 
 ### First Hosted Release Is Done Only When
 
-- approved setter reaches app through Cloudflare Access URL;
-- unapproved user is denied by Access;
+- approved fake setter reaches app through assigned ngrok HTTPS URL and native session login;
+- unknown user, wrong password, and rate-limited login are denied by app;
 - disabled local user is denied by app;
 - setter sees only assigned campaigns/leads/data;
 - manager sees required operations and QA views;
-- owner can revoke user/access;
+- owner can create, reset, disable, and revoke user sessions;
 - no local paths, source code, secrets, or unauthorized audio is exposed;
 - fake-data call -> log -> recording -> transcript -> Sheets/manager visibility flow succeeds;
 - backup and rollback procedure has been demonstrated;
@@ -774,7 +764,7 @@ Work on VoiceCake batch B4: protected Cloudflare Access plus named Tunnel bridge
 
 ## 23. Sources And Verification Cadence
 
-The architecture baseline keeps source links in [HOSTED_MULTI_SETTER_PLAN.md](HOSTED_MULTI_SETTER_PLAN.md#sources-checked). Re-verify changing provider limits, pricing, Access behavior, Worker/D1/R2 limits, and model availability immediately before a batch depends on them. Use official provider documentation first.
+The architecture baseline keeps source links in [HOSTED_MULTI_SETTER_PLAN.md](HOSTED_MULTI_SETTER_PLAN.md#sources-checked). Re-verify changing provider limits, pricing, ngrok behavior, Worker/D1/R2 limits, and model availability immediately before a batch depends on them. Use official provider documentation first.
 
 Current model-positioning references:
 
@@ -783,4 +773,4 @@ Current model-positioning references:
 
 ## 24. Immediate Next Action
 
-Start B0/B1 in a new implementation conversation after G0 values are decided. Do not start Cloudflare publication, R2, D1, or a Worker port in that conversation.
+Current immediate action: complete B4-ngrok fake-data verification after G1 sign-in and G2 endpoint approval. Do not start Cloudflare publication, R2, D1, or a Worker port.

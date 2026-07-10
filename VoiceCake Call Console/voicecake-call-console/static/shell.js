@@ -10,6 +10,7 @@
     Leads: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm8-1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM3.8 19a4.2 4.2 0 0 1 8.4 0M13.5 18a3.4 3.4 0 0 1 6.7 0"/></svg>',
     Logs: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h7l4 4v12H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm7 0v5h5M8.5 13h7M8.5 16h5"/></svg>',
     Recordings: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V7a3 3 0 0 0-3-3Zm-7 8a7 7 0 0 0 14 0M12 19v2m-4 0h8"/></svg>',
+    Users: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm8-1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM3.8 19a4.2 4.2 0 0 1 8.4 0M13.5 18a3.4 3.4 0 0 1 6.7 0"/></svg>',
     collapse: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h16"/></svg>',
     expand: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 12h11M4 18h16M5 12l3-3v6l-3-3Z"/></svg>',
     light: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4V2m0 20v-2m8-8h2M2 12h2m14.4-6.4 1.4-1.4M4.2 19.8l1.4-1.4m12.8 0 1.4 1.4M4.2 4.2l1.4 1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/></svg>',
@@ -137,6 +138,14 @@
     return currentUserPromise;
   }
 
+  async function logout() {
+    try {
+      await api("/api/logout", { method: "POST" });
+    } finally {
+      window.location.replace("/login");
+    }
+  }
+
   function renderAccessDenied() {
     const main = document.querySelector(".vc-main");
     if (!main || document.querySelector("[data-vc-access-denied]")) return;
@@ -169,6 +178,7 @@
     parseDate,
     currentUser,
     requireRoles,
+    logout,
   };
 
   function applyTheme(theme) {
@@ -243,12 +253,38 @@
     brand.after(actions);
   }
 
+  function addAccountControls(user) {
+    const sidebar = document.querySelector(".vc-sidebar");
+    const nav = sidebar?.querySelector(".vc-nav");
+    const actions = sidebar?.querySelector(".vc-sidebar-actions");
+    if (!sidebar || !nav || !actions) return;
+
+    if (user.role === "owner" && !nav.querySelector('a[href="/users"]')) {
+      const users = document.createElement("a");
+      users.href = "/users";
+      users.textContent = "Users";
+      nav.append(users);
+      enhanceNavigation();
+    }
+    if (actions.querySelector("[data-vc-logout]")) return;
+
+    const signOut = document.createElement("button");
+    signOut.type = "button";
+    signOut.className = "vc-icon-btn";
+    signOut.dataset.vcLogout = "true";
+    signOut.title = `Sign out ${user.displayName || user.username || ""}`.trim();
+    signOut.setAttribute("aria-label", signOut.title);
+    signOut.textContent = "↗";
+    signOut.addEventListener("click", logout);
+    actions.append(signOut);
+  }
+
   function bootShell() {
     enhanceNavigation();
     addSidebarControls();
     applyTheme(safeGet(THEME_KEY) || document.documentElement.dataset.vcTheme || "light");
     applySidebarState(true);
-    currentUser().catch(() => {});
+    currentUser().then(addAccountControls).catch(() => {});
   }
 
   if (document.readyState === "loading") {

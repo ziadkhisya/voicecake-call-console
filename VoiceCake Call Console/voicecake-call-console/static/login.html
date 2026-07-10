@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in | VoiceCake</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body class="vc-body vc-login-body">
+    <main class="vc-login-shell">
+      <section class="vc-login-card" aria-labelledby="loginTitle">
+        <div class="vc-login-mark">VC</div>
+        <span class="brand-kicker">VoiceCake</span>
+        <h1 id="loginTitle">Sign in</h1>
+        <p>Use internal VoiceCake account. Username only; no email needed.</p>
+        <form id="loginForm" class="vc-login-form">
+          <label class="field" for="loginUsername">
+            <span>Username</span>
+            <input id="loginUsername" name="username" type="text" autocomplete="username" autocapitalize="none" required />
+          </label>
+          <label class="field" for="loginPassword">
+            <span>Password</span>
+            <input id="loginPassword" name="password" type="password" autocomplete="current-password" required />
+          </label>
+          <p id="loginError" class="vc-form-error hidden" role="alert"></p>
+          <button id="loginSubmit" class="primary-btn" type="submit">Sign in</button>
+        </form>
+      </section>
+    </main>
+    <script src="/static/login.js"></script>
+  </body>
+</html>

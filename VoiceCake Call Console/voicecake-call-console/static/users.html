@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VoiceCake Users</title>
+    <link rel="icon" href="data:," />
+    <script>
+      (() => {
+        try {
+          document.documentElement.dataset.vcTheme = localStorage.getItem("voicecake.theme") || "light";
+          document.documentElement.classList.toggle("vc-nav-collapsed", true);
+        } catch (_) {
+          document.documentElement.dataset.vcTheme = "light";
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body class="vc-body">
+    <main class="vc-shell">
+      <aside class="vc-sidebar">
+        <div class="vc-side-brand">
+          <span class="vc-brand-mark">VC</span>
+          <div><strong>VoiceCake</strong><span>Outbound ops</span></div>
+        </div>
+        <nav class="vc-nav" aria-label="Main navigation">
+          <span>Main menu</span>
+          <a href="/">Console</a>
+          <a href="/campaigns">Campaigns</a>
+          <a href="/kpis">KPIs</a>
+          <a href="/leads">Leads</a>
+          <a href="/logs">Logs</a>
+          <a href="/recordings">Recordings</a>
+          <a class="active" href="/users">Users</a>
+        </nav>
+        <div class="vc-side-note"><span>Owner controls</span><strong>Internal accounts</strong><p>Create, reset, and disable disposable username accounts.</p></div>
+      </aside>
+
+      <section class="vc-main vc-users-shell">
+        <header class="topbar">
+          <div class="brand">
+            <span class="brand-mark">VC</span>
+            <div><span class="brand-kicker">Owner only</span><h1>Internal accounts</h1><p>Passwords are generated server-side and shown once.</p></div>
+          </div>
+          <div class="top-actions"><a class="ghost-link" href="/">Open Console</a></div>
+        </header>
+
+        <section class="vc-users-grid">
+          <form id="createUserForm" class="vc-users-card">
+            <div class="campaign-section-head"><span>New account</span><strong>Create user</strong></div>
+            <label class="field"><span>Username</span><input id="newUsername" type="text" autocomplete="off" autocapitalize="none" placeholder="setter3" required /></label>
+            <label class="field"><span>Display name</span><input id="newDisplayName" type="text" autocomplete="off" placeholder="Disposable Setter 3" /></label>
+            <label class="field"><span>Role</span><select id="newRole"><option value="setter">Setter</option><option value="manager">Manager</option><option value="owner">Owner</option></select></label>
+            <label class="field"><span>Optional label (.test only)</span><input id="newEmail" type="text" autocomplete="off" placeholder="setter3@voicecake.test" /></label>
+            <p id="usersError" class="vc-form-error hidden" role="alert"></p>
+            <button class="primary-btn" type="submit">Create and show password</button>
+          </form>
+
+          <section id="oneTimePassword" class="vc-users-card vc-one-time-password hidden" aria-live="polite">
+            <div class="campaign-section-head"><span>Copy now</span><strong>One-time password</strong></div>
+            <p>It is not stored in this page and cannot be shown again after refresh.</p>
+            <code id="oneTimePasswordValue"></code>
+            <button id="copyOneTimePassword" class="secondary-btn" type="button">Copy password</button>
+          </section>
+        </section>
+
+        <section class="vc-users-card vc-users-list-card">
+          <div class="campaign-section-head"><span>Accounts</span><strong>Manage internal users</strong></div>
+          <p id="usersStatus" class="vc-users-status">Loading accounts…</p>
+          <div id="usersList" class="vc-users-list"></div>
+        </section>
+      </section>
+    </main>
+    <script src="/static/shell.js"></script>
+    <script src="/static/users.js"></script>
+  </body>
+</html>

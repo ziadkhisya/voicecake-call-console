@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import base64
 import csv
+import hashlib
+import hmac
+import ipaddress
 import io
 import json
 import math
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import subprocess
@@ -20,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 from email import policy
 from email.parser import BytesParser
 from email.utils import parsedate_to_datetime
+from http.cookies import CookieError, SimpleCookie
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -102,7 +107,7 @@ NS_MAIN = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 NS_REL = {"r": "http://schemas.openxmlformats.org/package/2006/relationships"}
 NS_DOC_REL = {"r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships"}
 
-SCHEMA_VERSION = "3"
+SCHEMA_VERSION = "4"
 DB_INIT_LOCK = threading.Lock()
 DB_READY = False
 WORKBOOK_CACHE_LOCK = threading.Lock()
@@ -126,6 +131,16 @@ ROLE_SETTER = "setter"
 ALL_ROLES = frozenset({ROLE_OWNER, ROLE_MANAGER, ROLE_SETTER})
 MANAGER_ROLES = frozenset({ROLE_OWNER, ROLE_MANAGER})
 OWNER_ROLES = frozenset({ROLE_OWNER})
+SESSION_COOKIE_NAME = "voicecake_session"
+SESSION_MAX_AGE_SECONDS = 12 * 60 * 60
+LOGIN_MAX_FAILURES = 5
+LOGIN_SOURCE_MAX_FAILURES = 20
+LOGIN_WINDOW_SECONDS = 15 * 60
+LOGIN_LOCKOUT_SECONDS = 15 * 60
+LOGIN_ATTEMPT_LOCK = threading.Lock()
+LOGIN_FAILURES: dict[str, list[float]] = {}
+LOGIN_LOCKOUTS: dict[str, float] = {}
+USERNAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]{2,31}")
 API_ROUTE_ROLES: dict[tuple[str, str], frozenset[str]] = {
     ("GET", "/api/config"): ALL_ROLES,
     ("GET", "/api/leads"): MANAGER_ROLES,
@@ -176,9 +191,13 @@ API_ROUTE_ROLES: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/api/open-folder"): OWNER_ROLES,
     ("POST", "/api/open-recording"): OWNER_ROLES,
 }
+PUBLIC_API_ROUTES = {
+    ("POST", "/api/login"),
+    ("POST", "/api/logout"),
+}
 
-# Arbitrary request headers never become an identity. B4 configures this verifier
-# from Cloudflare Access team/AUD environment values; otherwise hosted identity denies.
+# Arbitrary request headers never become an identity. Cloudflare verification is
+# legacy compatibility only and requires explicit opt-in; B4 uses native sessions.
 ACCESS_IDENTITY_VERIFIER: Any = None
 CLOUDFLARE_ACCESS_JWKS_CACHE_SECONDS = 300
 
@@ -1378,6 +1397,31 @@ def migrate_b2_ownership(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_recording_uploads_campaign_lead ON recording_uploads(campaign_id, lead_id);
         """
     )
+    set_meta(conn, "schema_version", "3")
+
+
+def migrate_b4_native_auth(conn: sqlite3.Connection) -> None:
+    """Add optional native credentials and server-side sessions without changing legacy users."""
+    ensure_column(conn, "users", "username", "TEXT NOT NULL DEFAULT ''")
+    ensure_column(conn, "users", "password_hash", "TEXT NOT NULL DEFAULT ''")
+    conn.executescript(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_unique
+            ON users(username COLLATE NOCASE)
+            WHERE username <> '';
+        CREATE TABLE IF NOT EXISTS user_sessions (
+            id TEXT PRIMARY KEY,
+            token_hash TEXT NOT NULL UNIQUE,
+            user_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            last_seen_at TEXT NOT NULL,
+            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_sessions_user_expires
+            ON user_sessions(user_id, expires_at);
+        """
+    )
     set_meta(conn, "schema_version", SCHEMA_VERSION)
 
 
@@ -1667,6 +1711,7 @@ def ensure_database() -> None:
             create_schema(conn)
             migrate_b1_authorization(conn)
             migrate_b2_ownership(conn)
+            migrate_b4_native_auth(conn)
             migrate_json_state(conn)
             conn.commit()
         DB_READY = True
@@ -1675,6 +1720,7 @@ def ensure_database() -> None:
 def user_to_api(row: sqlite3.Row) -> dict[str, str]:
     return {
         "id": row["id"],
+        "username": row["username"] if "username" in row.keys() else "",
         "email": row["email"],
         "displayName": row["display_name"],
         "role": row["role"],
@@ -1734,9 +1780,85 @@ def users_payload() -> dict[str, list[dict[str, str]]]:
     return {"users": [user_to_api(row) for row in rows]}
 
 
-def upsert_user(payload: dict[str, Any], actor: dict[str, Any]) -> dict[str, str]:
-    email = normalize_user_email(payload.get("email"))
-    display_name = str(payload.get("displayName") or payload.get("display_name") or email).strip() or email
+def normalize_username(value: Any) -> str:
+    username = str(value or "").strip().lower()
+    if not USERNAME_PATTERN.fullmatch(username):
+        raise ValueError("username must be 3-32 lowercase letters, numbers, dots, underscores, or hyphens.")
+    return username
+
+
+def normalize_test_email(value: Any, fallback: str) -> str:
+    email = str(value or "").strip().lower()
+    if not email:
+        return fallback
+    email = normalize_user_email(email)
+    if not email.endswith(".test"):
+        raise ValueError("Optional email labels must use the reserved .test domain.")
+    return email
+
+
+def generate_one_time_password() -> str:
+    return secrets.token_urlsafe(18)
+
+
+def hash_password(password: str) -> str:
+    if not isinstance(password, str) or not 12 <= len(password) <= 256:
+        raise ValueError("Password must be 12-256 characters.")
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    encoded_salt = base64.urlsafe_b64encode(salt).decode("ascii")
+    encoded_digest = base64.urlsafe_b64encode(digest).decode("ascii")
+    return f"scrypt$16384$8$1${encoded_salt}${encoded_digest}"
+
+
+def verify_password(password: Any, stored_hash: Any) -> bool:
+    if not isinstance(password, str) or not 1 <= len(password) <= 256:
+        return False
+    try:
+        algorithm, n, r, p, encoded_salt, encoded_digest = str(stored_hash).split("$", 5)
+        if (algorithm, n, r, p) != ("scrypt", "16384", "8", "1"):
+            return False
+        salt = base64.urlsafe_b64decode(encoded_salt.encode("ascii"))
+        expected = base64.urlsafe_b64decode(encoded_digest.encode("ascii"))
+        if len(salt) != 16 or len(expected) != 32:
+            return False
+        actual = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    except (ValueError, TypeError, UnicodeError):
+        return False
+    return hmac.compare_digest(actual, expected)
+
+
+DUMMY_PASSWORD_HASH = hash_password(secrets.token_urlsafe(24))
+
+
+def session_token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("ascii")).hexdigest()
+
+
+def active_owner_guard(conn: sqlite3.Connection, existing: sqlite3.Row, role: str, status: str) -> None:
+    if existing["role"] != ROLE_OWNER or existing["status"] != "active":
+        return
+    if role == ROLE_OWNER and status == "active":
+        return
+    active_owners = conn.execute(
+        "SELECT COUNT(*) FROM users WHERE role = ? AND status = 'active'",
+        (ROLE_OWNER,),
+    ).fetchone()[0]
+    if active_owners <= 1:
+        raise ValueError("At least one active owner must remain.")
+
+
+def revoke_user_sessions(conn: sqlite3.Connection, user_id: str) -> None:
+    conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
+
+
+def manage_internal_user(payload: dict[str, Any], actor: dict[str, Any]) -> tuple[dict[str, str], str | None]:
+    """Owner-only native account create, edit, reset, and disable flow."""
+    action = str(payload.get("action") or "").strip().lower()
+    if action not in {"create", "update", "reset"}:
+        raise ValueError("action must be create, update, or reset.")
+    user_id = str(payload.get("id") or "").strip()
+    supplied_username = str(payload.get("username") or "").strip()
     requested_role = str(payload.get("role") or "").strip().lower()
     requested_status = str(payload.get("status") or "").strip().lower()
     if requested_role and requested_role not in ALL_ROLES:
@@ -1746,47 +1868,175 @@ def upsert_user(payload: dict[str, Any], actor: dict[str, Any]) -> dict[str, str
 
     ensure_database()
     with db_connect() as conn:
-        existing = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
-        now = utc_now()
-        if existing:
-            requested_role = requested_role or existing["role"]
-            requested_status = requested_status or existing["status"]
-            user_id = existing["id"]
+        if action == "create":
+            username = normalize_username(supplied_username)
+            if conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+                raise ValueError("That username is already in use.")
+            email = normalize_test_email(payload.get("email"), f"{username}@voicecake.test")
+            if conn.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
+                raise ValueError("That email label is already in use.")
+            role = requested_role or ROLE_SETTER
+            status = requested_status or "active"
+            display_name = str(payload.get("displayName") or payload.get("display_name") or username).strip() or username
+            user_id = str(uuid.uuid4())
+            password = generate_one_time_password()
+            now = utc_now()
             conn.execute(
                 """
-                UPDATE users
-                SET display_name = ?, role = ?, status = ?, updated_at = ?
-                WHERE id = ?
+                INSERT INTO users (id, username, email, password_hash, display_name, role, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (display_name, requested_role, requested_status, now, user_id),
+                (user_id, username, email, hash_password(password), display_name, role, status, now, now),
             )
-            if existing["role"] != requested_role:
-                write_audit_event(conn, actor.get("id"), "user_role_changed", "user", user_id, {"role": requested_role})
-            if existing["status"] != requested_status:
-                write_audit_event(
-                    conn,
-                    actor.get("id"),
-                    "user_disabled" if requested_status == "disabled" else "user_enabled",
-                    "user",
-                    user_id,
-                )
-        else:
-            requested_role = requested_role or ROLE_SETTER
-            requested_status = requested_status or "active"
-            user_id = str(payload.get("id") or uuid.uuid4())
-            conn.execute(
-                """
-                INSERT INTO users (id, email, display_name, role, status, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (user_id, email, display_name, requested_role, requested_status, now, now),
-            )
-            write_audit_event(conn, actor.get("id"), "user_created", "user", user_id, {"role": requested_role})
-            if requested_status == "disabled":
+            write_audit_event(conn, actor.get("id"), "user_created", "user", user_id, {"username": username, "role": role})
+            if status == "disabled":
                 write_audit_event(conn, actor.get("id"), "user_disabled", "user", user_id)
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            conn.commit()
+            return user_to_api(row), password
+
+        if not user_id:
+            raise ValueError("User id is required.")
+        existing = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not existing:
+            raise FileNotFoundError("User was not found.")
+        if action == "reset":
+            if not str(existing["username"] or ""):
+                raise ValueError("Only internal username accounts can be reset.")
+            password = generate_one_time_password()
+            revoke_user_sessions(conn, user_id)
+            conn.execute("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?", (hash_password(password), utc_now(), user_id))
+            write_audit_event(conn, actor.get("id"), "user_password_reset", "user", user_id)
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            conn.commit()
+            return user_to_api(row), password
+
+        username = normalize_username(supplied_username) if supplied_username else str(existing["username"] or "")
+        if not username:
+            raise ValueError("Only internal username accounts can be edited here.")
+        duplicate = conn.execute("SELECT id FROM users WHERE username = ? AND id <> ?", (username, user_id)).fetchone()
+        if duplicate:
+            raise ValueError("That username is already in use.")
+        role = requested_role or str(existing["role"])
+        status = requested_status or str(existing["status"])
+        active_owner_guard(conn, existing, role, status)
+        email = normalize_test_email(payload.get("email"), str(existing["email"])) if "email" in payload else str(existing["email"])
+        duplicate_email = conn.execute("SELECT id FROM users WHERE email = ? AND id <> ?", (email, user_id)).fetchone()
+        if duplicate_email:
+            raise ValueError("That email label is already in use.")
+        display_name = str(payload.get("displayName") or payload.get("display_name") or existing["display_name"]).strip() or username
+        conn.execute(
+            """
+            UPDATE users
+            SET username = ?, email = ?, display_name = ?, role = ?, status = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (username, email, display_name, role, status, utc_now(), user_id),
+        )
+        if existing["role"] != role:
+            write_audit_event(conn, actor.get("id"), "user_role_changed", "user", user_id, {"role": role})
+        if existing["status"] != status:
+            revoke_user_sessions(conn, user_id)
+            write_audit_event(conn, actor.get("id"), "user_disabled" if status == "disabled" else "user_enabled", "user", user_id)
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         conn.commit()
+    return user_to_api(row), None
+
+
+def login_rate_key(value: Any) -> str:
+    try:
+        return normalize_username(value)
+    except ValueError:
+        return "invalid"
+
+
+def login_retry_after(key: str) -> int:
+    now = time.monotonic()
+    with LOGIN_ATTEMPT_LOCK:
+        failures = [stamp for stamp in LOGIN_FAILURES.get(key, []) if now - stamp < LOGIN_WINDOW_SECONDS]
+        if failures:
+            LOGIN_FAILURES[key] = failures
+        else:
+            LOGIN_FAILURES.pop(key, None)
+        until = LOGIN_LOCKOUTS.get(key, 0.0)
+        if until <= now:
+            LOGIN_LOCKOUTS.pop(key, None)
+            return 0
+        return max(1, math.ceil(until - now))
+
+
+def record_login_failure(key: str, maximum: int = LOGIN_MAX_FAILURES) -> None:
+    now = time.monotonic()
+    with LOGIN_ATTEMPT_LOCK:
+        failures = [stamp for stamp in LOGIN_FAILURES.get(key, []) if now - stamp < LOGIN_WINDOW_SECONDS]
+        failures.append(now)
+        LOGIN_FAILURES[key] = failures
+        if len(failures) >= maximum:
+            LOGIN_LOCKOUTS[key] = now + LOGIN_LOCKOUT_SECONDS
+
+
+def clear_login_failures(key: str) -> None:
+    with LOGIN_ATTEMPT_LOCK:
+        LOGIN_FAILURES.pop(key, None)
+        LOGIN_LOCKOUTS.pop(key, None)
+
+
+def authenticate_internal_user(username: str, password: Any) -> tuple[dict[str, str], str, str] | None:
+    ensure_database()
+    with db_connect() as conn:
+        row = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone() if username != "invalid" else None
+        password_hash = row["password_hash"] if row and "password_hash" in row.keys() else DUMMY_PASSWORD_HASH
+        valid = verify_password(password, password_hash)
+        if not row or not valid or row["status"] != "active" or not str(row["username"] or ""):
+            write_audit_event(conn, row["id"] if row else None, "login_failed", "username", username, {"reason": "invalid_credentials"})
+            conn.commit()
+            return None
+        token = secrets.token_urlsafe(32)
+        expires_at = (datetime.now(timezone.utc) + timedelta(seconds=SESSION_MAX_AGE_SECONDS)).isoformat(timespec="seconds")
+        now = utc_now()
+        conn.execute(
+            """
+            INSERT INTO user_sessions (id, token_hash, user_id, created_at, expires_at, last_seen_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (str(uuid.uuid4()), session_token_hash(token), row["id"], now, expires_at, now),
+        )
+        write_audit_event(conn, row["id"], "login_succeeded", "session", detail={"username": username})
+        conn.commit()
+    return user_to_api(row), token, expires_at
+
+
+def native_session_user(token: str) -> dict[str, str] | None:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token):
+        return None
+    now = utc_now()
+    with db_connect() as conn:
+        conn.execute("DELETE FROM user_sessions WHERE expires_at <= ?", (now,))
+        row = conn.execute(
+            """
+            SELECT users.*
+            FROM user_sessions
+            JOIN users ON users.id = user_sessions.user_id
+            WHERE user_sessions.token_hash = ? AND user_sessions.expires_at > ?
+            """,
+            (session_token_hash(token), now),
+        ).fetchone()
+        if not row or row["status"] != "active":
+            if row:
+                revoke_user_sessions(conn, row["id"])
+            conn.commit()
+            return None
+        conn.commit()
     return user_to_api(row)
+
+
+def revoke_session_token(token: str) -> None:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token):
+        return
+    ensure_database()
+    with db_connect() as conn:
+        conn.execute("DELETE FROM user_sessions WHERE token_hash = ?", (session_token_hash(token),))
+        conn.commit()
 
 
 def base64url_decode(value: str) -> bytes:
@@ -1920,6 +2170,8 @@ def cloudflare_access_team_domain() -> str:
 
 
 def configured_access_identity_verifier() -> CloudflareAccessIdentityVerifier | None:
+    if os.environ.get("VOICECAKE_ENABLE_CLOUDFLARE_ACCESS", "").strip().lower() not in {"1", "true", "yes", "on"}:
+        return None
     team_domain = cloudflare_access_team_domain()
     audience = os.environ.get("VOICECAKE_ACCESS_AUD", "").strip()
     if not team_domain or not audience:
@@ -1945,14 +2197,34 @@ def verified_access_email(headers: Any) -> str | None:
         return None
 
 
+def is_loopback_host(value: Any) -> bool:
+    return str(value or "").strip().lower() in {"127.0.0.1", "::1", "localhost"}
+
+
 def local_development_request(handler: Any) -> bool:
     if os.environ.get("VOICECAKE_LOCAL_DEV", "").strip().lower() not in {"1", "true", "yes", "on"}:
         return False
-    if os.environ.get("VOICECAKE_HOST", "127.0.0.1") not in {"127.0.0.1", "::1", "localhost"}:
+    if not is_loopback_host(os.environ.get("VOICECAKE_HOST", "127.0.0.1")):
         return False
-    if str(handler.client_address[0]) not in {"127.0.0.1", "::1", "localhost"}:
+    if not is_loopback_host(handler.client_address[0]):
         return False
     return not any(handler.headers.get(name) for name in ("CF-Connecting-IP", "X-Forwarded-For"))
+
+
+def local_development_user(handler: Any) -> dict[str, str] | None:
+    if not local_development_request(handler):
+        return None
+    role = os.environ.get("VOICECAKE_LOCAL_DEV_ROLE", ROLE_OWNER).strip().lower()
+    if role not in MANAGER_ROLES:
+        role = ROLE_OWNER
+    return {
+        "id": "",
+        "username": f"local-{role}",
+        "email": f"local-{role}",
+        "displayName": f"Local development {role}",
+        "role": role,
+        "status": "active",
+    }
 
 
 def setter_safe_payload(value: Any) -> Any:
@@ -6532,6 +6804,8 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         self.send_header("Pragma", "no-cache")
         self.send_header("Expires", "0")
+        for cookie in getattr(self, "_pending_cookies", []):
+            self.send_header("Set-Cookie", cookie)
         super().end_headers()
 
     def translate_path(self, path: str) -> str:
@@ -6550,8 +6824,16 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
             "/logs/": "logs.html",
             "/recordings": "recordings.html",
             "/recordings/": "recordings.html",
+            "/login": "login.html",
+            "/login/": "login.html",
+            "/users": "users.html",
+            "/users/": "users.html",
         }
-        relative = page_paths.get(clean, clean.removeprefix("/static/").lstrip("/"))
+        relative = page_paths.get(clean)
+        if relative is None:
+            if not clean.startswith("/static/"):
+                return str(STATIC_DIR / "__not_found__")
+            relative = clean.removeprefix("/static/").lstrip("/")
         target = (STATIC_DIR / relative).resolve()
         if target == STATIC_DIR.resolve() or path_is_inside(target, STATIC_DIR):
             return str(target)
@@ -6560,8 +6842,52 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
     def audit(self, user: dict[str, Any] | None, event_type: str, target_type: str, target_id: str = "", detail: dict[str, Any] | None = None) -> None:
         record_audit_event((user or {}).get("id"), event_type, target_type, target_id, detail)
 
+    def session_token(self) -> str:
+        try:
+            cookies = SimpleCookie()
+            cookies.load(str(self.headers.get("Cookie") or ""))
+            morsel = cookies.get(SESSION_COOKIE_NAME)
+            return str(morsel.value) if morsel else ""
+        except CookieError:
+            return ""
+
+    def login_rate_keys(self, username: str) -> tuple[str, str]:
+        source = str(self.client_address[0] or "").strip()
+        forwarded = str(self.headers.get("X-Forwarded-For") or "").split(",", 1)[0].strip()
+        if not local_development_request(self) and is_loopback_host(source) and forwarded:
+            try:
+                source = str(ipaddress.ip_address(forwarded))
+            except ValueError:
+                pass
+        return f"user:{username}", f"source:{source or 'unknown'}"
+
+    def queue_session_cookie(self, token: str | None = None) -> None:
+        cookie = SimpleCookie()
+        cookie[SESSION_COOKIE_NAME] = token or ""
+        morsel = cookie[SESSION_COOKIE_NAME]
+        morsel["path"] = "/"
+        morsel["httponly"] = True
+        morsel["secure"] = True
+        morsel["samesite"] = "Strict"
+        morsel["max-age"] = SESSION_MAX_AGE_SECONDS if token else 0
+        self._pending_cookies = [*getattr(self, "_pending_cookies", []), morsel.OutputString()]
+
+    def redirect_to_login(self) -> None:
+        self.send_response(HTTPStatus.SEE_OTHER)
+        self.send_header("Location", "/login")
+        self.end_headers()
+
     def current_user(self) -> dict[str, Any] | None:
         ensure_database()
+        session_token = self.session_token()
+        if session_token:
+            user = native_session_user(session_token)
+            if user:
+                return user
+            self.queue_session_cookie()
+            if not local_development_request(self):
+                self.audit(None, "access_denied", "session", detail={"reason": "invalid_session"})
+                return None
         token = str(self.headers.get("CF-Access-Jwt-Assertion") or "").strip()
         if token:
             email = verified_access_email(self.headers)
@@ -6579,9 +6905,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                     conn.commit()
                     return None
             return user_to_api(row)
-        if local_development_request(self):
-            return {"id": "", "email": "local-owner", "displayName": "Local development owner", "role": ROLE_OWNER, "status": "active"}
-        return None
+        return local_development_user(self)
 
     def deny_access(
         self,
@@ -6656,7 +6980,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
         self.deny_access(user, "owned_transcript", "transcription_job", job_id, "not_owner")
         return False
 
-    def send_json(self, payload: Any, status: int = 200) -> None:
+    def send_json(self, payload: Any, status: int = 200, headers: dict[str, str] | None = None) -> None:
         user = getattr(self, "_request_user", None)
         if user and (user.get("role") == ROLE_SETTER or not local_development_request(self)):
             payload = setter_safe_payload(payload)
@@ -6665,6 +6989,8 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(data)
 
@@ -6674,6 +7000,19 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
             return {}
         body = self.rfile.read(length)
         return json.loads(body.decode("utf-8"))
+
+    def read_limited_json(self, maximum_bytes: int) -> dict[str, Any]:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError as exc:
+            raise ValueError("Invalid request body length.") from exc
+        if length <= 0 or length > maximum_bytes:
+            raise ValueError("Invalid login request.")
+        body = self.rfile.read(length)
+        payload = json.loads(body.decode("utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid login request.")
+        return payload
 
     def read_multipart_form(self) -> dict[str, Any]:
         content_type = self.headers.get("Content-Type", "")
@@ -6721,6 +7060,46 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
         query = parse_qs(parsed.query)
 
         try:
+            if path in {"/login", "/login/", "/login.html"}:
+                if self.current_user():
+                    self.send_response(HTTPStatus.SEE_OTHER)
+                    self.send_header("Location", "/")
+                    self.end_headers()
+                    return
+            protected_pages = {
+                "/",
+                "/index.html",
+                "/leads",
+                "/leads/",
+                "/leads.html",
+                "/campaigns",
+                "/campaigns/",
+                "/campaigns.html",
+                "/kpis",
+                "/kpis/",
+                "/kpis.html",
+                "/logs",
+                "/logs/",
+                "/logs.html",
+                "/recordings",
+                "/recordings/",
+                "/recordings.html",
+                "/users",
+                "/users/",
+                "/users.html",
+            }
+            public_static_assets = {"/static/styles.css", "/static/login.js"}
+            if path in protected_pages:
+                page_user = self.current_user()
+                if not page_user:
+                    self.redirect_to_login()
+                    return
+                if path in {"/users", "/users/", "/users.html"} and page_user["role"] != ROLE_OWNER:
+                    self.deny_access(page_user, "GET /users")
+                    return
+            elif path.startswith("/static/") and path not in public_static_assets and not self.current_user():
+                self.send_json({"error": "Access denied."}, HTTPStatus.FORBIDDEN)
+                return
             if path.startswith("/api/"):
                 user = self.require_role(API_ROUTE_ROLES.get(("GET", path), OWNER_ROLES), f"GET {path}")
                 if not user:
@@ -7047,16 +7426,68 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
         path = parsed.path
 
         try:
-            if path.startswith("/api/"):
+            if path.startswith("/api/") and ("POST", path) not in PUBLIC_API_ROUTES:
                 user = self.require_role(API_ROUTE_ROLES.get(("POST", path), OWNER_ROLES), f"POST {path}")
                 if not user:
                     return
 
-            if path == "/api/users":
+            if path == "/api/login":
                 try:
-                    self.send_json({"ok": True, "user": upsert_user(self.read_json(), user)})
+                    payload = self.read_limited_json(4096)
+                    username = login_rate_key(payload.get("username"))
+                except (AttributeError, json.JSONDecodeError, TypeError, ValueError):
+                    username = "invalid"
+                    payload = {}
+                user_rate_key, source_rate_key = self.login_rate_keys(username)
+                retry_after = max(login_retry_after(user_rate_key), login_retry_after(source_rate_key))
+                if retry_after:
+                    self.send_json(
+                        {"error": "Too many login attempts. Try again later."},
+                        HTTPStatus.TOO_MANY_REQUESTS,
+                        {"Retry-After": str(retry_after)},
+                    )
+                    return
+                authenticated = authenticate_internal_user(username, payload.get("password"))
+                if not authenticated:
+                    record_login_failure(user_rate_key)
+                    record_login_failure(source_rate_key, LOGIN_SOURCE_MAX_FAILURES)
+                    self.send_json({"error": "Invalid username or password."}, HTTPStatus.UNAUTHORIZED)
+                    return
+                user, token, _ = authenticated
+                clear_login_failures(user_rate_key)
+                self.queue_session_cookie(token)
+                self._request_user = user
+                self.send_json({"ok": True, "user": user})
+                return
+
+            if path == "/api/logout":
+                token = self.session_token()
+                user = native_session_user(token) if token else None
+                if user:
+                    self.audit(user, "logout", "session")
+                revoke_session_token(token)
+                self.queue_session_cookie()
+                self.send_json({"ok": True})
+                return
+
+            if path == "/api/users":
+                payload = self.read_json()
+                if "password" in payload:
+                    self.send_json({"error": "Passwords are generated only for create or reset."}, 400)
+                    return
+                if not payload.get("action"):
+                    self.send_json({"error": "Internal user action is required."}, 400)
+                    return
+                try:
+                    managed_user, one_time_password = manage_internal_user(payload, user)
+                    response: dict[str, Any] = {"ok": True, "user": managed_user}
+                    if one_time_password:
+                        response["oneTimePassword"] = one_time_password
+                    self.send_json(response)
                 except ValueError as exc:
                     self.send_json({"error": str(exc)}, 400)
+                except FileNotFoundError as exc:
+                    self.send_json({"error": str(exc)}, 404)
                 return
 
             if path == "/api/logs":
@@ -7408,7 +7839,9 @@ def main() -> None:
     start_transcription_worker()
     start_google_sheets_sync_worker()
 
-    host = os.environ.get("VOICECAKE_HOST", "127.0.0.1")
+    host = os.environ.get("VOICECAKE_HOST", "127.0.0.1").strip()
+    if not is_loopback_host(host):
+        raise RuntimeError("VOICECAKE_HOST must be 127.0.0.1, ::1, or localhost. Use ngrok for remote access.")
     port = int(os.environ.get("VOICECAKE_PORT", "8765"))
     server = ThreadingHTTPServer((host, port), VoiceCakeHandler)
     print(f"VoiceCake Call Console running at http://{host}:{port}")

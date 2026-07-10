@@ -1,108 +1,115 @@
-# VoiceCake B4 Protected Remote Test Runbook
+# VoiceCake B4 ngrok Remote Test Runbook
 
-Status: local-safe preflight complete. No Cloudflare Access application, policy, Tunnel, hostname, DNS record, billing change, or public route has been created by this runbook.
+Status: native-session preflight. No Cloudflare resource, ngrok endpoint, public URL, payment change, or real data has been created or used.
 
-Scope: current centralized Python app, Cloudflare Access, and one named remotely managed Tunnel. Test only with isolated disposable data. Do not start R2, D1, Workers, storage migration, transcription migration, or retention deletion.
+Scope: current centralized Python app behind ngrok's assigned free HTTPS development domain. Use only isolated fake data and generated disposable accounts. Do not start R2, D1, Workers, storage migration, transcription migration, or retention deletion.
 
-## Preflight Facts
+## Boundary
 
-- Cloudflare account currently has no managed zone. Do not add, purchase, transfer, or change a domain until exact hostname approval.
-- `cloudflared` is not installed on trusted host.
-- Desktop app continues to bind local `127.0.0.1:8765`. Remote test must use separate local port `8766` and a separate disposable data root.
-- Local-owner fallback now requires `VOICECAKE_LOCAL_DEV=1`. Hosted runtime must set it to `0`.
-- Backend validates `CF-Access-Jwt-Assertion` against Cloudflare Access JWKS, issuer, audience, signature, expiry, and optional not-before claim. It maps verified email to an active local user; missing, invalid, unknown, and disabled identities deny.
-
-## Isolated Test Service
-
-Never point a Tunnel at `VoiceCake Call Console/VoiceCake_Data/` or at desktop service on port `8765`.
-
-Use a fresh local directory named `VoiceCake_Remote_Test`, outside repository, for example:
-
-```powershell
-$env:VOICECAKE_TEST_OWNER_EMAIL = '<approved-test-owner-email>'
-$env:VOICECAKE_TEST_MANAGER_EMAIL = '<approved-test-manager-email>'
-$env:VOICECAKE_TEST_SETTER_EMAIL = '<approved-test-setter-email>'
-$testRoot = Join-Path $env:LOCALAPPDATA 'VoiceCake\VoiceCake_Remote_Test'
-& "C:\Users\lakhs\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe" `
-  "VoiceCake Call Console\voicecake-call-console\prepare_disposable_access_test.py" `
-  --data-dir $testRoot --confirm-disposable
+```text
+Browser
+  -> ngrok free HTTPS dev domain
+  -> loopback-only VoiceCake test service (127.0.0.1:8766)
+  -> isolated VoiceCake_Remote_Test SQLite/filesystem data
 ```
 
-The helper refuses a non-empty directory, any directory not named `VoiceCake_Remote_Test`, and every directory inside VoiceCake workspace. It creates only one fake campaign, one fake `555`-number lead, and supplied test user records. It never imports legacy workbook, database, recordings, or transcripts.
+- Native username/password login is primary remote identity boundary. Passwords use server-side scrypt hashes; sessions use hashed server-side tokens and Secure, HttpOnly, `SameSite=Strict` cookies.
+- Cloudflare JWT verification remains optional compatibility code only. No Cloudflare configuration is needed or allowed for this B4 path.
+- Desktop app remains local-only at `127.0.0.1:8765` with explicit local owner fallback; set `VOICECAKE_LOCAL_DEV_ROLE=manager` only for a local manager-development session. Never forward that port.
+- Test service sets `VOICECAKE_LOCAL_DEV=0`, `VOICECAKE_DISABLE_LEGACY_BOOTSTRAP=1`, and binds only `127.0.0.1:8766`.
 
-Start the test service only after its Access team domain and audience tag exist:
+## Disposable Test Fixture
+
+Use a fresh empty directory named `VoiceCake_Remote_Test` outside repository. Helper refuses every workspace path and any non-empty target. It creates one fake `555` lead, one fake assigned campaign, and editable internal accounts `owner`, `manager`, `setter1`, `setter2`, and `setter3`.
+
+```powershell
+$testRoot = Join-Path $env:LOCALAPPDATA 'VoiceCake\VoiceCake_Remote_Test'
+& "C:\Users\lakhs\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe" `
+  "VoiceCake Call Console\voicecake-call-console\prepare_disposable_ngrok_test.py" `
+  --data-dir $testRoot --confirm-disposable --show-one-time-passwords
+```
+
+The command makes the sole initial password display in its own console. Do not redirect, save, paste into chat, or commit that output. Generated passwords are never placed in SQLite plaintext, audit events, app logs, config, or Git.
+
+Start only isolated test service:
 
 ```powershell
 $env:VOICECAKE_DATA_DIR = $testRoot
 $env:VOICECAKE_DISABLE_LEGACY_BOOTSTRAP = '1'
 $env:VOICECAKE_LOCAL_DEV = '0'
+$env:VOICECAKE_ENABLE_CLOUDFLARE_ACCESS = '0'
 $env:VOICECAKE_HOST = '127.0.0.1'
 $env:VOICECAKE_PORT = '8766'
-$env:VOICECAKE_ACCESS_TEAM_DOMAIN = 'https://<team-name>.cloudflareaccess.com'
-$env:VOICECAKE_ACCESS_AUD = '<application-audience-tag>'
 & "C:\Users\lakhs\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe" `
   "VoiceCake Call Console\voicecake-call-console\app.py"
 ```
 
-`voicecake-access.example.env` lists equivalent placeholders. Keep actual values in ignored local configuration or operating-system service configuration; do not commit them.
+## ngrok Setup And Gate
 
-## Required Cloudflare Gates
+1. Sign into one free ngrok account in Chrome. Inspect assigned development domain read-only. This task targets an auto-assigned `*.ngrok-free.app` domain; if account has a different suffix, stop before endpoint creation and report it.
+2. Install ngrok from official ngrok instructions. Store account authtoken only with ngrok's `config add-authtoken` flow in its user config outside repository. Never write it into `voicecake-ngrok.env`, app scripts, source, or chat; do not retain it in copied command history.
+3. Before starting any public endpoint, ask exactly one approval question with assigned HTTPS URL, loopback origin `127.0.0.1:8766`, isolated fake-data root, and expected public reachability.
+4. Only after approval, start one endpoint against exact assigned URL:
 
-Ask one exact approval question immediately before each mutation:
+```powershell
+ngrok http 127.0.0.1:8766 --url https://<assigned>.ngrok-free.app --inspect=false
+```
 
-1. Create or choose Zero Trust organization, exact self-hosted Access application, deny-by-default policy, allowed test identities, and session duration.
-2. Create named remotely managed Tunnel on trusted host.
-3. Create exact published-hostname route/DNS record to `http://127.0.0.1:8766`.
-4. Remove test setter from Access policy for revocation test.
-5. Restore test setter to Access policy after revocation test.
-6. Any plan, payment, or spend change.
+`--inspect=false` prevents ngrok from retaining HTTP login bodies, cookies, or replayable requests. Never use `0.0.0.0`, router port forwarding, a Quick Tunnel substitute, custom DNS, Cloudflare, desktop port `8765`, ngrok request inspection, or request replay for this test.
 
-Do not use TryCloudflare/Quick Tunnel. Do not expose port `8766` directly. Do not use a multi-level subdomain unless its certificate requirement is explicitly reviewed.
+## Captured Remote Verification
 
-Suggested hostname after a zone exists: `voicecake-test.<approved-zone>`. It is intentionally separate from any future production hostname and avoids a multi-level wildcard/certificate complication.
+Do not invoke password-display helper through captured agent output. The opt-in test runner creates its own fake accounts in memory, never prints credentials, starts exactly one inspection-disabled endpoint, then proves host-offline and ngrok-shutdown behavior before it exits.
 
-Cloudflare setup after approval:
+Run only after G2 approval:
 
-1. Create a self-hosted Access application for exact approved hostname. Set an explicit allow policy only for approved test identities; no broad email-domain or bypass rule.
-2. Copy Access team domain and Application Audience (AUD) tag into local hosted-service environment only.
-3. Install connector using Cloudflare dashboard's named remotely managed Tunnel command on trusted host. Keep token outside repository and do not place connector credentials under workspace.
-4. Add one Published application route from exact hostname to `http://127.0.0.1:8766`.
-5. Confirm Tunnel shows `Healthy`, direct port has no public listener, and unapproved identity is denied before testing app data.
+```powershell
+$env:VOICECAKE_TEST_NGROK_URL = 'https://<assigned>.ngrok-free.app'
+$env:VOICECAKE_TEST_NGROK_PORT = '8766'
+$env:VOICECAKE_TEST_NGROK_BIN = 'C:\Path\To\ngrok.exe'
+& "C:\Users\lakhs\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe" `
+  -m unittest tests.test_b4_native_sessions -v
+```
 
-Official references: [Validate Access JWTs](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/), [create a remotely managed Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/).
+It sends `ngrok-skip-browser-warning` only from its programmatic test client. Browser testers must still see and acknowledge free warning once; app code never adds bypass header.
 
-## Fake-Data Verification Matrix
+## Free-Plan Behavior
+
+- Browser visitors first see ngrok's free browser-warning/interstitial once. Let browser testers acknowledge it manually. Do not change app code to bypass it.
+- Programmatic test clients may send the documented `ngrok-skip-browser-warning` header; this is for test transport only, not app authentication.
+- Current documented Free limits include one assigned dev domain, up to three online endpoints, 1 GB outbound transfer/month, 20,000 HTTP requests/month, and 4,000 HTTP requests/minute. Verify dashboard usage before a longer test.
+
+Official references: [ngrok pricing and limits](https://ngrok.com/docs/pricing-limits/), [ngrok dev domains](https://ngrok.com/docs/universal-gateway/domains/), [free browser warning](https://ngrok.com/docs/errors/err_ngrok_6024/), [ngrok CLI](https://ngrok.com/docs/agent/cli/).
+
+## Verification Matrix
 
 | Scenario | Expected result |
 | --- | --- |
-| Approved setter | Access allows login; app exposes only assigned disposable campaign/lead; fake log save succeeds. |
-| Unknown identity | Access denies before origin. Backend also denies valid-but-unknown Access identity. |
-| Disabled app user | Access can authenticate; backend returns 403 before data access. |
-| Manager | Access allows approved manager; manager operations work but no absolute local paths appear. |
-| Setter direct manager endpoint | Backend returns 403. |
-| Invalid/missing JWT at origin | Backend returns 403; local-owner fallback remains off. |
-| Access revocation | After separate approval, remove setter from allow policy; hostname denies. Restore only after separate approval. |
-| Host offline | Stop only disposable port-`8766` service or connector; hostname fails cleanly and never falls back to local desktop data. |
-
-Record only pass/fail, date, hostname, Access application name, policy name, Tunnel name, and non-secret connector status in safe documentation. Never record JWTs, Tunnel token, certificate, local path, screenshots, or test identity email addresses in Git.
+| Fake setter login | `setter1` reaches only assigned fake campaign/lead and can save allowed work. |
+| Unknown user | Login stays generic `401`; no account enumeration. |
+| Wrong password | Five failed attempts lock username for 15 minutes; next attempt returns `429`. |
+| Disabled app user | Existing session is revoked and new login is rejected before data access. |
+| Setter cross-user/direct manager endpoint | Backend returns `403`; no B1-B3 bypass. |
+| Manager export | Allowed; remote payload/export still excludes local absolute paths. |
+| Owner controls | Owner creates, resets, and disables only internal username accounts; new password appears once. |
+| Logout | Server session deleted and Secure cookie cleared; protected request then returns `403`. |
+| ngrok shutdown | Stop ngrok; public URL fails while desktop service and fake test data remain loopback-only. |
 
 ## Recovery And Rollback
 
-1. For service failure, confirm disposable service uses `VOICECAKE_LOCAL_DEV=0`, binds `127.0.0.1:8766`, and has `VOICECAKE_DISABLE_LEGACY_BOOTSTRAP=1`; restart app, then connector.
-2. For identity failure, confirm team domain and AUD match Access application's current values. Do not weaken verifier or accept email headers.
-3. To halt remote test access, use approved Access-policy removal or disable approved Access route. Keep local desktop app available on port `8765`.
-4. Do not delete Tunnel until hostname, Access policy, restart instructions, and audit information are recorded.
-5. Keep disposable test root for evidence or remove it manually only after test sign-off. Never restore or overwrite live data from test root.
+1. To halt public access, stop only ngrok endpoint. Do not alter desktop service, router, or Cloudflare.
+2. If app is unavailable, verify test service still binds `127.0.0.1:8766`, has `VOICECAKE_LOCAL_DEV=0`, and uses isolated `VoiceCake_Remote_Test` data; restart service, then approved ngrok endpoint.
+3. If login fails, confirm account is active in owner-only Users page. Reset password to revoke existing sessions; do not weaken cookie, hash, or rate-limit checks.
+4. If an authtoken might be exposed, revoke and replace it in ngrok dashboard first, then stop endpoint and remove local user-level config. Never commit or archive token material.
+5. Remove disposable test root manually only after sign-off. Never overwrite or restore live `VoiceCake_Data` from it.
 
 ## Resource Ledger
 
-Fill only after approved creation:
+Fill only after public-endpoint approval:
 
 | Resource | Value | State |
 | --- | --- | --- |
-| Zone | `<none yet>` | No managed zone found during preflight. |
-| Hostname | `<none yet>` | Awaiting exact approval. |
-| Access application | `<none yet>` | Awaiting approval. |
-| Access allow policy | `<none yet>` | Awaiting approval. |
-| Tunnel | `<none yet>` | Awaiting approval. |
-| Published route | `<none yet>` | Awaiting approval. |
+| ngrok account | `<not inspected>` | Awaiting sign-in. |
+| Assigned development domain | `<none yet>` | Read-only inspection after sign-in. |
+| Public endpoint | `<none yet>` | Requires exact approval. |
+| Loopback origin | `127.0.0.1:8766` | Planned fake-data service only. |
