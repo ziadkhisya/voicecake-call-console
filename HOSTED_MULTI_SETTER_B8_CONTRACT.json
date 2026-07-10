@@ -1,0 +1,2754 @@
+{
+  "version": 1,
+  "sourceFile": "VoiceCake Call Console/voicecake-call-console/app.py",
+  "roles": [
+    "owner",
+    "manager",
+    "setter"
+  ],
+  "pages": [
+    {
+      "path": "/login",
+      "roles": [
+        "public"
+      ],
+      "surface": "login"
+    },
+    {
+      "path": "/",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "surface": "console"
+    },
+    {
+      "path": "/campaigns",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "surface": "campaigns"
+    },
+    {
+      "path": "/leads",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "surface": "leads"
+    },
+    {
+      "path": "/logs",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "surface": "logs"
+    },
+    {
+      "path": "/recordings",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "surface": "recordings"
+    },
+    {
+      "path": "/kpis",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "surface": "kpis"
+    },
+    {
+      "path": "/users",
+      "roles": [
+        "owner"
+      ],
+      "surface": "users"
+    }
+  ],
+  "publicRoutes": [
+    {
+      "method": "POST",
+      "path": "/api/login",
+      "roles": [
+        "public"
+      ],
+      "uiConsumers": [
+        "login.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/logout",
+      "roles": [
+        "public"
+      ],
+      "uiConsumers": [
+        "shell.js"
+      ]
+    }
+  ],
+  "protectedRoutes": [
+    {
+      "method": "GET",
+      "path": "/api/campaign-detail",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "uiConsumers": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/campaign-leads",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "uiConsumers": [
+        "app.js",
+        "campaigns.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/campaign-options",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "campaigns.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/campaign-setters",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "campaigns.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/campaigns",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "uiConsumers": [
+        "app.js",
+        "campaigns.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/config",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "uiConsumers": [
+        "app.js",
+        "campaigns.js",
+        "shell.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/export/console",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "app.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/export/leads.csv",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "leads.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/export/logs.csv",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "logs.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/export/updated.xlsx",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "leads.js",
+        "logs.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/google-sheets-sync",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "app.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/google-transcript-sheets-sync",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "app.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/kpi-options",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "uiConsumers": [
+        "kpis.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/kpis",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "uiConsumers": [
+        "app.js",
+        "kpis.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/lead-detail",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "leads.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/lead-history",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/leads",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "app.js",
+        "leads.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/leads-dashboard",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "app.js",
+        "leads.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/logs",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "uiConsumers": [
+        "app.js",
+        "leads.js",
+        "logs.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/recording-audio",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "uiConsumers": [
+        "app.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/recordings",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "uiConsumers": [
+        "app.js",
+        "recordings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/state",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": []
+    },
+    {
+      "method": "GET",
+      "path": "/api/transcript-download",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "uiConsumers": [
+        "recordings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/transcription-settings",
+      "roles": [
+        "owner"
+      ],
+      "uiConsumers": [
+        "recordings.js"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/users",
+      "roles": [
+        "owner"
+      ],
+      "uiConsumers": [
+        "users.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/campaign-assignment",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "campaigns.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/campaign-preview",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "campaigns.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/campaign-status",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "campaigns.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/campaigns",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "app.js",
+        "campaigns.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/delete-lead-list",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "leads.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/google-sheets-sync",
+      "roles": [
+        "owner"
+      ],
+      "uiConsumers": [
+        "app.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/google-sheets-sync/run",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "app.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/google-transcript-sheets-sync",
+      "roles": [
+        "owner"
+      ],
+      "uiConsumers": [
+        "app.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/google-transcript-sheets-sync/run",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "app.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/import-leads",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "leads.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/lead-annotation",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "leads.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/lead-followup",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "uiConsumers": [
+        "app.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/lead-reset",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": []
+    },
+    {
+      "method": "POST",
+      "path": "/api/log-review",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "logs.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/logs",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "uiConsumers": [
+        "app.js",
+        "leads.js",
+        "logs.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/open-folder",
+      "roles": [
+        "owner"
+      ],
+      "uiConsumers": [
+        "app.js",
+        "recordings.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/open-recording",
+      "roles": [
+        "owner"
+      ],
+      "uiConsumers": [
+        "app.js",
+        "leads.js",
+        "logs.js",
+        "recordings.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/recording-delete",
+      "roles": [
+        "owner"
+      ],
+      "uiConsumers": [
+        "recordings.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/recording-retention-cleanup",
+      "roles": [
+        "owner"
+      ],
+      "uiConsumers": [
+        "recordings.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/recording-retention-keep",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "recordings.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/recording-review",
+      "roles": [
+        "owner",
+        "manager"
+      ],
+      "uiConsumers": [
+        "recordings.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/recordings",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "uiConsumers": [
+        "app.js",
+        "recordings.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/transcription-job",
+      "roles": [
+        "owner",
+        "manager",
+        "setter"
+      ],
+      "uiConsumers": [
+        "recordings.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/transcription-settings",
+      "roles": [
+        "owner"
+      ],
+      "uiConsumers": [
+        "recordings.js"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/users",
+      "roles": [
+        "owner"
+      ],
+      "uiConsumers": [
+        "users.js"
+      ]
+    }
+  ],
+  "handlerCoverage": {
+    "handlerCount": 52,
+    "registryCount": 52,
+    "missingFromRegistry": [],
+    "registeredWithoutHandler": []
+  },
+  "criticalFlows": [
+    {
+      "name": "login",
+      "request": {
+        "method": "POST",
+        "path": "/api/login",
+        "required": [
+          "username",
+          "password"
+        ]
+      },
+      "response": {
+        "required": [
+          "ok",
+          "user"
+        ],
+        "cookie": "voicecake_session"
+      },
+      "invariant": "Unknown, wrong-password, locked, and disabled users are denied."
+    },
+    {
+      "name": "setter_bootstrap",
+      "request": {
+        "method": "GET",
+        "paths": [
+          "/api/config",
+          "/api/campaigns",
+          "/api/logs",
+          "/api/kpis"
+        ]
+      },
+      "response": {
+        "required": [
+          "scoped identity",
+          "assigned campaigns",
+          "own logs",
+          "own KPIs"
+        ]
+      },
+      "invariant": "No other setter or local path appears."
+    },
+    {
+      "name": "recording_upload",
+      "request": {
+        "method": "POST",
+        "path": "/api/recordings",
+        "requiredHeaders": [
+          "X-VC-Campaign-ID",
+          "X-VC-Lead-ID",
+          "X-VC-Extension"
+        ],
+        "body": "audio bytes"
+      },
+      "response": {
+        "required": [
+          "recordingId"
+        ]
+      },
+      "invariant": "Setter identity and object key are server-owned."
+    },
+    {
+      "name": "call_completion",
+      "request": {
+        "method": "POST",
+        "path": "/api/logs",
+        "required": [
+          "campaignId",
+          "leadId",
+          "outcome",
+          "durationSec"
+        ]
+      },
+      "response": {
+        "required": [
+          "ok",
+          "log"
+        ],
+        "b8_adds": [
+          "lead",
+          "campaignProgress",
+          "kpiDelta",
+          "nextWork"
+        ]
+      },
+      "invariant": "Assignment is checked and submitted setter identity is ignored."
+    },
+    {
+      "name": "manager_operations",
+      "request": {
+        "method": "GET",
+        "paths": [
+          "/api/kpis",
+          "/api/recordings",
+          "/api/export/logs.csv"
+        ]
+      },
+      "response": {
+        "required": [
+          "all authorized setters",
+          "campaign filters",
+          "QA state",
+          "export"
+        ]
+      },
+      "invariant": "Setter role is denied manager-wide data and exports."
+    },
+    {
+      "name": "owner_user_admin",
+      "request": {
+        "method": "POST",
+        "path": "/api/users",
+        "required": [
+          "action"
+        ]
+      },
+      "response": {
+        "required": [
+          "ok",
+          "user"
+        ],
+        "create_or_reset": [
+          "oneTimePassword"
+        ]
+      },
+      "invariant": "Manager and setter are denied; passwords are generated server-side."
+    },
+    {
+      "name": "retention_cleanup",
+      "request": {
+        "method": "POST",
+        "path": "/api/recording-retention-cleanup",
+        "required": [
+          "dryRun",
+          "confirm"
+        ]
+      },
+      "response": {
+        "required": [
+          "eligible",
+          "deleted",
+          "preserved"
+        ]
+      },
+      "invariant": "Transcript persists before deletion and only owner confirms cleanup."
+    },
+    {
+      "name": "sheets_sync",
+      "request": {
+        "method": "POST",
+        "path": "/api/google-sheets-sync/run",
+        "required": [
+          "trigger"
+        ]
+      },
+      "response": {
+        "required": [
+          "ok",
+          "status"
+        ]
+      },
+      "invariant": "D1 remains source of truth and retries are idempotent."
+    }
+  ],
+  "sqliteToD1": [
+    {
+      "sourceTable": "audit_events",
+      "targetTable": "audit_events",
+      "disposition": "port",
+      "note": "Preserve durable product audit history.",
+      "columns": [
+        {
+          "source": "id",
+          "target": "id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": true
+        },
+        {
+          "source": "actor_user_id",
+          "target": "actor_user_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "event_type",
+          "target": "event_type",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "target_type",
+          "target": "target_type",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "target_id",
+          "target": "target_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "detail_json",
+          "target": "detail_json",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "'{}'",
+          "primaryKey": false
+        },
+        {
+          "source": "created_at",
+          "target": "created_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        }
+      ],
+      "sourceIndexes": [
+        {
+          "name": "idx_audit_events_actor_created",
+          "unique": false,
+          "columns": [
+            "actor_user_id",
+            "created_at"
+          ]
+        },
+        {
+          "name": "idx_audit_events_target_created",
+          "unique": false,
+          "columns": [
+            "target_type",
+            "target_id",
+            "created_at"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_audit_events_1",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceTable": "call_logs",
+      "targetTable": "call_logs",
+      "disposition": "port",
+      "note": "Preserve call history and server-owned setter identity.",
+      "columns": [
+        {
+          "source": "id",
+          "target": "id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": true
+        },
+        {
+          "source": "created_at",
+          "target": "created_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "lead_id",
+          "target": "lead_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "sheet_name",
+          "target": "sheet_name",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "row_number",
+          "target": "row_number",
+          "transform": "copy",
+          "type": "INTEGER",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "business_name",
+          "target": "business_name",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "category",
+          "target": "category",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "address",
+          "target": "address",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "phone",
+          "target": "phone",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "decision_maker_name",
+          "target": "decision_maker_name",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "decision_maker_role",
+          "target": "decision_maker_role",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "decision_makers_json",
+          "target": "decision_makers_json",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "'[]'",
+          "primaryKey": false
+        },
+        {
+          "source": "website",
+          "target": "website",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "google_rating",
+          "target": "google_rating",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "google_maps_url",
+          "target": "google_maps_url",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "outcome",
+          "target": "outcome",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "outcome_label",
+          "target": "outcome_label",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "notes",
+          "target": "notes",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "callback_at",
+          "target": "callback_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "callback_timezone",
+          "target": "callback_timezone",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "meeting_at",
+          "target": "meeting_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "duration_sec",
+          "target": "duration_sec",
+          "transform": "copy",
+          "type": "INTEGER",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "recording_file",
+          "target": null,
+          "transform": "drop_local_path",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "recording_path",
+          "target": null,
+          "transform": "drop_local_path",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "campaign_id",
+          "target": "campaign_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "metadata_json",
+          "target": "metadata_json",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "'{}'",
+          "primaryKey": false
+        },
+        {
+          "source": "setter_user_id",
+          "target": "setter_user_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        }
+      ],
+      "sourceIndexes": [
+        {
+          "name": "idx_call_logs_campaign_id",
+          "unique": false,
+          "columns": [
+            "campaign_id"
+          ]
+        },
+        {
+          "name": "idx_call_logs_created_at",
+          "unique": false,
+          "columns": [
+            "created_at"
+          ]
+        },
+        {
+          "name": "idx_call_logs_lead_id",
+          "unique": false,
+          "columns": [
+            "lead_id"
+          ]
+        },
+        {
+          "name": "idx_call_logs_outcome",
+          "unique": false,
+          "columns": [
+            "outcome"
+          ]
+        },
+        {
+          "name": "idx_call_logs_setter_user",
+          "unique": false,
+          "columns": [
+            "setter_user_id",
+            "created_at"
+          ]
+        },
+        {
+          "name": "idx_call_logs_sheet_name",
+          "unique": false,
+          "columns": [
+            "sheet_name"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_call_logs_1",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceTable": "campaign_leads",
+      "targetTable": "campaign_leads",
+      "disposition": "port",
+      "note": "Preserve campaign membership and progress.",
+      "columns": [
+        {
+          "source": "campaign_id",
+          "target": "campaign_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": true
+        },
+        {
+          "source": "lead_id",
+          "target": "lead_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": true
+        },
+        {
+          "source": "sheet_name",
+          "target": "sheet_name",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "row_number",
+          "target": "row_number",
+          "transform": "copy",
+          "type": "INTEGER",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "business_name",
+          "target": "business_name",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "phone",
+          "target": "phone",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "decision_maker_name",
+          "target": "decision_maker_name",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "decision_maker_role",
+          "target": "decision_maker_role",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "decision_makers_json",
+          "target": "decision_makers_json",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "'[]'",
+          "primaryKey": false
+        },
+        {
+          "source": "phone_type",
+          "target": "phone_type",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "priority_score",
+          "target": "priority_score",
+          "transform": "copy",
+          "type": "INTEGER",
+          "notNull": false,
+          "default": "0",
+          "primaryKey": false
+        },
+        {
+          "source": "position",
+          "target": "position",
+          "transform": "copy",
+          "type": "INTEGER",
+          "notNull": false,
+          "default": "0",
+          "primaryKey": false
+        },
+        {
+          "source": "created_at",
+          "target": "created_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        }
+      ],
+      "sourceIndexes": [
+        {
+          "name": "idx_campaign_leads_campaign",
+          "unique": false,
+          "columns": [
+            "campaign_id",
+            "position"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_campaign_leads_1",
+          "unique": true,
+          "columns": [
+            "campaign_id",
+            "lead_id"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceTable": "campaigns",
+      "targetTable": "campaigns",
+      "disposition": "port",
+      "note": "Preserve campaign configuration.",
+      "columns": [
+        {
+          "source": "id",
+          "target": "id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": true
+        },
+        {
+          "source": "name",
+          "target": "name",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "status",
+          "target": "status",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "'active'",
+          "primaryKey": false
+        },
+        {
+          "source": "start_date",
+          "target": "start_date",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "end_date",
+          "target": "end_date",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "daily_target",
+          "target": "daily_target",
+          "transform": "copy",
+          "type": "INTEGER",
+          "notNull": true,
+          "default": "0",
+          "primaryKey": false
+        },
+        {
+          "source": "total_target",
+          "target": "total_target",
+          "transform": "copy",
+          "type": "INTEGER",
+          "notNull": true,
+          "default": "0",
+          "primaryKey": false
+        },
+        {
+          "source": "filters_json",
+          "target": "filters_json",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "'{}'",
+          "primaryKey": false
+        },
+        {
+          "source": "selected_count",
+          "target": "selected_count",
+          "transform": "copy",
+          "type": "INTEGER",
+          "notNull": true,
+          "default": "0",
+          "primaryKey": false
+        },
+        {
+          "source": "created_at",
+          "target": "created_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "updated_at",
+          "target": "updated_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "assigned_user_id",
+          "target": "assigned_user_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        }
+      ],
+      "sourceIndexes": [
+        {
+          "name": "idx_campaigns_assigned_user",
+          "unique": false,
+          "columns": [
+            "assigned_user_id"
+          ]
+        },
+        {
+          "name": "idx_campaigns_dates",
+          "unique": false,
+          "columns": [
+            "start_date",
+            "end_date"
+          ]
+        },
+        {
+          "name": "idx_campaigns_status",
+          "unique": false,
+          "columns": [
+            "status"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_campaigns_1",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceTable": "lead_annotations",
+      "targetTable": "lead_annotations",
+      "disposition": "port",
+      "note": "Preserve manager annotations.",
+      "columns": [
+        {
+          "source": "lead_id",
+          "target": "lead_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": true
+        },
+        {
+          "source": "tags_json",
+          "target": "tags_json",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "'[]'",
+          "primaryKey": false
+        },
+        {
+          "source": "priority",
+          "target": "priority",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "next_action",
+          "target": "next_action",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "next_action_at",
+          "target": "next_action_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "notes",
+          "target": "notes",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "updated_at",
+          "target": "updated_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        }
+      ],
+      "sourceIndexes": [
+        {
+          "name": "idx_lead_annotations_next_action",
+          "unique": false,
+          "columns": [
+            "next_action"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_lead_annotations_1",
+          "unique": true,
+          "columns": [
+            "lead_id"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceTable": "lead_status",
+      "targetTable": "lead_status",
+      "disposition": "port",
+      "note": "Preserve current lead workflow state.",
+      "columns": [
+        {
+          "source": "lead_id",
+          "target": "lead_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": true
+        },
+        {
+          "source": "sheet_name",
+          "target": "sheet_name",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "row_number",
+          "target": "row_number",
+          "transform": "copy",
+          "type": "INTEGER",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "business_name",
+          "target": "business_name",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "phone",
+          "target": "phone",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "decision_maker_name",
+          "target": "decision_maker_name",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "decision_maker_role",
+          "target": "decision_maker_role",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "decision_makers_json",
+          "target": "decision_makers_json",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "'[]'",
+          "primaryKey": false
+        },
+        {
+          "source": "attempts",
+          "target": "attempts",
+          "transform": "copy",
+          "type": "INTEGER",
+          "notNull": true,
+          "default": "0",
+          "primaryKey": false
+        },
+        {
+          "source": "last_outcome",
+          "target": "last_outcome",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "last_outcome_label",
+          "target": "last_outcome_label",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "last_called_at",
+          "target": "last_called_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "callback_at",
+          "target": "callback_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "callback_timezone",
+          "target": "callback_timezone",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "meeting_at",
+          "target": "meeting_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "recording_path",
+          "target": "recording_path",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "recording_file",
+          "target": "recording_file",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "notes",
+          "target": "notes",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "terminal",
+          "target": "terminal",
+          "transform": "copy",
+          "type": "INTEGER",
+          "notNull": true,
+          "default": "0",
+          "primaryKey": false
+        },
+        {
+          "source": "updated_at",
+          "target": "updated_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        }
+      ],
+      "sourceIndexes": [
+        {
+          "name": "idx_lead_status_last_outcome",
+          "unique": false,
+          "columns": [
+            "last_outcome"
+          ]
+        },
+        {
+          "name": "idx_lead_status_terminal",
+          "unique": false,
+          "columns": [
+            "terminal"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_lead_status_1",
+          "unique": true,
+          "columns": [
+            "lead_id"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceTable": "log_reviews",
+      "targetTable": "log_reviews",
+      "disposition": "port",
+      "note": "Preserve manager QA.",
+      "columns": [
+        {
+          "source": "log_id",
+          "target": "log_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": true
+        },
+        {
+          "source": "qa_status",
+          "target": "qa_status",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "qa_notes",
+          "target": "qa_notes",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "updated_at",
+          "target": "updated_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        }
+      ],
+      "sourceIndexes": [
+        {
+          "name": "idx_log_reviews_qa_status",
+          "unique": false,
+          "columns": [
+            "qa_status"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_log_reviews_1",
+          "unique": true,
+          "columns": [
+            "log_id"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceTable": "recording_objects",
+      "targetTable": "recording_objects",
+      "disposition": "adapt",
+      "note": "Use private R2 keys and remove local path authority.",
+      "columns": [
+        {
+          "source": "id",
+          "target": "id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": true
+        },
+        {
+          "source": "log_id",
+          "target": "log_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "storage_provider",
+          "target": "storage_provider",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "'local'",
+          "primaryKey": false
+        },
+        {
+          "source": "object_key",
+          "target": "object_key",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "mime_type",
+          "target": "mime_type",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "'application/octet-stream'",
+          "primaryKey": false
+        },
+        {
+          "source": "size_bytes",
+          "target": "size_bytes",
+          "transform": "copy",
+          "type": "INTEGER",
+          "notNull": true,
+          "default": "0",
+          "primaryKey": false
+        },
+        {
+          "source": "duration_sec",
+          "target": "duration_sec",
+          "transform": "copy",
+          "type": "INTEGER",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "retention_status",
+          "target": "retention_status",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "'temporary'",
+          "primaryKey": false
+        },
+        {
+          "source": "delete_after",
+          "target": "delete_after",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "retention_reason",
+          "target": "retention_reason",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "retention_updated_at",
+          "target": "retention_updated_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "retention_updated_by_user_id",
+          "target": "retention_updated_by_user_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "audit_metadata_json",
+          "target": "audit_metadata_json",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "'{}'",
+          "primaryKey": false
+        },
+        {
+          "source": "created_at",
+          "target": "created_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "updated_at",
+          "target": "updated_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "deleted_at",
+          "target": "deleted_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "''",
+          "primaryKey": false
+        }
+      ],
+      "sourceIndexes": [
+        {
+          "name": "idx_recording_objects_log",
+          "unique": true,
+          "columns": [
+            "log_id"
+          ]
+        },
+        {
+          "name": "idx_recording_objects_retention",
+          "unique": false,
+          "columns": [
+            "retention_status",
+            "delete_after"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_recording_objects_1",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_recording_objects_2",
+          "unique": true,
+          "columns": [
+            "object_key"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceTable": "recording_reviews",
+      "targetTable": "recording_reviews",
+      "disposition": "port",
+      "note": "Preserve recording QA.",
+      "columns": [
+        {
+          "source": "recording_key",
+          "target": "recording_key",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": true
+        },
+        {
+          "source": "review_status",
+          "target": "review_status",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "review_notes",
+          "target": "review_notes",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "updated_at",
+          "target": "updated_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        }
+      ],
+      "sourceIndexes": [
+        {
+          "name": "idx_recording_reviews_status",
+          "unique": false,
+          "columns": [
+            "review_status"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_recording_reviews_1",
+          "unique": true,
+          "columns": [
+            "recording_key"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceTable": "recording_uploads",
+      "targetTable": "recording_uploads",
+      "disposition": "adapt",
+      "note": "Replace local paths with R2 object IDs and upload state.",
+      "columns": [
+        {
+          "source": "id",
+          "target": "id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": true
+        },
+        {
+          "source": "campaign_id",
+          "target": "campaign_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "lead_id",
+          "target": "lead_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "setter_user_id",
+          "target": "setter_user_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "recording_file",
+          "target": null,
+          "transform": "drop_local_path",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "recording_path",
+          "target": "object_key",
+          "transform": "resolve_recording_object",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "log_id",
+          "target": "log_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "created_at",
+          "target": "created_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        }
+      ],
+      "sourceIndexes": [
+        {
+          "name": "idx_recording_uploads_campaign_lead",
+          "unique": false,
+          "columns": [
+            "campaign_id",
+            "lead_id"
+          ]
+        },
+        {
+          "name": "idx_recording_uploads_setter",
+          "unique": false,
+          "columns": [
+            "setter_user_id",
+            "created_at"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_recording_uploads_1",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceTable": "schema_meta",
+      "targetTable": "schema_migrations",
+      "disposition": "replace",
+      "note": "Convert local metadata to versioned D1 migrations.",
+      "columns": [
+        {
+          "source": "key",
+          "target": "key",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": true
+        },
+        {
+          "source": "value",
+          "target": "value",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "updated_at",
+          "target": "updated_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        }
+      ],
+      "sourceIndexes": [
+        {
+          "name": "sqlite_autoindex_schema_meta_1",
+          "unique": true,
+          "columns": [
+            "key"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceTable": "transcription_jobs",
+      "targetTable": "transcription_jobs",
+      "disposition": "adapt",
+      "note": "Replace paths and Python worker state with object keys and queue state.",
+      "columns": [
+        {
+          "source": "id",
+          "target": "id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": true
+        },
+        {
+          "source": "recording_key",
+          "target": "recording_key",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "log_id",
+          "target": "log_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "lead_id",
+          "target": "lead_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "recording_file",
+          "target": null,
+          "transform": "drop_local_path",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "recording_path",
+          "target": "object_key",
+          "transform": "resolve_recording_object",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "outcome",
+          "target": "outcome",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "outcome_label",
+          "target": "outcome_label",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "duration_sec",
+          "target": "duration_sec",
+          "transform": "copy",
+          "type": "INTEGER",
+          "notNull": false,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "provider",
+          "target": "provider",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "model",
+          "target": "model",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "status",
+          "target": "status",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "'queued'",
+          "primaryKey": false
+        },
+        {
+          "source": "skip_reason",
+          "target": "skip_reason",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "error",
+          "target": "error",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "attempts",
+          "target": "attempts",
+          "transform": "copy",
+          "type": "INTEGER",
+          "notNull": true,
+          "default": "0",
+          "primaryKey": false
+        },
+        {
+          "source": "transcript_text",
+          "target": "transcript_text",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "segments_json",
+          "target": "segments_json",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "'[]'",
+          "primaryKey": false
+        },
+        {
+          "source": "transcript_path",
+          "target": "transcript_path",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "json_path",
+          "target": "json_path",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "srt_path",
+          "target": "srt_path",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "vtt_path",
+          "target": "vtt_path",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "created_at",
+          "target": "created_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "updated_at",
+          "target": "updated_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "completed_at",
+          "target": "completed_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "setter_user_id",
+          "target": "setter_user_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": "''",
+          "primaryKey": false
+        }
+      ],
+      "sourceIndexes": [
+        {
+          "name": "idx_transcription_jobs_lead_id",
+          "unique": false,
+          "columns": [
+            "lead_id"
+          ]
+        },
+        {
+          "name": "idx_transcription_jobs_log_id",
+          "unique": false,
+          "columns": [
+            "log_id"
+          ]
+        },
+        {
+          "name": "idx_transcription_jobs_setter_user",
+          "unique": false,
+          "columns": [
+            "setter_user_id",
+            "updated_at"
+          ]
+        },
+        {
+          "name": "idx_transcription_jobs_status",
+          "unique": false,
+          "columns": [
+            "status",
+            "updated_at"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_transcription_jobs_1",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_transcription_jobs_2",
+          "unique": true,
+          "columns": [
+            "recording_key"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceTable": "user_sessions",
+      "targetTable": "user_sessions",
+      "disposition": "recreate",
+      "note": "Do not migrate sessions; create fresh cloud sessions.",
+      "columns": [
+        {
+          "source": "id",
+          "target": "id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": true
+        },
+        {
+          "source": "token_hash",
+          "target": "token_hash",
+          "transform": "recreate",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "user_id",
+          "target": "user_id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "created_at",
+          "target": "created_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "expires_at",
+          "target": "expires_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "last_seen_at",
+          "target": "last_seen_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        }
+      ],
+      "sourceIndexes": [
+        {
+          "name": "idx_user_sessions_user_expires",
+          "unique": false,
+          "columns": [
+            "user_id",
+            "expires_at"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_user_sessions_1",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_user_sessions_2",
+          "unique": true,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceTable": "users",
+      "targetTable": "users",
+      "disposition": "adapt",
+      "note": "Reset cloud credentials; never copy local password hashes silently.",
+      "columns": [
+        {
+          "source": "id",
+          "target": "id",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": false,
+          "default": null,
+          "primaryKey": true
+        },
+        {
+          "source": "email",
+          "target": "email",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "display_name",
+          "target": "display_name",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "role",
+          "target": "role",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "status",
+          "target": "status",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "'active'",
+          "primaryKey": false
+        },
+        {
+          "source": "created_at",
+          "target": "created_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "updated_at",
+          "target": "updated_at",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": null,
+          "primaryKey": false
+        },
+        {
+          "source": "username",
+          "target": "username",
+          "transform": "copy",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "''",
+          "primaryKey": false
+        },
+        {
+          "source": "password_hash",
+          "target": "credential_verifier",
+          "transform": "reset",
+          "type": "TEXT",
+          "notNull": true,
+          "default": "''",
+          "primaryKey": false
+        }
+      ],
+      "sourceIndexes": [
+        {
+          "name": "idx_users_username_unique",
+          "unique": true,
+          "columns": [
+            "username"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_users_1",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "sqlite_autoindex_users_2",
+          "unique": true,
+          "columns": [
+            "email"
+          ]
+        }
+      ]
+    }
+  ]
+}

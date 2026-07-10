@@ -382,8 +382,10 @@ Remove or hard-gate before external access:
 Completed: B0-B7, including roles, ownership, remote sessions, manager dashboard,
 retention, private R2 support, and end-to-end fake-data release smoke.
 
-Current next task: B8.0 contract and capacity baseline from
+Current next task: B8.1 Worker foundation from
 [HOSTED_MULTI_SETTER_B8_EXECUTION_PLAN.md](HOSTED_MULTI_SETTER_B8_EXECUTION_PLAN.md).
+B8.0 evidence is in
+[HOSTED_MULTI_SETTER_B8_BASELINE.md](HOSTED_MULTI_SETTER_B8_BASELINE.md).
 Do not resume ngrok capacity work or skip directly to live D1 migration.
 
 ## Sources Checked

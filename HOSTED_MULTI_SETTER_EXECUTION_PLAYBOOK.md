@@ -750,6 +750,6 @@ Current model-positioning references:
 
 ## 24. Immediate Next Action
 
-Superseded. B0-B7 are accepted. Current immediate action is B8.0 contract and
-capacity baseline from
+Superseded. B0-B7 and B8.0 are accepted. Current immediate action is B8.1
+Worker foundation from
 [HOSTED_MULTI_SETTER_B8_EXECUTION_PLAN.md](HOSTED_MULTI_SETTER_B8_EXECUTION_PLAN.md).

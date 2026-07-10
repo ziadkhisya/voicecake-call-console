@@ -39,6 +39,8 @@ class B2AssignmentPermissionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp_dir = tempfile.TemporaryDirectory()
         cls.data_dir = Path(cls.temp_dir.name) / "VoiceCake_Data"
+        cls.previous_recording_storage = os.environ.get("VOICECAKE_RECORDING_STORAGE")
+        os.environ["VOICECAKE_RECORDING_STORAGE"] = "local"
         cls.app = load_app(cls.data_dir)
         cls.create_disposable_workbook()
         cls.app.ensure_database()
@@ -61,6 +63,10 @@ class B2AssignmentPermissionTests(unittest.TestCase):
         gc.collect()
         cls.temp_dir.cleanup()
         os.environ.pop("VOICECAKE_DATA_DIR", None)
+        if cls.previous_recording_storage is None:
+            os.environ.pop("VOICECAKE_RECORDING_STORAGE", None)
+        else:
+            os.environ["VOICECAKE_RECORDING_STORAGE"] = cls.previous_recording_storage
 
     @classmethod
     def create_disposable_workbook(cls):

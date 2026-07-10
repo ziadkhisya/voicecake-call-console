@@ -1,7 +1,9 @@
 # VoiceCake B8 Cloud-Native Execution Plan
 
 Date: 2026-07-10
-Status: approved planning target; implementation has not started.
+Status: B8.0 contract/capacity baseline complete. B8.1 Worker foundation is next.
+
+B8.0 evidence: [HOSTED_MULTI_SETTER_B8_BASELINE.md](HOSTED_MULTI_SETTER_B8_BASELINE.md).
 
 This is the authoritative B8 operating plan. It supersedes ngrok-first
 immediate-action text in the older hosted plan and playbook. B0-B7 notes remain
