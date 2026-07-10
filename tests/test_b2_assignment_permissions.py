@@ -271,9 +271,17 @@ class B2AssignmentPermissionTests(unittest.TestCase):
         with self.app.db_connect() as conn:
             log = conn.execute("SELECT setter_user_id, recording_path FROM call_logs WHERE id = ?", (log_id,)).fetchone()
             job = conn.execute("SELECT setter_user_id FROM transcription_jobs WHERE log_id = ?", (log_id,)).fetchone()
+            recording_object = conn.execute(
+                "SELECT log_id, storage_provider, object_key, duration_sec FROM recording_objects WHERE log_id = ?",
+                (log_id,),
+            ).fetchone()
         self.assertEqual(log["setter_user_id"], "setter-1")
         self.assertNotEqual(log["recording_path"], "C:\\tampered.mp3")
         self.assertEqual(job["setter_user_id"], "setter-1")
+        self.assertEqual(recording_object["log_id"], log_id)
+        self.assertEqual(recording_object["storage_provider"], "local")
+        self.assertFalse(Path(recording_object["object_key"]).is_absolute())
+        self.assertEqual(recording_object["duration_sec"], 0)
 
         status, _ = self.request(
             "POST",

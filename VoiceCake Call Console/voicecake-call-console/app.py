@@ -107,7 +107,7 @@ NS_MAIN = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 NS_REL = {"r": "http://schemas.openxmlformats.org/package/2006/relationships"}
 NS_DOC_REL = {"r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships"}
 
-SCHEMA_VERSION = "4"
+SCHEMA_VERSION = "5"
 DB_INIT_LOCK = threading.Lock()
 DB_READY = False
 WORKBOOK_CACHE_LOCK = threading.Lock()
@@ -182,6 +182,8 @@ API_ROUTE_ROLES: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/api/log-review"): MANAGER_ROLES,
     ("POST", "/api/recording-review"): MANAGER_ROLES,
     ("POST", "/api/recording-delete"): OWNER_ROLES,
+    ("POST", "/api/recording-retention-keep"): MANAGER_ROLES,
+    ("POST", "/api/recording-retention-cleanup"): OWNER_ROLES,
     ("POST", "/api/google-sheets-sync"): OWNER_ROLES,
     ("POST", "/api/google-sheets-sync/run"): MANAGER_ROLES,
     ("POST", "/api/google-transcript-sheets-sync"): OWNER_ROLES,
@@ -1425,6 +1427,39 @@ def migrate_b4_native_auth(conn: sqlite3.Connection) -> None:
     set_meta(conn, "schema_version", SCHEMA_VERSION)
 
 
+def migrate_b6_recording_retention(conn: sqlite3.Connection) -> None:
+    """Store local recording metadata without using absolute filesystem paths."""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS recording_objects (
+            id TEXT PRIMARY KEY,
+            log_id TEXT NOT NULL DEFAULT '',
+            storage_provider TEXT NOT NULL DEFAULT 'local',
+            object_key TEXT NOT NULL UNIQUE,
+            mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+            size_bytes INTEGER NOT NULL DEFAULT 0,
+            duration_sec INTEGER,
+            retention_status TEXT NOT NULL DEFAULT 'temporary'
+                CHECK(retention_status IN ('temporary', 'kept', 'delete_pending', 'deleted')),
+            delete_after TEXT NOT NULL DEFAULT '',
+            retention_reason TEXT NOT NULL DEFAULT '',
+            retention_updated_at TEXT NOT NULL DEFAULT '',
+            retention_updated_by_user_id TEXT NOT NULL DEFAULT '',
+            audit_metadata_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT NOT NULL DEFAULT ''
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_recording_objects_log
+            ON recording_objects(log_id)
+            WHERE log_id <> '';
+        CREATE INDEX IF NOT EXISTS idx_recording_objects_retention
+            ON recording_objects(retention_status, delete_after);
+        """
+    )
+    set_meta(conn, "schema_version", SCHEMA_VERSION)
+
+
 def get_meta(conn: sqlite3.Connection, key: str) -> str | None:
     row = conn.execute("SELECT value FROM schema_meta WHERE key = ?", (key,)).fetchone()
     return str(row["value"]) if row else None
@@ -1447,7 +1482,8 @@ def normalize_log(payload: dict[str, Any], *, preserve_id: bool = False) -> dict
     outcome = str(payload.get("outcome", "") or "")
     created_at = str(payload.get("createdAt") or payload.get("created_at") or utc_now())
     row_number = int_or_none(payload.get("rowNumber") or payload.get("row_number"))
-    duration_sec = int_or_none(payload.get("durationSec") or payload.get("duration_sec"))
+    duration_value = payload.get("durationSec") if payload.get("durationSec") is not None else payload.get("duration_sec")
+    duration_sec = int_or_none(duration_value)
     return {
         "id": str(payload.get("id") or uuid.uuid4()) if preserve_id else str(uuid.uuid4()),
         "createdAt": created_at,
@@ -1712,6 +1748,7 @@ def ensure_database() -> None:
             migrate_b1_authorization(conn)
             migrate_b2_ownership(conn)
             migrate_b4_native_auth(conn)
+            migrate_b6_recording_retention(conn)
             migrate_json_state(conn)
             conn.commit()
         DB_READY = True
@@ -2382,9 +2419,9 @@ def load_transcription_settings(*, masked: bool = False) -> dict[str, Any]:
     settings["skipOutcomes"] = json_list(settings.get("skipOutcomes"))
     if settings["transcribeAllRecordings"]:
         settings["minDurationSec"] = 0
-        settings["autoDeleteNonConversationRecordings"] = False
         settings["transcribeOutcomes"] = sorted(OUTCOME_LABELS)
         settings["skipOutcomes"] = []
+    settings["autoDeleteNonConversationRecordings"] = False
     settings["settingsVersion"] = TRANSCRIPTION_SETTINGS_VERSION
     if masked:
         settings["groqKeyCount"] = len(settings["groqApiKeys"])
@@ -2443,9 +2480,9 @@ def save_transcription_settings(payload: dict[str, Any]) -> dict[str, Any]:
     merged["skipOutcomes"] = json_list(merged.get("skipOutcomes"))
     if merged["transcribeAllRecordings"]:
         merged["minDurationSec"] = 0
-        merged["autoDeleteNonConversationRecordings"] = False
         merged["transcribeOutcomes"] = sorted(OUTCOME_LABELS)
         merged["skipOutcomes"] = []
+    merged["autoDeleteNonConversationRecordings"] = False
     merged["settingsVersion"] = TRANSCRIPTION_SETTINGS_VERSION
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -2716,6 +2753,7 @@ def insert_call_log(payload: dict[str, Any], actor: dict[str, Any] | None = None
         inserted = insert_log_row(conn, log)
         if inserted:
             update_lead_status_from_log(conn, log)
+            ensure_recording_object_for_log(conn, log)
             if recording_id:
                 conn.execute("UPDATE recording_uploads SET log_id = ? WHERE id = ?", (log["id"], recording_id))
         conn.commit()
@@ -2794,6 +2832,309 @@ def transcription_recording_key(log_or_path: dict[str, Any] | Path | str) -> str
     return str(Path(log_or_path).resolve())
 
 
+def local_recording_object_key(path_text: str | Path) -> str:
+    path = Path(path_text).resolve()
+    root = RECORDINGS_DIR.resolve()
+    if not path_is_inside(path, root):
+        raise PermissionError("Recording is outside the recordings folder.")
+    return path.relative_to(root).as_posix()
+
+
+def local_recording_path_from_key(object_key: str) -> Path:
+    target = (RECORDINGS_DIR / str(object_key or "")).resolve()
+    root = RECORDINGS_DIR.resolve()
+    if not path_is_inside(target, root):
+        raise PermissionError("Recording object key is outside the recordings folder.")
+    return target
+
+
+def db_recording_object_to_api(row: sqlite3.Row | None) -> dict[str, Any]:
+    if not row:
+        return {}
+    return {
+        "id": row["id"],
+        "logId": row["log_id"] or "",
+        "provider": row["storage_provider"] or "local",
+        "objectKey": row["object_key"] or "",
+        "mimeType": row["mime_type"] or "application/octet-stream",
+        "sizeBytes": int(row["size_bytes"] or 0),
+        "durationSec": row["duration_sec"] if row["duration_sec"] is not None else "",
+        "retentionStatus": row["retention_status"] or "temporary",
+        "deleteAfter": row["delete_after"] or "",
+        "retentionReason": row["retention_reason"] or "",
+        "retentionUpdatedAt": row["retention_updated_at"] or "",
+        "retentionUpdatedByUserId": row["retention_updated_by_user_id"] or "",
+        "deletedAt": row["deleted_at"] or "",
+    }
+
+
+def upsert_local_recording_object(
+    conn: sqlite3.Connection,
+    path_text: str | Path,
+    *,
+    log: dict[str, Any] | None = None,
+) -> sqlite3.Row:
+    path = Path(path_text).resolve()
+    if not path.exists() or not path.is_file():
+        raise FileNotFoundError("Recording file was not found.")
+    object_key = local_recording_object_key(path)
+    now = utc_now()
+    log = log or {}
+    duration_sec = int_or_none(log.get("durationSec"))
+    conn.execute(
+        """
+        INSERT INTO recording_objects (
+            id, log_id, storage_provider, object_key, mime_type, size_bytes, duration_sec,
+            retention_status, created_at, updated_at
+        )
+        VALUES (?, ?, 'local', ?, ?, ?, ?, 'temporary', ?, ?)
+        ON CONFLICT(object_key) DO UPDATE SET
+            log_id = CASE WHEN excluded.log_id <> '' THEN excluded.log_id ELSE recording_objects.log_id END,
+            mime_type = excluded.mime_type,
+            size_bytes = excluded.size_bytes,
+            duration_sec = COALESCE(excluded.duration_sec, recording_objects.duration_sec),
+            updated_at = excluded.updated_at
+        """,
+        (
+            str(uuid.uuid4()),
+            str(log.get("id") or ""),
+            object_key,
+            mimetypes.guess_type(path.name)[0] or "application/octet-stream",
+            path.stat().st_size,
+            duration_sec,
+            now,
+            now,
+        ),
+    )
+    if duration_sec is not None:
+        conn.execute("UPDATE recording_objects SET duration_sec = ? WHERE object_key = ?", (duration_sec, object_key))
+    row = conn.execute("SELECT * FROM recording_objects WHERE object_key = ?", (object_key,)).fetchone()
+    if not row:
+        raise RuntimeError("Recording metadata could not be saved.")
+    return row
+
+
+def recording_object_for_log(conn: sqlite3.Connection, log: dict[str, Any]) -> sqlite3.Row | None:
+    log_id = str(log.get("id") or "")
+    if log_id:
+        row = conn.execute("SELECT * FROM recording_objects WHERE log_id = ?", (log_id,)).fetchone()
+        if row:
+            return row
+    recording_path = str(log.get("recordingPath") or "").strip()
+    if not recording_path:
+        return None
+    try:
+        return conn.execute(
+            "SELECT * FROM recording_objects WHERE object_key = ?",
+            (local_recording_object_key(recording_path),),
+        ).fetchone()
+    except (OSError, PermissionError):
+        return None
+
+
+def ensure_recording_object_for_log(conn: sqlite3.Connection, log: dict[str, Any]) -> sqlite3.Row | None:
+    recording_path = str(log.get("recordingPath") or "").strip()
+    if not recording_path:
+        return None
+    row = recording_object_for_log(conn, log)
+    if row and str(row["log_id"] or "") == str(log.get("id") or ""):
+        return row
+    try:
+        return upsert_local_recording_object(conn, recording_path, log=log)
+    except (FileNotFoundError, OSError, PermissionError):
+        return None
+
+
+def recording_contact_classification(log: dict[str, Any]) -> str:
+    outcome = str(log.get("outcome") or "").strip().lower()
+    role = str(log.get("decisionMakerRole") or "").strip().lower()
+    if outcome.startswith("gatekeeper"):
+        return "gatekeeper"
+    if "manager" in role:
+        return "manager"
+    if outcome.startswith("dm_") or "decision maker" in role:
+        return "decision_maker"
+    return "other"
+
+
+def apply_recording_retention_decision(
+    conn: sqlite3.Connection,
+    recording: sqlite3.Row,
+    *,
+    retention_status: str,
+    delete_after: str,
+    reason: str,
+    actor_user_id: str | None = None,
+) -> None:
+    now = utc_now()
+    detail = {
+        "provider": recording["storage_provider"],
+        "objectKey": recording["object_key"],
+        "retentionStatus": retention_status,
+        "deleteAfter": delete_after,
+        "reason": reason,
+    }
+    conn.execute(
+        """
+        UPDATE recording_objects
+        SET retention_status = ?,
+            delete_after = ?,
+            retention_reason = ?,
+            retention_updated_at = ?,
+            retention_updated_by_user_id = ?,
+            audit_metadata_json = ?,
+            updated_at = ?
+        WHERE id = ?
+        """,
+        (
+            retention_status,
+            delete_after,
+            reason,
+            now,
+            actor_user_id or "",
+            json.dumps({**detail, "actorUserId": actor_user_id or "", "at": now}, ensure_ascii=False, sort_keys=True),
+            now,
+            recording["id"],
+        ),
+    )
+    event_type = "recording_retention_kept" if retention_status == "kept" else "recording_retention_marked_for_delete"
+    write_audit_event(conn, actor_user_id, event_type, "recording_object", recording["id"], detail)
+
+
+def apply_retention_after_transcript(conn: sqlite3.Connection, job: dict[str, Any], log: dict[str, Any]) -> None:
+    recording = ensure_recording_object_for_log(conn, log)
+    if not recording or recording["retention_reason"] == "manual_keep":
+        return
+    duration = int_or_none(log.get("durationSec")) or 0
+    classification = recording_contact_classification(log)
+    if classification in {"decision_maker", "manager", "gatekeeper"} and duration > 120:
+        apply_recording_retention_decision(
+            conn,
+            recording,
+            retention_status="kept",
+            delete_after="",
+            reason=f"qualified_{classification}_{duration}s",
+        )
+        return
+    apply_recording_retention_decision(
+        conn,
+        recording,
+        retention_status="delete_pending",
+        delete_after=utc_now(),
+        reason=f"transcript_complete_{classification}_{duration}s",
+    )
+
+
+def keep_recording_retention(recording_id: str, actor: dict[str, Any]) -> dict[str, Any]:
+    ensure_database()
+    with db_connect() as conn:
+        row = conn.execute("SELECT * FROM call_logs WHERE id = ?", (recording_id,)).fetchone()
+        if not row:
+            raise FileNotFoundError("Call log was not found.")
+        recording = ensure_recording_object_for_log(conn, db_log_to_api(row))
+        if not recording:
+            raise FileNotFoundError("Recording metadata was not found.")
+        if recording["retention_status"] == "deleted":
+            raise ValueError("Deleted audio cannot be kept.")
+        apply_recording_retention_decision(
+            conn,
+            recording,
+            retention_status="kept",
+            delete_after="",
+            reason="manual_keep",
+            actor_user_id=str(actor.get("id") or ""),
+        )
+        conn.commit()
+        updated = conn.execute("SELECT * FROM recording_objects WHERE id = ?", (recording["id"],)).fetchone()
+    return db_recording_object_to_api(updated)
+
+
+def retention_cleanup_candidates(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    now = utc_now()
+    return conn.execute(
+        """
+        SELECT * FROM recording_objects
+        WHERE storage_provider = 'local'
+          AND retention_status = 'delete_pending'
+          AND delete_after <> ''
+          AND delete_after <= ?
+        ORDER BY delete_after ASC, created_at ASC
+        """,
+        (now,),
+    ).fetchall()
+
+
+def recording_retention_cleanup(actor: dict[str, Any], *, dry_run: bool, confirm: bool = False) -> dict[str, Any]:
+    if not dry_run and not confirm:
+        raise ValueError("Confirm retention cleanup after reviewing its dry-run report.")
+    ensure_database()
+    with db_connect() as conn:
+        candidates = retention_cleanup_candidates(conn)
+        report = {
+            "dryRun": dry_run,
+            "count": len(candidates),
+            "bytes": sum(int(row["size_bytes"] or 0) for row in candidates),
+            "candidates": [
+                {
+                    "id": row["id"],
+                    "logId": row["log_id"] or "",
+                    "provider": row["storage_provider"],
+                    "objectKey": row["object_key"],
+                    "sizeBytes": int(row["size_bytes"] or 0),
+                    "deleteAfter": row["delete_after"],
+                    "reason": row["retention_reason"],
+                }
+                for row in candidates
+            ],
+            "deleted": [],
+            "skipped": [],
+        }
+        if dry_run:
+            return report
+        for recording in candidates:
+            try:
+                target = local_recording_path_from_key(recording["object_key"])
+                removed, bytes_freed, reason = safe_unlink(str(target), RECORDINGS_DIR)
+            except (OSError, PermissionError) as exc:
+                removed, bytes_freed, reason = False, 0, str(exc)
+            if not removed:
+                report["skipped"].append({"id": recording["id"], "objectKey": recording["object_key"], "reason": reason})
+                continue
+            cleanup_empty_parents(str(target), RECORDINGS_DIR)
+            now = utc_now()
+            conn.execute(
+                """
+                UPDATE recording_objects
+                SET retention_status = 'deleted',
+                    updated_at = ?,
+                    deleted_at = ?,
+                    retention_updated_at = ?,
+                    retention_updated_by_user_id = ?,
+                    audit_metadata_json = ?
+                WHERE id = ?
+                """,
+                (
+                    now,
+                    now,
+                    now,
+                    str(actor.get("id") or ""),
+                    json.dumps({"event": "recording_retention_deleted", "actorUserId": str(actor.get("id") or ""), "at": now}, ensure_ascii=False, sort_keys=True),
+                    recording["id"],
+                ),
+            )
+            write_audit_event(
+                conn,
+                str(actor.get("id") or ""),
+                "recording_retention_deleted",
+                "recording_object",
+                recording["id"],
+                {"objectKey": recording["object_key"], "sizeBytes": bytes_freed},
+            )
+            report["deleted"].append({"id": recording["id"], "objectKey": recording["object_key"], "sizeBytes": bytes_freed})
+        conn.commit()
+    return report
+
+
 def transcription_skip_reason(log: dict[str, Any], settings: dict[str, Any], *, force: bool = False) -> str:
     if force:
         return ""
@@ -2819,25 +3160,6 @@ def transcription_skip_reason(log: dict[str, Any], settings: dict[str, Any], *, 
     return ""
 
 
-def should_discard_skipped_recording(skip_reason: str) -> bool:
-    return bool(skip_reason) and skip_reason not in {"auto transcription off", "no recording", "recording missing"}
-
-
-def maybe_delete_recording(path_text: str, enabled: bool) -> bool:
-    if not enabled:
-        return False
-    try:
-        source = Path(path_text).resolve()
-        root = RECORDINGS_DIR.resolve()
-        if not source.exists() or not source.is_file() or not path_is_inside(source, root):
-            return False
-        source.unlink()
-        cleanup_empty_parents(str(source), RECORDINGS_DIR)
-        return True
-    except OSError:
-        return False
-
-
 def upsert_transcription_job_for_log(log: dict[str, Any], *, force: bool = False) -> dict[str, Any]:
     settings = load_transcription_settings(masked=False)
     recording_path = str(log.get("recordingPath") or "").strip()
@@ -2848,9 +3170,6 @@ def upsert_transcription_job_for_log(log: dict[str, Any], *, force: bool = False
     status = "queued" if not skip_reason else "skipped"
     provider = str(settings.get("provider") or "groq")
     model = str(settings.get("groqModel") if provider == "groq" else settings.get("localModel") or "")
-    recording_deleted = False
-    if status == "skipped" and should_discard_skipped_recording(skip_reason):
-        recording_deleted = maybe_delete_recording(recording_path, bool(settings.get("autoDeleteNonConversationRecordings")))
     now = utc_now()
     ensure_database()
     with db_connect() as conn:
@@ -2923,23 +3242,6 @@ def upsert_transcription_job_for_log(log: dict[str, Any], *, force: bool = False
                 1 if force else 0,
             ),
         )
-        if recording_deleted:
-            log_id = str(log.get("id") or "")
-            if log_id:
-                conn.execute("UPDATE call_logs SET recording_file = '', recording_path = '' WHERE id = ?", (log_id,))
-                conn.execute(
-                    """
-                    UPDATE lead_status
-                    SET recording_file = '',
-                        recording_path = '',
-                        updated_at = ?
-                    WHERE recording_path = ?
-                    """,
-                    (utc_now(), recording_path),
-                )
-                conn.execute("DELETE FROM recording_reviews WHERE recording_key IN (?, ?)", (log_id, recording_path))
-            else:
-                conn.execute("DELETE FROM recording_reviews WHERE recording_key = ?", (recording_path,))
         conn.commit()
         row = conn.execute("SELECT * FROM transcription_jobs WHERE recording_key = ?", (recording_key,)).fetchone()
     start_transcription_worker()
@@ -3223,6 +3525,10 @@ def process_transcription_job(row: sqlite3.Row) -> None:
                     job["id"],
                 ),
             )
+            if job.get("logId"):
+                log_row = conn.execute("SELECT * FROM call_logs WHERE id = ?", (job["logId"],)).fetchone()
+                if log_row:
+                    apply_retention_after_transcript(conn, job, db_log_to_api(log_row))
             conn.commit()
     except Exception as exc:
         with db_connect() as conn:
@@ -6106,6 +6412,9 @@ def recordings_payload(user: dict[str, Any] | None = None) -> dict[str, Any]:
     ensure_database()
     with db_connect() as conn:
         transcription_jobs = load_transcription_jobs(conn)
+        recording_objects = conn.execute("SELECT * FROM recording_objects").fetchall()
+    objects_by_log_id = {str(row["log_id"]): row for row in recording_objects if row["log_id"]}
+    objects_by_key = {str(row["object_key"]): row for row in recording_objects}
 
     for log in state.get("logs", []):
         if not log.get("recordingPath"):
@@ -6142,6 +6451,13 @@ def recordings_payload(user: dict[str, Any] | None = None) -> dict[str, Any]:
             or db_transcription_job_to_api(None)
         )
         entry["transcription"] = transcription
+        storage_row = objects_by_log_id.get(str(entry.get("id") or ""))
+        if not storage_row and entry.get("recordingPath"):
+            try:
+                storage_row = objects_by_key.get(local_recording_object_key(str(entry["recordingPath"])))
+            except (OSError, PermissionError):
+                storage_row = None
+        entry["storage"] = db_recording_object_to_api(storage_row)
     return {
         "recordings": entries,
         "recordingsDir": "" if user and user.get("role") == ROLE_SETTER else str(RECORDINGS_DIR),
@@ -6157,10 +6473,14 @@ def resolve_recording_request(query: dict[str, list[str]]) -> Path:
     if requested_id:
         ensure_database()
         with db_connect() as conn:
+            recording = conn.execute("SELECT object_key FROM recording_objects WHERE log_id = ?", (requested_id,)).fetchone()
             row = conn.execute("SELECT recording_path FROM call_logs WHERE id = ?", (requested_id,)).fetchone()
-        if not row or not row["recording_path"]:
+        if recording and recording["object_key"]:
+            target = local_recording_path_from_key(recording["object_key"])
+        elif row and row["recording_path"]:
+            target = Path(row["recording_path"]).resolve()
+        else:
             raise FileNotFoundError("Recording was not found for this call log.")
-        target = Path(row["recording_path"]).resolve()
     elif requested_path:
         target = (RECORDINGS_DIR / requested_path).resolve()
     else:
@@ -6208,7 +6528,7 @@ def recording_row_for_delete(conn: sqlite3.Connection, recording_id: str) -> sql
     return conn.execute("SELECT * FROM call_logs WHERE id = ?", (recording_id,)).fetchone()
 
 
-def delete_recordings_payload(payload: dict[str, Any]) -> dict[str, Any]:
+def delete_recordings_payload(payload: dict[str, Any], actor: dict[str, Any] | None = None) -> dict[str, Any]:
     if not bool(payload.get("confirm")):
         raise ValueError("Deletion must be confirmed.")
     items = payload.get("items") or []
@@ -6227,13 +6547,12 @@ def delete_recordings_payload(payload: dict[str, Any]) -> dict[str, Any]:
             recording_id = str(item.get("id") or item.get("recordingId") or "").strip()
             recording_path = str(item.get("path") or item.get("recordingPath") or "").strip()
             row = recording_row_for_delete(conn, recording_id)
-            log_id = str(row["id"]) if row else ""
-            recording_key = log_id or recording_path
             if row and row["recording_path"]:
                 recording_path = str(row["recording_path"])
             if not recording_path:
                 skipped.append({"id": recording_id, "path": recording_path, "reason": "missing path"})
                 continue
+            recording = ensure_recording_object_for_log(conn, db_log_to_api(row)) if row else None
 
             removed, bytes_freed, reason = safe_unlink(recording_path, RECORDINGS_DIR)
             if not removed:
@@ -6242,50 +6561,44 @@ def delete_recordings_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
             total_bytes += bytes_freed
             cleanup_empty_parents(recording_path, RECORDINGS_DIR)
-
-            transcript_rows = conn.execute(
-                """
-                SELECT *
-                FROM transcription_jobs
-                WHERE recording_key IN (?, ?)
-                   OR log_id = ?
-                   OR recording_path = ?
-                """,
-                (recording_key, recording_path, log_id, recording_path),
-            ).fetchall()
-            transcript_deleted = 0
-            for transcript_row in transcript_rows:
-                for column in ("transcript_path", "json_path", "srt_path", "vtt_path"):
-                    removed_transcript, transcript_bytes, _ = safe_unlink(str(transcript_row[column] or ""), TRANSCRIPTS_DIR)
-                    if removed_transcript:
-                        transcript_deleted += 1
-                        total_bytes += transcript_bytes
-                        cleanup_empty_parents(str(transcript_row[column] or ""), TRANSCRIPTS_DIR)
-                conn.execute("DELETE FROM transcription_jobs WHERE id = ?", (transcript_row["id"],))
-
-            if log_id:
-                conn.execute("UPDATE call_logs SET recording_file = '', recording_path = '' WHERE id = ?", (log_id,))
+            if recording:
+                now = utc_now()
                 conn.execute(
                     """
-                    UPDATE lead_status
-                    SET recording_file = '',
-                        recording_path = '',
-                        updated_at = ?
-                    WHERE recording_path = ?
+                    UPDATE recording_objects
+                    SET retention_status = 'deleted',
+                        retention_reason = 'manual_delete',
+                        retention_updated_at = ?,
+                        retention_updated_by_user_id = ?,
+                        updated_at = ?,
+                        deleted_at = ?,
+                        audit_metadata_json = ?
+                    WHERE id = ?
                     """,
-                    (utc_now(), recording_path),
+                    (
+                        now,
+                        str((actor or {}).get("id") or ""),
+                        now,
+                        now,
+                        json.dumps({"event": "recording_deleted_manual", "actorUserId": str((actor or {}).get("id") or ""), "at": now}, ensure_ascii=False, sort_keys=True),
+                        recording["id"],
+                    ),
                 )
-                conn.execute("DELETE FROM recording_reviews WHERE recording_key IN (?, ?)", (log_id, recording_path))
-            else:
-                conn.execute("DELETE FROM recording_reviews WHERE recording_key = ?", (recording_path,))
-                conn.execute("DELETE FROM transcription_jobs WHERE recording_path = ?", (recording_path,))
+                write_audit_event(
+                    conn,
+                    str((actor or {}).get("id") or "") or None,
+                    "recording_deleted_manual",
+                    "recording_object",
+                    recording["id"],
+                    {"objectKey": recording["object_key"], "sizeBytes": bytes_freed},
+                )
 
             deleted.append(
                 {
                     "id": recording_id,
                     "path": recording_path,
                     "bytesFreed": bytes_freed,
-                    "transcriptFilesDeleted": transcript_deleted,
+                    "transcriptFilesDeleted": 0,
                 }
             )
         conn.commit()
@@ -7743,12 +8056,36 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
             if path == "/api/recording-delete":
                 payload = self.read_json()
                 try:
-                    result = delete_recordings_payload(payload)
+                    result = delete_recordings_payload(payload, user)
                 except ValueError as exc:
                     self.send_json({"error": str(exc)}, 400)
                     return
                 self.audit(user, "destructive_action", "recording", detail={"action": "delete"})
                 self.send_json(result)
+                return
+
+            if path == "/api/recording-retention-keep":
+                payload = self.read_json()
+                try:
+                    recording = keep_recording_retention(str(payload.get("recordingId") or "").strip(), user)
+                except ValueError as exc:
+                    self.send_json({"error": str(exc)}, 400)
+                    return
+                except FileNotFoundError as exc:
+                    self.send_json({"error": str(exc)}, 404)
+                    return
+                self.send_json({"ok": True, "storage": recording})
+                return
+
+            if path == "/api/recording-retention-cleanup":
+                payload = self.read_json()
+                dry_run = bool(payload.get("dryRun", True))
+                try:
+                    report = recording_retention_cleanup(user, dry_run=dry_run, confirm=bool(payload.get("confirm")))
+                except ValueError as exc:
+                    self.send_json({"error": str(exc)}, 400)
+                    return
+                self.send_json(report)
                 return
 
             if path == "/api/campaign-assignment":
@@ -7871,9 +8208,10 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                         conversion_error = f"Converted to MP3, but raw upload cleanup failed: {exc}"
 
                 recording_id = ""
-                if user["role"] == ROLE_SETTER:
-                    recording_id = str(uuid.uuid4())
-                    with db_connect() as conn:
+                with db_connect() as conn:
+                    recording_object = upsert_local_recording_object(conn, final_path)
+                    if user["role"] == ROLE_SETTER:
+                        recording_id = str(uuid.uuid4())
                         conn.execute(
                             """
                             INSERT INTO recording_uploads (
@@ -7883,7 +8221,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                             """,
                             (recording_id, campaign_id, lead_id, user["id"], final_path.name, str(final_path), utc_now()),
                         )
-                        conn.commit()
+                    conn.commit()
 
                 self.send_json(
                     {
@@ -7894,6 +8232,7 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
                         "fileName": final_path.name,
                         "converted": converted,
                         "conversionError": conversion_error,
+                        "storage": db_recording_object_to_api(recording_object),
                     }
                 )
                 return

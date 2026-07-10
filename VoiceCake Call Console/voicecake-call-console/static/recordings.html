@@ -174,12 +174,8 @@
               <input id="localFallbackToggle" type="checkbox" />
               <span>Use local fallback if Groq fails</span>
             </label>
-            <label class="check-row">
-              <input id="discardDeadRecordingsToggle" type="checkbox" />
-              <span>Delete dead/short recordings automatically</span>
-            </label>
             <button id="saveTranscriptionSettingsBtn" class="secondary-btn" type="button">Save Transcription</button>
-            <p id="transcriptionSettingsStatus" class="settings-status">Keys stay on this PC. Transcript files save under VoiceCake_Data/transcripts.</p>
+            <p id="transcriptionSettingsStatus" class="settings-status">Keys stay on this PC. Audio retention waits for a successful transcript and owner cleanup review.</p>
           </section>
         </aside>
 
@@ -216,7 +212,10 @@
               <button id="selectVisibleRecordingsBtn" class="ghost-btn" type="button">Select Visible</button>
               <button id="clearRecordingSelectionBtn" class="ghost-btn" type="button">Clear Selection</button>
               <button id="deleteSelectedRecordingsBtn" class="danger-btn" type="button">Delete Selected</button>
+              <button id="previewRetentionCleanupBtn" class="ghost-btn" type="button">Review Due Audio</button>
+              <button id="runRetentionCleanupBtn" class="danger-btn" type="button" disabled>Delete Reported Audio</button>
             </div>
+            <p id="retentionCleanupStatus" class="settings-status">Review due audio before any retention cleanup.</p>
           </section>
 
           <div id="recordingsList" class="recordings-list"></div>
@@ -267,6 +266,11 @@
             </div>
             <p id="transcriptMeta" class="transcript-meta">Select a recording to inspect its transcript state.</p>
             <pre id="transcriptText" class="transcript-text">No transcript loaded.</pre>
+          </div>
+          <div class="player-notes" data-vc-roles="owner,manager">
+            <span>Audio retention</span>
+            <p id="retentionStatus">Select a recording to inspect retention.</p>
+            <button id="keepRecordingBtn" class="secondary-btn" type="button">Keep Audio</button>
           </div>
           <div class="recording-review-box" data-vc-roles="owner,manager">
             <label class="field">

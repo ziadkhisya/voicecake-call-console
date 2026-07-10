@@ -7,6 +7,7 @@ const recordingsState = {
   recordingsDir: "",
   selectedId: "",
   selectedForCleanup: new Set(),
+  retentionCleanupReport: null,
   transcriptionSettings: null,
   refreshTimer: null,
 };
@@ -44,6 +45,9 @@ const recordingsEls = {
   selectVisible: document.querySelector("#selectVisibleRecordingsBtn"),
   clearSelection: document.querySelector("#clearRecordingSelectionBtn"),
   deleteSelected: document.querySelector("#deleteSelectedRecordingsBtn"),
+  previewRetentionCleanup: document.querySelector("#previewRetentionCleanupBtn"),
+  runRetentionCleanup: document.querySelector("#runRetentionCleanupBtn"),
+  retentionCleanupStatus: document.querySelector("#retentionCleanupStatus"),
   list: document.querySelector("#recordingsList"),
   playerBusiness: document.querySelector("#playerBusiness"),
   playerOutcome: document.querySelector("#playerOutcome"),
@@ -71,7 +75,6 @@ const recordingsEls = {
   minDuration: document.querySelector("#transcriptionMinDurationInput"),
   localModel: document.querySelector("#localModelSelect"),
   localFallback: document.querySelector("#localFallbackToggle"),
-  discardDeadRecordings: document.querySelector("#discardDeadRecordingsToggle"),
   saveTranscriptionSettings: document.querySelector("#saveTranscriptionSettingsBtn"),
   transcriptionSettingsStatus: document.querySelector("#transcriptionSettingsStatus"),
   transcriptStatus: document.querySelector("#transcriptStatus"),
@@ -81,6 +84,8 @@ const recordingsEls = {
   retryTranscript: document.querySelector("#retryTranscriptBtn"),
   downloadTranscriptTxt: document.querySelector("#downloadTranscriptTxtBtn"),
   downloadTranscriptJson: document.querySelector("#downloadTranscriptJsonBtn"),
+  retentionStatus: document.querySelector("#retentionStatus"),
+  keepRecording: document.querySelector("#keepRecordingBtn"),
 };
 
 function formatBytes(bytes) {
@@ -277,6 +282,22 @@ function selectedRecording() {
   return recordingsState.recordings.find((recording) => recording.id === recordingsState.selectedId) || null;
 }
 
+function renderRetention(recording) {
+  const storage = recording?.storage || {};
+  if (!storage.id) {
+    recordingsEls.retentionStatus.textContent = "Metadata will appear after a saved recording is linked to its call.";
+    recordingsEls.keepRecording.disabled = true;
+    return;
+  }
+  const bits = [
+    storage.retentionStatus || "temporary",
+    storage.deleteAfter ? `due ${formatDateTime(storage.deleteAfter)}` : "",
+    storage.retentionReason || "",
+  ].filter(Boolean);
+  recordingsEls.retentionStatus.textContent = bits.join(" · ");
+  recordingsEls.keepRecording.disabled = !canManageQa() || storage.retentionStatus === "kept" || storage.retentionStatus === "deleted";
+}
+
 function renderPlayer() {
   const recording = selectedRecording();
   if (!recording) {
@@ -290,6 +311,7 @@ function renderPlayer() {
     recordingsEls.transcriptStatus.textContent = "Not queued";
     recordingsEls.transcriptMeta.textContent = "Select a recording to inspect its transcript state.";
     recordingsEls.transcriptText.textContent = "No transcript loaded.";
+    renderRetention(null);
     recordingsEls.audio.removeAttribute("src");
     recordingsEls.audio.load();
     setPlayerDisabled(true);
@@ -321,6 +343,7 @@ function renderPlayer() {
   recordingsEls.openLead.disabled = !recording.leadId;
   recordingsEls.callLead.disabled = !recording.leadId;
   renderTranscript(recording);
+  renderRetention(recording);
 }
 
 function renderTranscript(recording) {
@@ -341,7 +364,7 @@ function renderTranscript(recording) {
 }
 
 function setPlayerDisabled(disabled) {
-  [recordingsEls.back10, recordingsEls.back5, recordingsEls.forward5, recordingsEls.forward10, recordingsEls.openSelected, recordingsEls.openSelectedFolder, recordingsEls.openLead, recordingsEls.callLead, recordingsEls.saveReview, recordingsEls.transcribeNow, recordingsEls.retryTranscript, recordingsEls.downloadTranscriptTxt, recordingsEls.downloadTranscriptJson].forEach(
+  [recordingsEls.back10, recordingsEls.back5, recordingsEls.forward5, recordingsEls.forward10, recordingsEls.openSelected, recordingsEls.openSelectedFolder, recordingsEls.openLead, recordingsEls.callLead, recordingsEls.saveReview, recordingsEls.transcribeNow, recordingsEls.retryTranscript, recordingsEls.downloadTranscriptTxt, recordingsEls.downloadTranscriptJson, recordingsEls.keepRecording].forEach(
     (button) => {
       button.disabled = disabled;
     },
@@ -424,7 +447,6 @@ function applyTranscriptionSettings(settings) {
   recordingsEls.minDuration.value = settings?.minDurationSec ?? 40;
   recordingsEls.localModel.value = settings?.localModel || "large-v3";
   recordingsEls.localFallback.checked = Boolean(settings?.useLocalFallback);
-  recordingsEls.discardDeadRecordings.checked = Boolean(settings?.autoDeleteNonConversationRecordings);
   const keyCount = Number(settings?.groqKeyCount || 0);
   recordingsEls.groqKeyOne.placeholder = keyCount >= 1 ? "Saved key 1 active" : "Paste Groq key";
   recordingsEls.groqKeyTwo.placeholder = keyCount >= 2 ? "Saved key 2 active" : "Optional backup key";
@@ -441,7 +463,6 @@ async function saveTranscriptionSettings() {
     minDurationSec: Number(recordingsEls.minDuration.value) || 0,
     localModel: recordingsEls.localModel.value,
     useLocalFallback: recordingsEls.localFallback.checked,
-    autoDeleteNonConversationRecordings: recordingsEls.discardDeadRecordings.checked,
   };
   if (keys.length) body.groqApiKeys = keys;
   const payload = await api("/api/transcription-settings", {
@@ -481,7 +502,7 @@ async function deleteSelectedRecordings() {
   const selected = selectedCleanupRecordings().filter((recording) => recording.exists);
   if (!selected.length) return;
   const bytes = selected.reduce((sum, recording) => sum + (Number(recording.sizeBytes) || 0), 0);
-  const ok = window.confirm(`Permanently delete ${selected.length} recording(s) and linked transcript files?\n\nThis frees about ${formatBytes(bytes)} and keeps the call logs.`);
+  const ok = window.confirm(`Permanently delete ${selected.length} audio file(s)?\n\nTranscript text stays available. This frees about ${formatBytes(bytes)}.`);
   if (!ok) return;
   recordingsEls.subtitle.textContent = "Deleting selected recordings...";
   const payload = await api("/api/recording-delete", {
@@ -498,6 +519,33 @@ async function deleteSelectedRecordings() {
   recordingsState.selectedId = "";
   await loadRecordings({ keepSelection: false });
   recordingsEls.subtitle.textContent = `Deleted ${payload.deletedCount || 0} recording(s), freed ${formatBytes(payload.bytesFreed || 0)}${payload.skippedCount ? `, skipped ${payload.skippedCount}` : ""}.`;
+}
+
+async function previewRetentionCleanup() {
+  if (!isOwner()) return;
+  recordingsEls.retentionCleanupStatus.textContent = "Checking due audio...";
+  const report = await api("/api/recording-retention-cleanup", {
+    method: "POST",
+    body: JSON.stringify({ dryRun: true }),
+  });
+  recordingsState.retentionCleanupReport = report;
+  recordingsEls.runRetentionCleanup.disabled = !report.count;
+  recordingsEls.retentionCleanupStatus.textContent = `${report.count} due file${report.count === 1 ? "" : "s"} / ${formatBytes(report.bytes)}. Review complete.`;
+}
+
+async function runRetentionCleanup() {
+  const report = recordingsState.retentionCleanupReport;
+  if (!isOwner() || !report?.count) return;
+  const ok = window.confirm(`Delete ${report.count} reported audio file${report.count === 1 ? "" : "s"}? Transcript text remains available.`);
+  if (!ok) return;
+  const result = await api("/api/recording-retention-cleanup", {
+    method: "POST",
+    body: JSON.stringify({ dryRun: false, confirm: true }),
+  });
+  recordingsState.retentionCleanupReport = null;
+  recordingsEls.runRetentionCleanup.disabled = true;
+  recordingsEls.retentionCleanupStatus.textContent = `Deleted ${result.deleted.length} file${result.deleted.length === 1 ? "" : "s"}${result.skipped.length ? `, skipped ${result.skipped.length}` : ""}.`;
+  await loadRecordings({ keepSelection: true });
 }
 
 function bindEvents() {
@@ -527,6 +575,12 @@ function bindEvents() {
   });
   recordingsEls.deleteSelected.addEventListener("click", () => {
     deleteSelectedRecordings().catch((error) => (recordingsEls.subtitle.textContent = error.message));
+  });
+  recordingsEls.previewRetentionCleanup.addEventListener("click", () => {
+    previewRetentionCleanup().catch((error) => (recordingsEls.retentionCleanupStatus.textContent = error.message));
+  });
+  recordingsEls.runRetentionCleanup.addEventListener("click", () => {
+    runRetentionCleanup().catch((error) => (recordingsEls.retentionCleanupStatus.textContent = error.message));
   });
   recordingsEls.openFolder.addEventListener("click", () => openFolder(recordingsState.recordingsDir).catch((error) => (recordingsEls.subtitle.textContent = error.message)));
   recordingsEls.openSelected.addEventListener("click", () => {
@@ -560,6 +614,21 @@ function bindEvents() {
       recording.reviewStatus = payload.review.reviewStatus;
       recording.reviewNotes = payload.review.reviewNotes;
       recordingsEls.subtitle.textContent = "Recording review saved.";
+      render();
+    } catch (error) {
+      recordingsEls.subtitle.textContent = error.message;
+    }
+  });
+  recordingsEls.keepRecording.addEventListener("click", async () => {
+    const recording = selectedRecording();
+    if (!recording || !canManageQa() || recording.id.startsWith("file::")) return;
+    try {
+      const payload = await api("/api/recording-retention-keep", {
+        method: "POST",
+        body: JSON.stringify({ recordingId: recording.id }),
+      });
+      recording.storage = payload.storage;
+      recordingsEls.subtitle.textContent = "Audio retention set to keep.";
       render();
     } catch (error) {
       recordingsEls.subtitle.textContent = error.message;
