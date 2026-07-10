@@ -290,6 +290,72 @@ class B2AssignmentPermissionTests(unittest.TestCase):
         status, _ = self.request("POST", "/api/transcription-job", "setter1-token", {"recordingId": "b2-log-two"})
         self.assertEqual(status, 403)
 
+    def test_zz_b5_dashboard_reconciles_and_keeps_setter_scope(self):
+        app = self.app
+        now = app.utc_now()
+        audio = app.RECORDINGS_DIR / "b5-setter-one.mp3"
+        audio.write_bytes(b"b5-setter-one")
+        with app.db_connect() as conn:
+            conn.execute("DELETE FROM recording_reviews")
+            conn.execute("DELETE FROM transcription_jobs")
+            conn.execute("DELETE FROM log_reviews")
+            conn.execute("DELETE FROM call_logs")
+            conn.executemany(
+                """
+                INSERT INTO call_logs (id, created_at, lead_id, business_name, decision_maker_role, outcome, recording_file, recording_path, campaign_id, setter_user_id, callback_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    ("b5-log-manager", "2026-07-09T09:00:00", self.lead_one["id"], "Disposable Setter One", "Manager", "dm_reached_no_pitch", audio.name, str(audio), "campaign-one", "setter-1", ""),
+                    ("b5-log-booked", "2026-07-10T10:00:00", self.lead_two["id"], "Disposable Setter Two", "Director", "booked", "", "", "campaign-two", "setter-2", ""),
+                    ("b5-log-callback", "2026-07-10T11:00:00", self.lead_one["id"], "Disposable Setter One", "Manager", "callback", "", "", "campaign-one", "setter-1", "2020-01-01T10:00:00"),
+                ],
+            )
+            conn.executemany(
+                """
+                INSERT INTO transcription_jobs (id, recording_key, log_id, recording_file, recording_path, setter_user_id, status, transcript_text, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    ("b5-job-done", "b5-log-manager", "b5-log-manager", audio.name, str(audio), "setter-1", "done", "Disposable transcript.", now, now),
+                    ("b5-job-pending", "b5-log-booked", "b5-log-booked", "", "", "setter-2", "queued", "", now, now),
+                    ("b5-job-failed", "b5-log-callback", "b5-log-callback", "", "", "setter-1", "failed", "", now, now),
+                ],
+            )
+            conn.commit()
+
+        status, content = self.request("GET", "/api/kpi-options", "manager-token")
+        self.assertEqual(status, 200)
+        self.assertEqual({row["id"] for row in json.loads(content)["setters"]}, {"setter-1", "setter-2"})
+
+        status, content = self.request("GET", "/api/kpis?range=all_time", "manager-token")
+        self.assertEqual(status, 200)
+        dashboard = json.loads(content)
+        self.assertEqual(dashboard["summary"]["totalCalls"], 3)
+        self.assertEqual(dashboard["summary"]["managerReached"], 2)
+        self.assertEqual(dashboard["summary"]["followUpsDue"], 1)
+        self.assertEqual(dashboard["quality"]["completed"], 1)
+        self.assertEqual(dashboard["quality"]["pending"], 1)
+        self.assertEqual(dashboard["quality"]["failed"], 1)
+        self.assertEqual({row["name"] for row in dashboard["breakdowns"]["setters"]}, {"Setter One", "Setter Two"})
+        self.assertEqual({row["name"] for row in dashboard["breakdowns"]["campaigns"]}, {"Disposable Setter One Queue", "Disposable Setter Two Queue"})
+        self.assertEqual({row["name"] for row in dashboard["breakdowns"]["days"]}, {"2026-07-09", "2026-07-10"})
+        self.assertTrue(any(row["id"] == "b5-log-manager" for row in dashboard["quality"]["qaQueue"]))
+
+        status, content = self.request("GET", "/api/kpis?range=all_time&setterUserId=setter-2", "manager-token")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(content)["summary"]["totalCalls"], 1)
+
+        status, content = self.request("GET", "/api/kpis?range=all_time&setterUserId=setter-2", "setter1-token")
+        self.assertEqual(status, 200)
+        setter_dashboard = json.loads(content)
+        self.assertEqual(setter_dashboard["summary"]["totalCalls"], 0)
+        self.assertEqual(setter_dashboard["quality"]["qaQueue"], [])
+
+        status, content = self.request("GET", "/api/kpis?range=all_time", "owner-token")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(content)["summary"]["totalCalls"], 3)
+
     def test_z_manager_can_reassign_active_campaign_and_audit_it(self):
         status, _ = self.request(
             "POST",

@@ -83,6 +83,12 @@
               <option value="">All campaigns</option>
             </select>
           </label>
+          <label data-vc-roles="owner,manager">
+            <span>Setter</span>
+            <select id="kpiSetterFilter">
+              <option value="">All setters</option>
+            </select>
+          </label>
           <label>
             <span>Sheet</span>
             <select id="kpiSheetFilter">
@@ -147,6 +153,21 @@
         </section>
 
         <section class="kpi-breakdown-grid">
+          <article class="kpi-table-card" data-vc-roles="owner,manager">
+            <div class="kpi-panel-head">
+              <div>
+                <span>Setters</span>
+                <strong>Setter performance</strong>
+              </div>
+            </div>
+            <div class="kpi-table-wrap">
+              <table>
+                <thead><tr><th>Setter</th><th>Calls</th><th>DM</th><th>Pitch</th><th>Book</th></tr></thead>
+                <tbody id="kpiSetterRows"></tbody>
+              </table>
+            </div>
+          </article>
+
           <article class="kpi-table-card">
             <div class="kpi-panel-head">
               <div>
@@ -166,6 +187,21 @@
                   </tr>
                 </thead>
                 <tbody id="kpiCampaignRows"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="kpi-table-card">
+            <div class="kpi-panel-head">
+              <div>
+                <span>Daily calls</span>
+                <strong>Calls by day</strong>
+              </div>
+            </div>
+            <div class="kpi-table-wrap">
+              <table>
+                <thead><tr><th>Day</th><th>Calls</th><th>DM</th><th>Pitch</th><th>Book</th></tr></thead>
+                <tbody id="kpiDayRows"></tbody>
               </table>
             </div>
           </article>
@@ -225,6 +261,22 @@
               </div>
             </div>
             <div id="kpiOutcomeMix" class="kpi-outcome-mix"></div>
+          </article>
+
+          <article class="kpi-table-card wide" data-vc-roles="owner,manager">
+            <div class="kpi-panel-head">
+              <div>
+                <span>QA queue</span>
+                <strong>Authorized unreviewed recordings</strong>
+              </div>
+              <a class="kpi-soft-btn" href="/recordings">Open recordings</a>
+            </div>
+            <div class="kpi-table-wrap">
+              <table>
+                <thead><tr><th>Lead</th><th>Setter</th><th>Campaign</th><th>Transcript</th><th>Outcome</th></tr></thead>
+                <tbody id="kpiQaRows"></tbody>
+              </table>
+            </div>
           </article>
         </section>
       </section>

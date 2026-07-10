@@ -16,6 +16,7 @@ const kpiEls = {
   to: document.querySelector("#kpiToDate"),
   period: document.querySelector("#kpiPeriod"),
   campaign: document.querySelector("#kpiCampaignFilter"),
+  setter: document.querySelector("#kpiSetterFilter"),
   sheet: document.querySelector("#kpiSheetFilter"),
   category: document.querySelector("#kpiCategoryFilter"),
   phoneType: document.querySelector("#kpiPhoneTypeFilter"),
@@ -26,10 +27,13 @@ const kpiEls = {
   trend: document.querySelector("#kpiTrendChart"),
   funnel: document.querySelector("#kpiFunnel"),
   groups: document.querySelector("#kpiGroups"),
+  setterRows: document.querySelector("#kpiSetterRows"),
   campaignRows: document.querySelector("#kpiCampaignRows"),
+  dayRows: document.querySelector("#kpiDayRows"),
   sheetRows: document.querySelector("#kpiSheetRows"),
   categoryRows: document.querySelector("#kpiCategoryRows"),
   outcomeMix: document.querySelector("#kpiOutcomeMix"),
+  qaRows: document.querySelector("#kpiQaRows"),
 };
 
 function showError(message) {
@@ -87,6 +91,7 @@ function queryString() {
     period: kpiEls.period.value,
   });
   if (kpiEls.campaign.value) params.set("campaignId", kpiEls.campaign.value);
+  if (kpiEls.setter.value) params.set("setterUserId", kpiEls.setter.value);
   if (kpiEls.sheet.value) params.set("sheet", kpiEls.sheet.value);
   if (kpiEls.category.value) params.set("category", kpiEls.category.value);
   if (kpiEls.phoneType.value) params.set("phoneType", kpiEls.phoneType.value);
@@ -284,6 +289,34 @@ function renderBreakdownTable(tbody, rows, emptyLabel) {
   );
 }
 
+function renderPerformanceTable(tbody, rows, emptyLabel) {
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="kpi-empty-cell">${emptyLabel}</td></tr>`;
+    return;
+  }
+  tbody.replaceChildren(
+    ...rows.map((row) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td><strong>${row.name}</strong></td><td>${formatNumber(row.calls)}</td><td>${formatNumber(row.dmReached)}</td><td>${formatNumber(row.pitched)}</td><td>${formatNumber(row.booked)}</td>`;
+      return tr;
+    }),
+  );
+}
+
+function renderQaQueue(rows) {
+  if (!rows.length) {
+    kpiEls.qaRows.innerHTML = '<tr><td colspan="5" class="kpi-empty-cell">No authorized recordings waiting for QA.</td></tr>';
+    return;
+  }
+  kpiEls.qaRows.replaceChildren(
+    ...rows.map((row) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td><strong>${row.businessName}</strong></td><td>${row.setterName}</td><td>${row.campaignName}</td><td>${row.transcriptStatus}</td><td>${row.outcomeLabel || "-"}</td>`;
+      return tr;
+    }),
+  );
+}
+
 function renderCategoryTable(rows) {
   if (!rows.length) {
     kpiEls.categoryRows.innerHTML = '<tr><td colspan="6" class="kpi-empty-cell">No category data for these filters.</td></tr>';
@@ -337,10 +370,13 @@ function render(payload) {
   renderTrend(payload.trend || []);
   renderFunnel(payload.funnel || []);
   renderGroups(payload.groups || []);
+  renderPerformanceTable(kpiEls.setterRows, payload.breakdowns?.setters || [], "No setter data for these filters.");
   renderBreakdownTable(kpiEls.campaignRows, payload.breakdowns?.campaigns || [], "No campaign data for these filters.");
+  renderPerformanceTable(kpiEls.dayRows, payload.breakdowns?.days || [], "No daily data for these filters.");
   renderBreakdownTable(kpiEls.sheetRows, payload.breakdowns?.sheets || [], "No sheet data for these filters.");
   renderCategoryTable(payload.breakdowns?.categories || []);
   renderOutcomeMix(payload.breakdowns?.outcomes || []);
+  renderQaQueue(payload.quality?.qaQueue || []);
 }
 
 async function loadKpis() {
@@ -360,6 +396,7 @@ async function loadKpis() {
 async function loadOptions() {
   kpiState.options = await api("/api/kpi-options");
   fillOptions(kpiEls.campaign, "All campaigns", kpiState.options.campaigns || [], "id", "name");
+  fillOptions(kpiEls.setter, "All setters", kpiState.options.setters || [], "id", "name");
   fillOptions(kpiEls.sheet, "All sheets", kpiState.options.sheets || []);
   fillOptions(kpiEls.category, "All categories", kpiState.options.categories || []);
   fillOptions(kpiEls.phoneType, "All types", kpiState.options.phoneTypes || []);
@@ -370,6 +407,7 @@ function resetFilters() {
   kpiEls.to.value = todayIso();
   kpiEls.period.value = "day";
   kpiEls.campaign.value = "";
+  kpiEls.setter.value = "";
   kpiEls.sheet.value = "";
   kpiEls.category.value = "";
   kpiEls.phoneType.value = "";
@@ -381,7 +419,7 @@ function bindEvents() {
     resetFilters();
     await loadKpis();
   });
-  [kpiEls.period, kpiEls.campaign, kpiEls.sheet, kpiEls.category, kpiEls.phoneType].forEach((select) => {
+  [kpiEls.period, kpiEls.campaign, kpiEls.setter, kpiEls.sheet, kpiEls.category, kpiEls.phoneType].forEach((select) => {
     select.addEventListener("change", loadKpis);
   });
 }

@@ -4502,6 +4502,7 @@ def kpi_filter_params(query: dict[str, list[str]]) -> dict[str, Any]:
         "sheet": str(query.get("sheet", [""])[0] or ""),
         "category": str(query.get("category", [""])[0] or ""),
         "phoneType": str(query.get("phoneType", [""])[0] or ""),
+        "setterUserId": str(query.get("setterUserId", [""])[0] or ""),
     }
 
 
@@ -4549,11 +4550,20 @@ def kpi_log_matches(
     phone_type = str(filters.get("phoneType") or "")
     if phone_type and phone_type not in phone_types.get(str(log.get("leadId") or ""), set()):
         return False
+    setter_user_id = str(filters.get("setterUserId") or "")
+    if setter_user_id and str(log.get("setterUserId") or "") != setter_user_id:
+        return False
     return True
 
 
 def kpi_call_logs(logs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [log for log in logs if log.get("outcome") != "skipped"]
+
+
+def kpi_manager_reached(log: dict[str, Any]) -> bool:
+    roles = [str(log.get("decisionMakerRole") or "")]
+    roles.extend(str(person.get("role") or "") for person in log.get("decisionMakers", []) if isinstance(person, dict))
+    return log.get("outcome") in KPI_DM_REACHED_OUTCOMES and any("manager" in role.lower() for role in roles)
 
 
 def kpi_metric_counts(logs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -4598,6 +4608,7 @@ def kpi_metric_counts(logs: list[dict[str, Any]]) -> dict[str, Any]:
         "numberNotWorking": len([log for log in call_logs if log.get("outcome") in {"number_not_in_service", "number_not_working"}]),
         "gatekeepers": len([log for log in call_logs if log.get("outcome") in GATEKEEPER_OUTCOMES]),
         "dmReached": dm_reached,
+        "managerReached": len([log for log in call_logs if kpi_manager_reached(log)]),
         "pitched": pitched,
         "notInterestedBeforePitch": len([log for log in call_logs if log.get("outcome") == "not_interested_before_pitch"]),
         "notInterestedAfterPitch": len([log for log in call_logs if log.get("outcome") in {"not_interested_after_pitch", "not_interested", "dm_reached_not_interested"}]),
@@ -4608,6 +4619,7 @@ def kpi_metric_counts(logs: list[dict[str, Any]]) -> dict[str, Any]:
         "callbacksCompleted": callback_completed,
         "callbacksOpen": max(0, len(callbacks) - callback_completed),
         "callbacksOverdue": overdue,
+        "followUpsDue": overdue,
         "dnc": len([log for log in call_logs if log.get("outcome") == "dnc"]),
         "disqualified": len([log for log in call_logs if log.get("outcome") == "disqualified"]),
         "recordings": recordings,
@@ -4623,6 +4635,71 @@ def kpi_metric_counts(logs: list[dict[str, Any]]) -> dict[str, Any]:
         "gatekeeperRate": kpi_percent(len([log for log in call_logs if log.get("outcome") in GATEKEEPER_OUTCOMES]), responses),
         "recordingCoverage": kpi_percent(recordings, total),
         "avgAttemptsPerLead": round(total / unique_leads, 2) if unique_leads else 0,
+    }
+
+
+def kpi_setter_names(logs: list[dict[str, Any]]) -> dict[str, str]:
+    setter_ids = sorted({str(log.get("setterUserId") or "") for log in logs if log.get("setterUserId")})
+    if not setter_ids:
+        return {}
+    placeholders = ",".join("?" for _ in setter_ids)
+    ensure_database()
+    with db_connect() as conn:
+        rows = conn.execute(
+            f"SELECT id, display_name, email FROM users WHERE id IN ({placeholders})",
+            setter_ids,
+        ).fetchall()
+    return {str(row["id"]): str(row["display_name"] or row["email"] or row["id"]) for row in rows}
+
+
+def kpi_transcription_payload(
+    logs: list[dict[str, Any]],
+    state: dict[str, Any],
+    campaign_names: dict[str, str],
+    setter_names: dict[str, str],
+    *,
+    include_queue: bool,
+) -> dict[str, Any]:
+    log_ids = [str(log.get("id") or "") for log in logs if log.get("id")]
+    jobs: dict[str, sqlite3.Row] = {}
+    if log_ids:
+        placeholders = ",".join("?" for _ in log_ids)
+        ensure_database()
+        with db_connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM transcription_jobs WHERE log_id IN ({placeholders})",
+                log_ids,
+            ).fetchall()
+        jobs = {str(row["log_id"]): row for row in rows if row["log_id"]}
+    statuses = [str(row["status"] or "queued") for row in jobs.values()]
+    reviews = state.get("recordingReviews", {})
+    queue = []
+    if include_queue:
+        for log in sorted(logs, key=lambda item: str(item.get("createdAt") or ""), reverse=True):
+            if not log.get("recordingPath"):
+                continue
+            log_id = str(log.get("id") or "")
+            review = reviews.get(log_id, {})
+            if review.get("reviewStatus"):
+                continue
+            job = jobs.get(log_id)
+            queue.append(
+                {
+                    "id": log_id,
+                    "createdAt": log.get("createdAt") or "",
+                    "businessName": log.get("businessName") or "Lead",
+                    "setterName": setter_names.get(str(log.get("setterUserId") or ""), "Unassigned"),
+                    "campaignName": campaign_names.get(str(log.get("campaignId") or ""), "No campaign"),
+                    "outcomeLabel": log.get("outcomeLabel") or "",
+                    "transcriptStatus": str(job["status"] or "queued") if job else "none",
+                }
+            )
+    return {
+        "completed": sum(status == "done" for status in statuses),
+        "pending": sum(status in {"queued", "transcribing"} for status in statuses),
+        "failed": sum(status == "failed" for status in statuses),
+        "skipped": sum(status == "skipped" for status in statuses),
+        "qaQueue": queue[:25],
     }
 
 
@@ -4769,6 +4846,7 @@ def kpi_group_payload(counts: dict[str, Any], days: int) -> list[dict[str, Any]]
             "items": [
                 {"label": "GK blocked", "value": counts["gatekeepers"], "helper": f"{counts['gatekeeperRate']}% of responses"},
                 {"label": "DM reached", "value": counts["dmReached"], "helper": f"{counts['dmReachRate']}% of responses"},
+                {"label": "Manager reached", "value": counts["managerReached"], "helper": "Decision-maker role"},
                 {"label": "DM pitched", "value": counts["pitched"], "helper": f"{counts['pitchRate']}% of DM reached"},
             ],
         },
@@ -4794,7 +4872,7 @@ def kpi_group_payload(counts: dict[str, Any], days: int) -> list[dict[str, Any]]
                 {"label": "Callbacks", "value": counts["callbacks"], "helper": "Created or scheduled"},
                 {"label": "Completed", "value": counts["callbacksCompleted"], "helper": "Callback cycle closed"},
                 {"label": "Open", "value": counts["callbacksOpen"], "helper": "Still pending"},
-                {"label": "Overdue", "value": counts["callbacksOverdue"], "helper": "Needs attention"},
+                {"label": "Follow-up due", "value": counts["followUpsDue"], "helper": "Needs attention"},
             ],
         },
         {
@@ -4838,6 +4916,11 @@ def kpi_breakdown_rows(
     return rows[:limit]
 
 
+def kpi_daily_breakdown(logs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    rows = kpi_breakdown_rows(logs, lambda log: kpi_local_date(log.get("createdAt")) or "Unknown", limit=366)
+    return sorted(rows, key=lambda item: item["name"], reverse=True)[:31]
+
+
 def kpi_outcome_mix(logs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     grouped: dict[str, int] = {}
     for log in kpi_call_logs(logs):
@@ -4879,6 +4962,12 @@ def kpi_options_payload(user: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         **options,
         "campaigns": campaigns_payload(user).get("campaigns", []),
+        "setters": []
+        if user and user.get("role") == ROLE_SETTER
+        else [
+            {"id": setter_id, "name": name, "count": sum(log.get("setterUserId") == setter_id for log in logs)}
+            for setter_id, name in sorted(kpi_setter_names(logs).items(), key=lambda item: item[1].lower())
+        ],
         "dateBounds": {
             "from": min(log_dates) if log_dates else "",
             "to": max(log_dates) if log_dates else "",
@@ -4926,6 +5015,14 @@ def kpis_payload(query: dict[str, list[str]], user: dict[str, Any] | None = None
             campaign_names[campaign.get("id", "")] = campaign.get("name", "") or campaign.get("id", "")
     except Exception:
         campaign_names = {}
+    setter_names = kpi_setter_names(logs)
+    transcription = kpi_transcription_payload(
+        logs,
+        state,
+        campaign_names,
+        setter_names,
+        include_queue=not user or user.get("role") in MANAGER_ROLES,
+    )
 
     def category_for_log(log: dict[str, Any]) -> str:
         lead = lead_map.get(str(log.get("leadId") or ""), {})
@@ -4937,13 +5034,26 @@ def kpis_payload(query: dict[str, list[str]], user: dict[str, Any] | None = None
         "cards": kpi_card_payload(counts, previous_counts),
         "funnel": kpi_funnel_payload(counts),
         "trend": kpi_trend_payload(logs, filters.get("period") if filters.get("period") in {"day", "week", "month"} else "day"),
-        "groups": kpi_group_payload(counts, days),
+        "groups": kpi_group_payload(counts, days)
+        + [
+            {
+                "title": "Transcription",
+                "items": [
+                    {"label": "Completed", "value": transcription["completed"], "helper": "Transcript jobs done"},
+                    {"label": "Pending", "value": transcription["pending"], "helper": "Queued or processing"},
+                    {"label": "Failed", "value": transcription["failed"], "helper": "Needs retry"},
+                ],
+            }
+        ],
         "breakdowns": {
+            "setters": kpi_breakdown_rows(logs, lambda log: setter_names.get(str(log.get("setterUserId") or ""), "Unassigned")),
             "campaigns": kpi_breakdown_rows(logs, lambda log: campaign_names.get(str(log.get("campaignId") or ""), "No campaign")),
+            "days": kpi_daily_breakdown(logs),
             "sheets": kpi_breakdown_rows(logs, lambda log: log.get("sheetName") or "Unassigned"),
             "categories": kpi_breakdown_rows(logs, category_for_log, limit=12),
             "outcomes": kpi_outcome_mix(logs),
         },
+        "quality": transcription,
     }
 
 
