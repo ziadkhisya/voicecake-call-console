@@ -19,8 +19,36 @@
       "migrations_dir": "migrations"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "RECORDINGS",
+      "bucket_name": "voicecake-recordings-private"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "TRANSCRIPTION_QUEUE",
+        "queue": "voicecake-b8-staging-transcription"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "voicecake-b8-staging-transcription",
+        "max_batch_size": 1,
+        "max_batch_timeout": 10,
+        "max_retries": 3
+      }
+    ]
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  },
   "vars": {
-    "RELEASE": "b8.3-staging",
+    "RELEASE": "b8.5-staging",
     "CREDENTIAL_MODE": "hmac"
   },
   "observability": {

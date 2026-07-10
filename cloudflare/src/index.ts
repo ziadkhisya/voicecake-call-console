@@ -24,12 +24,63 @@ interface Fetcher {
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
 }
 
+interface R2Object {
+  key: string;
+  size: number;
+  httpEtag: string;
+  httpMetadata?: { contentType?: string };
+  writeHttpMetadata(headers: Headers): void;
+}
+
+interface R2ObjectBody extends R2Object {
+  body: ReadableStream<Uint8Array>;
+}
+
+interface R2Bucket {
+  get(key: string): Promise<R2ObjectBody | R2Object | null>;
+  put(key: string, value: ReadableStream<Uint8Array>, options?: { httpMetadata?: { contentType?: string } }): Promise<R2Object | null>;
+  delete(key: string | string[]): Promise<void>;
+  list(options?: { cursor?: string; limit?: number }): Promise<{ objects: R2Object[]; truncated: boolean; cursor?: string }>;
+}
+
+interface Queue<T> {
+  send(message: T, options?: { delaySeconds?: number }): Promise<void>;
+}
+
+interface QueueMessage<T> {
+  body: T;
+  attempts: number;
+  ack(): void;
+  retry(options?: { delaySeconds?: number }): void;
+}
+
+interface QueueBatch<T> {
+  messages: QueueMessage<T>[];
+}
+
+interface AiBinding {
+  run(model: string, input: Record<string, unknown>): Promise<Record<string, unknown>>;
+}
+
+interface ScheduledController {
+  cron: string;
+}
+
+interface ExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
 interface Env {
   ASSETS: Fetcher;
   DB: D1Database;
+  RECORDINGS: R2Bucket;
+  TRANSCRIPTION_QUEUE: Queue<{ jobId: string }>;
+  AI: AiBinding;
   RELEASE: string;
   CREDENTIAL_MODE?: "pbkdf2" | "hmac";
   CREDENTIAL_PEPPER?: string;
+  GROQ_API_KEY?: string;
+  GOOGLE_SERVICE_ACCOUNT_JSON?: string;
 }
 
 interface ContractRoute {
@@ -93,6 +144,13 @@ const LOGIN_LOCKOUT_SECONDS = 15 * 60;
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_SOURCE_MAX_FAILURES = 20;
 const PBKDF2_ITERATIONS = 600_000;
+const MAX_RECORDING_BYTES = 25 * 1024 * 1024;
+const R2_WARNING_BYTES = 7 * 1024 * 1024 * 1024;
+const R2_GATE_BYTES = 8 * 1024 * 1024 * 1024;
+const WORKERS_AI_DAILY_NEURON_GATE = 9_500;
+const WHISPER_NEURONS_PER_MINUTE = 46.63;
+const MAX_TRANSCRIPTION_ATTEMPTS = 3;
+const SUPPORTED_AUDIO_TYPES = new Set(["audio/webm", "audio/mpeg", "audio/mp4", "audio/wav", "audio/ogg"]);
 const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 const ALL_ROLES = new Set<Role>(["owner", "manager", "setter"]);
 const IMPLEMENTED_PROTECTED_ROUTES = new Set([
@@ -125,6 +183,23 @@ const IMPLEMENTED_PROTECTED_ROUTES = new Set([
   "POST /api/lead-reset",
   "POST /api/log-review",
   "POST /api/logs",
+  "GET /api/google-sheets-sync",
+  "GET /api/google-transcript-sheets-sync",
+  "GET /api/recording-audio",
+  "GET /api/recordings",
+  "GET /api/transcription-settings",
+  "POST /api/google-sheets-sync",
+  "POST /api/google-sheets-sync/run",
+  "POST /api/google-transcript-sheets-sync",
+  "POST /api/google-transcript-sheets-sync/run",
+  "POST /api/open-recording",
+  "POST /api/recording-delete",
+  "POST /api/recording-retention-cleanup",
+  "POST /api/recording-retention-keep",
+  "POST /api/recording-review",
+  "POST /api/recordings",
+  "POST /api/transcription-job",
+  "POST /api/transcription-settings",
 ]);
 
 function jsonResponse(payload: unknown, status = 200, extraHeaders: HeadersInit = {}): Response {
@@ -633,6 +708,7 @@ function count(value: unknown): number {
 }
 
 function jsonObject(value: unknown): Record<string, unknown> {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
   try {
     const parsed = JSON.parse(text(value, 20_000) || "{}");
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
@@ -721,6 +797,8 @@ function logPayload(row: WorkflowRow) {
     durationSec: count(row.duration_sec),
     campaignId: text(row.campaign_id),
     setterUserId: text(row.setter_user_id),
+    recordingId: text(row.recording_id),
+    recordingFile: text(row.recording_id) ? "Recording" : "",
     qaStatus: text(row.qa_status),
     qaNotes: text(row.qa_notes),
   };
@@ -830,7 +908,9 @@ async function campaignDetail(env: Env, user: SessionUser, campaignId: string): 
 }
 
 async function listLogs(env: Env, user: SessionUser, limit = 500): Promise<WorkflowRow[]> {
-  const sql = `SELECT l.*, r.qa_status, r.qa_notes FROM call_logs l LEFT JOIN log_reviews r ON r.log_id = l.id`;
+  const sql = `SELECT l.*, r.qa_status, r.qa_notes, ro.id AS recording_id
+               FROM call_logs l LEFT JOIN log_reviews r ON r.log_id = l.id
+               LEFT JOIN recording_objects ro ON ro.log_id = l.id AND ro.upload_status = 'uploaded'`;
   const result = user.role === "setter"
     ? await env.DB.prepare(`${sql} WHERE l.setter_user_id = ? ORDER BY l.created_at DESC LIMIT ?`).bind(user.id, limit).all<WorkflowRow>()
     : await env.DB.prepare(`${sql} ORDER BY l.created_at DESC LIMIT ?`).bind(limit).all<WorkflowRow>();
@@ -877,8 +957,14 @@ async function handleLogCreate(request: Request, env: Env, user: SessionUser): P
   if (!payload || !campaignId || !leadId || !outcome) return jsonResponse({ error: "campaignId, leadId, and outcome are required.", code: "invalid_request" }, 400);
   const lead = await accessibleLead(env, user, leadId, campaignId);
   if (!lead) return forbidden();
+  const recordingId = text(payload.recordingId, 100);
+  const recording = recordingId ? await recordingRow(env, user, recordingId) : null;
+  if (recordingId && (!recording || text(recording.campaign_id) !== campaignId || text(recording.upload_lead_id) !== leadId || text(recording.log_id))) {
+    return forbidden();
+  }
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
+  const transcriptionJobId = recording ? crypto.randomUUID() : "";
   const duration = Math.max(0, Math.min(86_400, count(payload.durationSec)));
   const stats = outcomeStats(outcome);
   const previous = await env.DB.prepare("SELECT attempts FROM lead_status WHERE lead_id = ?").bind(leadId).first<WorkflowRow>();
@@ -919,14 +1005,36 @@ async function handleLogCreate(request: Request, env: Env, user: SessionUser): P
        VALUES (?, ?, 'call_logged', 'lead', ?, ?, ?)`,
     ).bind(crypto.randomUUID(), user.id, leadId, JSON.stringify({ campaignId, outcome }), now),
   ];
+  if (recording) {
+    statement.push(
+      env.DB.prepare(
+        `UPDATE recording_objects SET log_id = ?,
+         retention_reason = CASE WHEN retention_reason = 'manual_keep' THEN retention_reason ELSE 'awaiting_transcript' END,
+         updated_at = ? WHERE id = ?`,
+      ).bind(id, now, recordingId),
+      env.DB.prepare("UPDATE recording_uploads SET log_id = ?, updated_at = ? WHERE id = ?")
+        .bind(id, now, recordingId),
+      env.DB.prepare(
+        `INSERT INTO transcription_jobs (id, recording_key, log_id, lead_id, object_key, outcome, outcome_label, duration_sec,
+         status, created_at, updated_at, setter_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)`,
+      ).bind(transcriptionJobId, recordingId, id, leadId, text(recording.object_key), outcome, outcome, duration, now, now, user.id),
+      env.DB.prepare(
+        `INSERT INTO audit_events (id, actor_user_id, event_type, target_type, target_id, detail_json, created_at)
+         VALUES (?, ?, 'recording_attached', 'recording', ?, ?, ?)`,
+      ).bind(crypto.randomUUID(), user.id, recordingId, JSON.stringify({ logId: id }), now),
+    );
+  }
   await env.DB.batch(statement);
   const status = await env.DB.prepare("SELECT * FROM lead_status WHERE lead_id = ?").bind(leadId).first<WorkflowRow>();
   const log = await env.DB.prepare("SELECT * FROM call_logs WHERE id = ?").bind(id).first<WorkflowRow>();
   const campaign = await accessibleCampaign(env, user, campaignId);
   const progress = campaign ? await campaignProgress(env, campaign) : {};
   const scoped = await logsPayload(env, user);
-  return jsonResponse({ ok: true, log: logPayload(log as WorkflowRow), lead: { ...leadPayload(lead), ...statusPayload(status) }, state: scoped,
-    campaignProgress: progress, kpiDelta: { calls: 1, ...stats }, nextWork: null });
+  const queued = transcriptionJobId ? await queueTranscriptionJob(env, transcriptionJobId) : true;
+  const linkedLog = recording ? { ...(log as WorkflowRow), recording_id: recordingId } : log as WorkflowRow;
+  return jsonResponse({ ok: queued, log: logPayload(linkedLog), lead: { ...leadPayload(lead), ...statusPayload(status) }, state: scoped,
+    campaignProgress: progress, kpiDelta: { calls: 1, ...stats }, nextWork: null,
+    transcription: transcriptionJobId ? { id: transcriptionJobId, status: queued ? "queued" : "deferred" } : null });
 }
 
 async function handleFollowup(request: Request, env: Env, user: SessionUser): Promise<Response> {
@@ -1274,6 +1382,795 @@ async function servePage(request: Request, env: Env, pagePath: string): Promise<
   return new Response(response.body, { status: response.status, headers });
 }
 
+function safeErrorCode(error: unknown): string {
+  const message = error instanceof Error ? error.message.toLowerCase() : "";
+  if (message.includes("429") || message.includes("rate")) return "provider_rate_limited";
+  if (message.includes("quota")) return "provider_quota";
+  if (message.includes("401") || message.includes("403")) return "provider_auth";
+  if (message.includes("timeout") || message.includes("network")) return "provider_unavailable";
+  return "provider_failed";
+}
+
+async function audit(env: Env, actorUserId: string | null, eventType: string, targetType: string, targetId: string, detail: Record<string, unknown> = {}) {
+  await env.DB.prepare(
+    `INSERT INTO audit_events (id, actor_user_id, event_type, target_type, target_id, detail_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(crypto.randomUUID(), actorUserId, eventType, targetType, targetId, JSON.stringify(detail), new Date().toISOString()).run();
+}
+
+async function reserveR2Bytes(env: Env, size: number): Promise<number | null> {
+  const now = new Date().toISOString();
+  const row = await env.DB.prepare(
+    `UPDATE quota_ledger SET value = value + ?, updated_at = ?
+     WHERE resource = 'r2_bytes' AND value + ? <= ? RETURNING value`,
+  ).bind(size, now, size, R2_GATE_BYTES).first<WorkflowRow>();
+  return row ? count(row.value) : null;
+}
+
+async function releaseR2Bytes(env: Env, size: number): Promise<void> {
+  await env.DB.prepare(
+    "UPDATE quota_ledger SET value = MAX(0, value - ?), updated_at = ? WHERE resource = 'r2_bytes'",
+  ).bind(size, new Date().toISOString()).run();
+}
+
+async function incrementDailyUsage(env: Env, resource: string, value: number): Promise<void> {
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT INTO quota_daily_usage (day, resource, value, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(day, resource) DO UPDATE SET value = value + excluded.value, updated_at = excluded.updated_at`,
+  ).bind(day(now), resource, value, now).run();
+}
+
+async function recordingRow(env: Env, user: SessionUser, recordingId: string): Promise<WorkflowRow | null> {
+  if (!recordingId) return null;
+  const query = `SELECT ro.*, ru.campaign_id, ru.lead_id AS upload_lead_id, ru.setter_user_id AS upload_setter_user_id,
+                        l.created_at AS log_created_at, l.business_name, l.phone, l.sheet_name, l.outcome, l.outcome_label,
+                        l.notes, l.duration_sec AS log_duration_sec, tj.id AS transcription_id, tj.status AS transcription_status,
+                        tj.transcript_text, tj.updated_at AS transcription_updated_at, rr.review_status, rr.review_notes
+                 FROM recording_objects ro JOIN recording_uploads ru ON ru.object_key = ro.object_key
+                 LEFT JOIN call_logs l ON l.id = ro.log_id
+                 LEFT JOIN transcription_jobs tj ON tj.recording_key = ro.id
+                 LEFT JOIN recording_reviews rr ON rr.recording_key = ro.id
+                 WHERE ro.id = ?${user.role === "setter" ? " AND ru.setter_user_id = ?" : ""} LIMIT 1`;
+  return user.role === "setter"
+    ? env.DB.prepare(query).bind(recordingId, user.id).first<WorkflowRow>()
+    : env.DB.prepare(query).bind(recordingId).first<WorkflowRow>();
+}
+
+function recordingPayload(row: WorkflowRow) {
+  const transcriptionStatus = text(row.transcription_status) || (text(row.log_id) ? "queued" : "pending_log");
+  return {
+    id: text(row.id),
+    recordingId: text(row.id),
+    source: text(row.log_id) ? "log" : "upload",
+    leadId: text(row.upload_lead_id),
+    createdAt: text(row.log_created_at) || text(row.created_at),
+    businessName: text(row.business_name) || "Lead",
+    phone: text(row.phone),
+    sheetName: text(row.sheet_name),
+    outcome: text(row.outcome),
+    outcomeLabel: text(row.outcome_label) || text(row.outcome),
+    notes: text(row.notes),
+    durationSec: count(row.log_duration_sec) || count(row.duration_sec),
+    recordingFile: "Recording",
+    exists: text(row.upload_status) === "uploaded" && !text(row.deleted_at),
+    sizeBytes: count(row.size_bytes),
+    audioUrl: `/api/recording-audio?recordingId=${encodeURIComponent(text(row.id))}`,
+    retention: {
+      status: text(row.retention_status),
+      reason: text(row.retention_reason),
+      deleteAfter: text(row.delete_after),
+    },
+    reviewStatus: text(row.review_status),
+    reviewNotes: text(row.review_notes),
+    transcription: {
+      id: text(row.transcription_id),
+      status: transcriptionStatus,
+      text: text(row.transcript_text, 80_000),
+      updatedAt: text(row.transcription_updated_at),
+    },
+  };
+}
+
+async function operationalStatus(env: Env) {
+  const [ledger, jobs, usage, sheets] = await Promise.all([
+    env.DB.prepare("SELECT value FROM quota_ledger WHERE resource = 'r2_bytes'").first<WorkflowRow>(),
+    env.DB.prepare(
+      "SELECT status, COUNT(*) AS count FROM transcription_jobs GROUP BY status",
+    ).all<WorkflowRow>(),
+    env.DB.prepare(
+      "SELECT resource, value FROM quota_daily_usage WHERE day = ?",
+    ).bind(day()).all<WorkflowRow>(),
+    env.DB.prepare("SELECT stream, next_row, last_synced_at, last_safe_error_code FROM sheet_sync_state ORDER BY stream").all<WorkflowRow>(),
+  ]);
+  const queued = Object.fromEntries((jobs.results || []).map((row) => [text(row.status), count(row.count)]));
+  const daily = Object.fromEntries((usage.results || []).map((row) => [text(row.resource), Number(row.value) || 0]));
+  const r2Bytes = count(ledger?.value);
+  return {
+    queue: { queued: queued.queued || 0, processing: queued.processing || 0, deferred: queued.deferred || 0, failed: queued.failed || 0 },
+    providerMinutes: { workersAi: Number(daily.workers_ai_minutes || 0), groq: Number(daily.groq_minutes || 0) },
+    r2: { trackedBytes: r2Bytes, warning: r2Bytes >= R2_WARNING_BYTES, growthBlocked: r2Bytes >= R2_GATE_BYTES },
+    sheets: (sheets.results || []).map((row) => ({ stream: text(row.stream), nextRow: count(row.next_row), lastSyncedAt: text(row.last_synced_at), lastSafeErrorCode: text(row.last_safe_error_code) })),
+  };
+}
+
+async function handleRecordingUpload(request: Request, env: Env, user: SessionUser): Promise<Response> {
+  const campaignId = text(request.headers.get("X-VC-Campaign-ID"), 100);
+  const leadId = text(request.headers.get("X-VC-Lead-ID"), 100);
+  const lead = await accessibleLead(env, user, leadId, campaignId);
+  if (!campaignId || !lead) return forbidden();
+  const contentType = text(request.headers.get("Content-Type"), 160).split(";", 1)[0].toLowerCase();
+  const size = Number(request.headers.get("Content-Length"));
+  if (!SUPPORTED_AUDIO_TYPES.has(contentType) || !Number.isSafeInteger(size) || size <= 0 || size > MAX_RECORDING_BYTES || !request.body) {
+    return jsonResponse({ error: "A supported audio upload up to 25 MB is required.", code: "invalid_recording_upload" }, 400);
+  }
+  const trackedBytes = await reserveR2Bytes(env, size);
+  if (trackedBytes === null) {
+    return jsonResponse({ error: "Recording storage growth is paused at its staging safety limit.", code: "r2_growth_blocked" }, 507);
+  }
+  const recordingId = crypto.randomUUID();
+  const objectKey = `media/${crypto.randomUUID()}`;
+  try {
+    const object = await env.RECORDINGS.put(objectKey, request.body, { httpMetadata: { contentType } });
+    if (!object) throw new Error("r2_put_failed");
+    const now = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO recording_objects (id, log_id, storage_provider, object_key, mime_type, size_bytes, retention_status,
+           retention_reason, audit_metadata_json, created_at, updated_at, upload_status)
+         VALUES (?, '', 'r2', ?, ?, ?, 'pending_transcript', 'awaiting_log', '{}', ?, ?, 'uploaded')`,
+      ).bind(recordingId, objectKey, contentType, object.size, now, now),
+      env.DB.prepare(
+        `INSERT INTO recording_uploads (id, campaign_id, lead_id, setter_user_id, object_key, created_at, upload_status, completed_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'uploaded', ?, ?)`,
+      ).bind(recordingId, campaignId, leadId, user.id, objectKey, now, now, now),
+    ]);
+    await audit(env, user.id, "recording_uploaded", "recording", recordingId, { campaignId, leadId, sizeBytes: object.size });
+    return jsonResponse({ ok: true, recordingId, fileName: "Recording", sizeBytes: object.size, storageWarning: trackedBytes >= R2_WARNING_BYTES }, 201);
+  } catch {
+    await env.RECORDINGS.delete(objectKey).catch(() => undefined);
+    await releaseR2Bytes(env, size);
+    return jsonResponse({ error: "Recording upload could not be completed.", code: "recording_upload_failed" }, 503);
+  }
+}
+
+async function handleRecordingAudio(env: Env, user: SessionUser, url: URL): Promise<Response> {
+  const row = await recordingRow(env, user, text(url.searchParams.get("recordingId") || url.searchParams.get("id"), 100));
+  if (!row || text(row.upload_status) !== "uploaded" || text(row.deleted_at)) return jsonResponse({ error: "Recording was not found.", code: "not_found" }, 404);
+  const object = await env.RECORDINGS.get(text(row.object_key));
+  if (!object || !("body" in object) || !object.body) return jsonResponse({ error: "Recording was not found.", code: "not_found" }, 404);
+  const headers = new Headers({
+    "Cache-Control": "private, no-store",
+    "Content-Type": text(row.mime_type) || "application/octet-stream",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-VoiceCake-Worker": "b8",
+  });
+  object.writeHttpMetadata(headers);
+  headers.set("Content-Type", text(row.mime_type) || headers.get("Content-Type") || "application/octet-stream");
+  return new Response(object.body, { headers });
+}
+
+async function handleRecordings(env: Env, user: SessionUser, reconcile = false): Promise<Response> {
+  if (reconcile && user.role === "owner") await reconcileR2Usage(env);
+  const query = `SELECT ro.*, ru.campaign_id, ru.lead_id AS upload_lead_id, ru.setter_user_id AS upload_setter_user_id,
+                        l.created_at AS log_created_at, l.business_name, l.phone, l.sheet_name, l.outcome, l.outcome_label,
+                        l.notes, l.duration_sec AS log_duration_sec, tj.id AS transcription_id, tj.status AS transcription_status,
+                        tj.transcript_text, tj.updated_at AS transcription_updated_at, rr.review_status, rr.review_notes
+                 FROM recording_objects ro JOIN recording_uploads ru ON ru.object_key = ro.object_key
+                 LEFT JOIN call_logs l ON l.id = ro.log_id
+                 LEFT JOIN transcription_jobs tj ON tj.recording_key = ro.id
+                 LEFT JOIN recording_reviews rr ON rr.recording_key = ro.id
+                 WHERE ro.upload_status = 'uploaded'${user.role === "setter" ? " AND ru.setter_user_id = ?" : ""}
+                 ORDER BY ro.created_at DESC LIMIT 500`;
+  const rows = user.role === "setter"
+    ? await env.DB.prepare(query).bind(user.id).all<WorkflowRow>()
+    : await env.DB.prepare(query).all<WorkflowRow>();
+  const payload: Record<string, unknown> = { recordings: (rows.results || []).map(recordingPayload) };
+  if (user.role !== "setter") payload.operations = await operationalStatus(env);
+  return jsonResponse(payload);
+}
+
+function retentionDecision(row: WorkflowRow): { status: string; reason: string } {
+  const outcome = text(row.outcome).toLowerCase();
+  const duration = count(row.duration_sec);
+  const qualified = new Set(["decision_maker", "pitched", "resonated", "booked", "meeting_booked"]).has(outcome) && duration > 120;
+  return qualified
+    ? { status: "kept", reason: `qualified_${outcome}_${duration}s` }
+    : { status: "delete_pending", reason: `transcript_complete_${outcome || "other"}_${duration}s` };
+}
+
+async function applyRetentionAfterTranscript(env: Env, job: WorkflowRow): Promise<void> {
+  const row = await env.DB.prepare(
+    `SELECT ro.id, ro.retention_reason, l.outcome, l.duration_sec FROM recording_objects ro
+     LEFT JOIN call_logs l ON l.id = ro.log_id WHERE ro.id = ?`,
+  ).bind(text(job.recording_key)).first<WorkflowRow>();
+  if (!row) return;
+  if (text(row.retention_reason) === "manual_keep") {
+    await env.DB.prepare("UPDATE recording_objects SET transcript_persisted = 1, updated_at = ? WHERE id = ?")
+      .bind(new Date().toISOString(), text(row.id)).run();
+    return;
+  }
+  const decision = retentionDecision(row);
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE recording_objects SET transcript_persisted = 1, retention_status = ?, delete_after = ?, retention_reason = ?,
+       retention_updated_at = ?, updated_at = ? WHERE id = ?`,
+    ).bind(decision.status, decision.status === "delete_pending" ? now : "", decision.reason, now, now, text(row.id)),
+    env.DB.prepare(
+      `INSERT INTO audit_events (id, actor_user_id, event_type, target_type, target_id, detail_json, created_at)
+       VALUES (?, NULL, 'recording_retention_evaluated', 'recording', ?, ?, ?)`,
+    ).bind(crypto.randomUUID(), text(row.id), JSON.stringify(decision), now),
+  ]);
+}
+
+async function retentionCleanup(env: Env, dryRun: boolean, confirm: boolean, actorUserId: string | null): Promise<Record<string, unknown>> {
+  if (!dryRun && !confirm) return { error: "Confirm cleanup after reviewing its dry run.", code: "confirmation_required" };
+  const now = new Date().toISOString();
+  const result = await env.DB.prepare(
+    `SELECT ro.id, ro.object_key, ro.size_bytes, ro.log_id, ro.retention_reason FROM recording_objects ro
+     JOIN transcription_jobs tj ON tj.recording_key = ro.id
+     WHERE ro.upload_status = 'uploaded' AND ro.retention_status = 'delete_pending' AND ro.delete_after <> ''
+       AND ro.delete_after <= ? AND ro.transcript_persisted = 1 AND tj.status = 'done' AND tj.transcript_text <> ''
+     ORDER BY ro.delete_after LIMIT 100`,
+  ).bind(now).all<WorkflowRow>();
+  const candidates = result.results || [];
+  const report: Record<string, unknown> = {
+    dryRun,
+    count: candidates.length,
+    bytes: candidates.reduce((total, row) => total + count(row.size_bytes), 0),
+    candidates: candidates.map((row) => ({ id: text(row.id), logId: text(row.log_id), sizeBytes: count(row.size_bytes), reason: text(row.retention_reason) })),
+    deleted: [],
+    skipped: [],
+  };
+  if (dryRun) return report;
+  const deleted = report.deleted as Array<Record<string, unknown>>;
+  const skipped = report.skipped as Array<Record<string, unknown>>;
+  for (const row of candidates) {
+    try {
+      await env.RECORDINGS.delete(text(row.object_key));
+      await env.DB.prepare(
+        `UPDATE recording_objects SET upload_status = 'deleted', retention_status = 'deleted', deleted_at = ?, updated_at = ? WHERE id = ?`,
+      ).bind(now, now, text(row.id)).run();
+      await releaseR2Bytes(env, count(row.size_bytes));
+      deleted.push({ id: text(row.id), sizeBytes: count(row.size_bytes) });
+      await audit(env, actorUserId, "recording_retention_deleted", "recording", text(row.id));
+    } catch {
+      skipped.push({ id: text(row.id), code: "recording_cleanup_failed" });
+    }
+  }
+  return report;
+}
+
+async function handleRetentionKeep(request: Request, env: Env, user: SessionUser): Promise<Response> {
+  const payload = await readJson(request);
+  const row = await recordingRow(env, user, text(payload?.recordingId, 100));
+  if (!row) return jsonResponse({ error: "Recording was not found.", code: "not_found" }, 404);
+  if (text(row.upload_status) === "deleted") return jsonResponse({ error: "Deleted audio cannot be kept.", code: "invalid_request" }, 400);
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    `UPDATE recording_objects SET retention_status = 'kept', delete_after = '', retention_reason = 'manual_keep',
+     retention_updated_at = ?, retention_updated_by_user_id = ?, updated_at = ? WHERE id = ?`,
+  ).bind(now, user.id, now, text(row.id)).run();
+  await audit(env, user.id, "recording_retention_kept", "recording", text(row.id));
+  return jsonResponse({ ok: true, recording: recordingPayload({ ...row, retention_status: "kept", retention_reason: "manual_keep", delete_after: "" }) });
+}
+
+async function handleRecordingReview(request: Request, env: Env, user: SessionUser): Promise<Response> {
+  const payload = await readJson(request);
+  const recordingId = text(payload?.recordingKey || payload?.recordingId, 100);
+  const row = await recordingRow(env, user, recordingId);
+  if (!row) return jsonResponse({ error: "Recording was not found.", code: "not_found" }, 404);
+  const now = new Date().toISOString();
+  const status = text(payload?.reviewStatus, 64);
+  const notes = text(payload?.reviewNotes, 8_000);
+  await env.DB.prepare(
+    `INSERT INTO recording_reviews (recording_key, review_status, review_notes, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(recording_key) DO UPDATE SET review_status = excluded.review_status, review_notes = excluded.review_notes, updated_at = excluded.updated_at`,
+  ).bind(recordingId, status, notes, now).run();
+  await audit(env, user.id, "recording_reviewed", "recording", recordingId, { status });
+  return jsonResponse({ ok: true, review: { recordingKey: recordingId, reviewStatus: status, reviewNotes: notes, updatedAt: now } });
+}
+
+class ProviderError extends Error {
+  constructor(readonly code: string, readonly deferSeconds = 900) {
+    super(code);
+  }
+}
+
+function toBase64(bytes: ArrayBuffer): string {
+  const data = new Uint8Array(bytes);
+  let binary = "";
+  for (let offset = 0; offset < data.length; offset += 0x8000) {
+    binary += String.fromCharCode(...data.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function retryAfterSeconds(value: string | null, fallback = 900): number {
+  const seconds = Number.parseFloat(value || "");
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(86_400, Math.ceil(seconds)) : fallback;
+}
+
+async function dailyUsage(env: Env, resource: string): Promise<number> {
+  const row = await env.DB.prepare("SELECT value FROM quota_daily_usage WHERE day = ? AND resource = ?")
+    .bind(day(), resource).first<WorkflowRow>();
+  return Number(row?.value) || 0;
+}
+
+async function deferJob(env: Env, jobId: string, code: string, deferSeconds = 900): Promise<void> {
+  const now = new Date();
+  const deferredUntil = new Date(now.getTime() + deferSeconds * 1000).toISOString();
+  await env.DB.prepare(
+    `UPDATE transcription_jobs SET status = 'deferred', deferred_until = ?, next_attempt_at = ?,
+     last_safe_error_code = ?, processing_lease = '', updated_at = ? WHERE id = ?`,
+  ).bind(deferredUntil, deferredUntil, code, now.toISOString(), jobId).run();
+}
+
+async function transcribeWithGroq(env: Env, audio: ArrayBuffer, mimeType: string, durationSec: number): Promise<string> {
+  if (!env.GROQ_API_KEY) throw new ProviderError("groq_unconfigured");
+  const notBefore = await env.DB.prepare("SELECT value FROM quota_ledger WHERE resource = 'groq_not_before_epoch'")
+    .first<WorkflowRow>();
+  if (count(notBefore?.value) > Math.floor(Date.now() / 1000)) throw new ProviderError("groq_rate_limited");
+  if (await dailyUsage(env, "groq_audio_seconds") + durationSec > 28_800) throw new ProviderError("groq_daily_gate", 3_600);
+  const form = new FormData();
+  form.set("model", "whisper-large-v3-turbo");
+  form.set("response_format", "verbose_json");
+  const extension = ({ "audio/webm": "webm", "audio/mpeg": "mp3", "audio/mp4": "mp4", "audio/wav": "wav", "audio/ogg": "ogg" } as Record<string, string>)[mimeType] || "webm";
+  form.set("file", new File([audio], `recording.${extension}`, { type: mimeType }));
+  const response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.GROQ_API_KEY}` },
+    body: form,
+  });
+  const retrySeconds = retryAfterSeconds(response.headers.get("retry-after"));
+  const remaining = Number(response.headers.get("x-ratelimit-remaining-requests"));
+  if (response.status === 429) {
+    await env.DB.prepare("UPDATE quota_ledger SET value = ?, updated_at = ? WHERE resource = 'groq_not_before_epoch'")
+      .bind(Math.floor(Date.now() / 1000) + retrySeconds, new Date().toISOString()).run();
+    throw new ProviderError("groq_rate_limited", retrySeconds);
+  }
+  if (!response.ok) throw new Error(`groq_${response.status}`);
+  if (Number.isFinite(remaining) && remaining <= 0) {
+    await env.DB.prepare("UPDATE quota_ledger SET value = ?, updated_at = ? WHERE resource = 'groq_not_before_epoch'")
+      .bind(Math.floor(Date.now() / 1000) + retrySeconds, new Date().toISOString()).run();
+  }
+  const payload = await response.json() as Record<string, unknown>;
+  const transcript = text(payload.text, 80_000);
+  if (!transcript) throw new Error("groq_empty_transcript");
+  await Promise.all([
+    incrementDailyUsage(env, "groq_audio_seconds", durationSec),
+    incrementDailyUsage(env, "groq_minutes", durationSec / 60),
+  ]);
+  return transcript;
+}
+
+async function completeTranscript(env: Env, job: WorkflowRow, transcript: string, provider: string, durationSec: number): Promise<void> {
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    `UPDATE transcription_jobs SET status = 'done', provider = ?, model = 'whisper-large-v3-turbo', transcript_text = ?,
+     segments_json = '[]', provider_minutes = ?, completed_at = ?, updated_at = ?, deferred_until = '',
+     next_attempt_at = '', last_safe_error_code = '', processing_lease = '', sheets_synced_at = '' WHERE id = ?`,
+  ).bind(provider, transcript, durationSec / 60, now, now, text(job.id)).run();
+  await applyRetentionAfterTranscript(env, job);
+  await audit(env, null, "transcription_completed", "transcription_job", text(job.id), { provider, durationSec });
+}
+
+async function processTranscriptionJob(env: Env, jobId: string): Promise<{ retry: boolean }> {
+  const now = new Date().toISOString();
+  const lease = crypto.randomUUID();
+  await env.DB.prepare(
+    `UPDATE transcription_jobs SET status = 'processing', attempts = attempts + 1, processing_lease = ?, updated_at = ?, last_safe_error_code = ''
+     WHERE id = ? AND status IN ('queued', 'deferred', 'failed')`,
+  ).bind(lease, now, jobId).run();
+  const job = await env.DB.prepare(
+    "SELECT * FROM transcription_jobs WHERE id = ? AND status = 'processing' AND processing_lease = ?",
+  ).bind(jobId, lease).first<WorkflowRow>();
+  if (!job) return { retry: false };
+  try {
+    const recording = await env.RECORDINGS.get(text(job.object_key));
+    if (!recording || !("body" in recording) || !recording.body) throw new Error("recording_missing");
+    const audio = await new Response(recording.body).arrayBuffer();
+    const durationSec = Math.max(1, count(job.duration_sec));
+    const estimatedNeurons = (durationSec / 60) * WHISPER_NEURONS_PER_MINUTE;
+    const workersAiUsed = await dailyUsage(env, "workers_ai_neurons");
+    let transcript = "";
+    let provider = "";
+    if (workersAiUsed + estimatedNeurons <= WORKERS_AI_DAILY_NEURON_GATE) {
+      try {
+        const result = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: toBase64(audio), language: "en" });
+        transcript = text(result.text || jsonObject(result.transcription_info).text, 80_000);
+        if (!transcript) throw new Error("workers_ai_empty_transcript");
+        provider = "workers_ai";
+        await Promise.all([
+          incrementDailyUsage(env, "workers_ai_neurons", estimatedNeurons),
+          incrementDailyUsage(env, "workers_ai_minutes", durationSec / 60),
+        ]);
+      } catch (error) {
+        const code = safeErrorCode(error);
+        if (code !== "provider_rate_limited" && code !== "provider_quota") throw error;
+      }
+    }
+    if (!transcript) {
+      transcript = await transcribeWithGroq(env, audio, text(recording.httpMetadata?.contentType) || "audio/webm", durationSec);
+      provider = "groq";
+    }
+    await completeTranscript(env, job, transcript, provider, durationSec);
+    return { retry: false };
+  } catch (error) {
+    if (error instanceof ProviderError) {
+      await deferJob(env, text(job.id), error.code, error.deferSeconds);
+      await audit(env, null, "transcription_deferred", "transcription_job", text(job.id), { code: error.code });
+      return { retry: false };
+    }
+    const code = safeErrorCode(error);
+    const attempts = count(job.attempts);
+    if (code === "provider_rate_limited" || code === "provider_quota") {
+      await deferJob(env, text(job.id), code, 900);
+      return { retry: false };
+    }
+    await env.DB.prepare(
+      `UPDATE transcription_jobs SET status = 'failed', last_safe_error_code = ?, processing_lease = '', updated_at = ? WHERE id = ?`,
+    ).bind(code, new Date().toISOString(), text(job.id)).run();
+    await audit(env, null, "transcription_failed", "transcription_job", text(job.id), { code, attempts });
+    return { retry: attempts < MAX_TRANSCRIPTION_ATTEMPTS };
+  }
+}
+
+async function queueTranscriptionJob(env: Env, jobId: string): Promise<boolean> {
+  try {
+    await env.TRANSCRIPTION_QUEUE.send({ jobId });
+    await incrementDailyUsage(env, "queue_messages", 1);
+    return true;
+  } catch {
+    await deferJob(env, jobId, "queue_unavailable", 300);
+    return false;
+  }
+}
+
+async function handleTranscriptionJob(request: Request, env: Env, user: SessionUser): Promise<Response> {
+  const payload = await readJson(request);
+  const row = await recordingRow(env, user, text(payload?.recordingId || payload?.id, 100));
+  if (!row) return jsonResponse({ error: "Recording was not found.", code: "not_found" }, 404);
+  if (!text(row.log_id)) return jsonResponse({ error: "Save call result before transcription.", code: "recording_not_logged" }, 409);
+  const job = await env.DB.prepare("SELECT * FROM transcription_jobs WHERE recording_key = ?")
+    .bind(text(row.id)).first<WorkflowRow>();
+  if (!job) return jsonResponse({ error: "Transcription job was not found.", code: "not_found" }, 404);
+  await env.DB.prepare(
+    `UPDATE transcription_jobs SET status = 'queued', deferred_until = '', next_attempt_at = '', last_safe_error_code = '', processing_lease = '', updated_at = ? WHERE id = ?`,
+  ).bind(new Date().toISOString(), text(job.id)).run();
+  const queued = await queueTranscriptionJob(env, text(job.id));
+  return jsonResponse({ ok: queued, job: { id: text(job.id), status: queued ? "queued" : "deferred" } }, queued ? 200 : 503);
+}
+
+async function handleTranscriptionSettings(request: Request | null, env: Env): Promise<Response> {
+  if (!request) {
+    return jsonResponse({ provider: "managed", workersAiDailyGate: WORKERS_AI_DAILY_NEURON_GATE, groqConfigured: Boolean(env.GROQ_API_KEY) });
+  }
+  const payload = await readJson(request);
+  const autoTranscribe = payload?.autoTranscribe ? "1" : "0";
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT INTO worker_settings (key, value, updated_at) VALUES ('auto_transcribe', ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+  ).bind(autoTranscribe, now).run();
+  return jsonResponse({ ok: true, settings: { autoTranscribe: autoTranscribe === "1", provider: "managed" } });
+}
+
+function pemBytes(value: string): ArrayBuffer {
+  const compact = value.replace(/-----BEGIN [^-]+-----|-----END [^-]+-----|\s+/g, "");
+  const binary = atob(compact);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes.buffer;
+}
+
+async function googleAccessToken(env: Env): Promise<string> {
+  if (!env.GOOGLE_SERVICE_ACCOUNT_JSON) throw new ProviderError("sheets_credentials_missing", 900);
+  let credentials: Record<string, unknown>;
+  try {
+    credentials = JSON.parse(env.GOOGLE_SERVICE_ACCOUNT_JSON) as Record<string, unknown>;
+  } catch {
+    throw new ProviderError("sheets_credentials_invalid", 3_600);
+  }
+  const email = text(credentials.client_email, 320);
+  const privateKey = text(credentials.private_key, 8_000);
+  if (!email || !privateKey) throw new ProviderError("sheets_credentials_invalid", 3_600);
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64url(encoder.encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
+  const claims = base64url(encoder.encode(JSON.stringify({
+    iss: email,
+    scope: "https://www.googleapis.com/auth/spreadsheets",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3_500,
+  })));
+  let key: CryptoKey;
+  try {
+    key = await crypto.subtle.importKey("pkcs8", pemBytes(privateKey), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  } catch {
+    throw new ProviderError("sheets_credentials_invalid", 3_600);
+  }
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, encoder.encode(`${header}.${claims}`));
+  const assertion = `${header}.${claims}.${base64url(new Uint8Array(signature))}`;
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }),
+  });
+  if (!response.ok) throw new ProviderError("sheets_auth_failed", retryAfterSeconds(response.headers.get("retry-after")));
+  const payload = await response.json() as Record<string, unknown>;
+  const token = text(payload.access_token, 4_000);
+  if (!token) throw new ProviderError("sheets_auth_failed", 900);
+  return token;
+}
+
+async function workerSetting(env: Env, key: string): Promise<string> {
+  const row = await env.DB.prepare("SELECT value FROM worker_settings WHERE key = ?").bind(key).first<WorkflowRow>();
+  return text(row?.value, 240);
+}
+
+async function sheetsStatus(env: Env) {
+  const [spreadsheetId, enabled, state, pending] = await Promise.all([
+    workerSetting(env, "google_sheets_id"),
+    workerSetting(env, "google_sheets_enabled"),
+    env.DB.prepare("SELECT stream, next_row, last_synced_at, last_safe_error_code FROM sheet_sync_state ORDER BY stream").all<WorkflowRow>(),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS count FROM call_logs l LEFT JOIN sheet_sync_rows sr ON sr.stream = 'events' AND sr.source_id = 'log:' || l.id
+       LEFT JOIN transcription_jobs tj ON tj.log_id = l.id
+       WHERE sr.synced_at IS NULL OR sr.synced_at = '' OR (tj.status = 'done' AND tj.sheets_synced_at = '')`,
+    ).first<WorkflowRow>(),
+  ]);
+  return {
+    configured: Boolean(spreadsheetId),
+    enabled: enabled !== "0",
+    credentialConfigured: Boolean(env.GOOGLE_SERVICE_ACCOUNT_JSON),
+    pendingRows: count(pending?.count),
+    cursor: (state.results || []).map((row) => ({ stream: text(row.stream), nextRow: count(row.next_row), lastSyncedAt: text(row.last_synced_at), lastSafeErrorCode: text(row.last_safe_error_code) })),
+  };
+}
+
+async function googleRequest(token: string, path: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(`https://sheets.googleapis.com/v4/${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) },
+  });
+}
+
+async function ensureGoogleSheet(token: string, spreadsheetId: string): Promise<void> {
+  const metadata = await googleRequest(token, `spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties.title`);
+  if (!metadata.ok) throw new ProviderError("sheets_unavailable", retryAfterSeconds(metadata.headers.get("retry-after")));
+  const payload = await metadata.json() as { sheets?: Array<{ properties?: { title?: string } }> };
+  if ((payload.sheets || []).some((sheet) => sheet.properties?.title === "VoiceCake")) return;
+  const created = await googleRequest(token, `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ requests: [{ addSheet: { properties: { title: "VoiceCake" } } }] }),
+  });
+  if (!created.ok) throw new ProviderError("sheets_unavailable", retryAfterSeconds(created.headers.get("retry-after")));
+}
+
+async function allocateSheetRow(env: Env, sourceId: string): Promise<number> {
+  const existing = await env.DB.prepare("SELECT row_number FROM sheet_sync_rows WHERE stream = 'events' AND source_id = ?")
+    .bind(sourceId).first<WorkflowRow>();
+  if (existing) return count(existing.row_number);
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO sheet_sync_state (stream, next_row, last_synced_at, last_safe_error_code, updated_at)
+     VALUES ('events', 2, '', '', ?)`,
+  ).bind(now).run();
+  const allocation = await env.DB.prepare(
+    "UPDATE sheet_sync_state SET next_row = next_row + 1, updated_at = ? WHERE stream = 'events' RETURNING next_row - 1 AS row_number",
+  ).bind(now).first<WorkflowRow>();
+  const rowNumber = count(allocation?.row_number);
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO sheet_sync_rows (stream, source_id, row_number, synced_at, updated_at)
+     VALUES ('events', ?, ?, '', ?)`,
+  ).bind(sourceId, rowNumber, now).run();
+  const row = await env.DB.prepare("SELECT row_number FROM sheet_sync_rows WHERE stream = 'events' AND source_id = ?")
+    .bind(sourceId).first<WorkflowRow>();
+  return count(row?.row_number);
+}
+
+async function runSheetsSync(env: Env): Promise<{ written: number; pending: number }> {
+  const spreadsheetId = await workerSetting(env, "google_sheets_id");
+  if (!spreadsheetId) throw new ProviderError("sheets_not_configured", 900);
+  if ((await workerSetting(env, "google_sheets_enabled")) === "0") return { written: 0, pending: 0 };
+  const rows = await env.DB.prepare(
+    `SELECT l.id, l.created_at, l.campaign_id, l.lead_id, l.outcome, l.duration_sec, tj.status AS transcription_status,
+            tj.transcript_text, tj.sheets_synced_at, sr.row_number, sr.synced_at
+     FROM call_logs l LEFT JOIN transcription_jobs tj ON tj.log_id = l.id
+     LEFT JOIN sheet_sync_rows sr ON sr.stream = 'events' AND sr.source_id = 'log:' || l.id
+     WHERE sr.synced_at IS NULL OR sr.synced_at = '' OR (tj.status = 'done' AND tj.sheets_synced_at = '')
+     ORDER BY l.created_at ASC LIMIT 20`,
+  ).all<WorkflowRow>();
+  const selected = rows.results || [];
+  if (!selected.length) return { written: 0, pending: 0 };
+  const token = await googleAccessToken(env);
+  await ensureGoogleSheet(token, spreadsheetId);
+  const updates: Array<{ range: string; values: unknown[][] }> = [{
+    range: "VoiceCake!A1:H1",
+    values: [["type", "source_id", "updated_at", "campaign_id", "lead_id", "outcome", "duration_sec", "transcript"]],
+  }];
+  for (const row of selected) {
+    const sourceId = `log:${text(row.id)}`;
+    const rowNumber = count(row.row_number) || await allocateSheetRow(env, sourceId);
+    updates.push({
+      range: `VoiceCake!A${rowNumber}:H${rowNumber}`,
+      values: [["call", sourceId, text(row.created_at), text(row.campaign_id), text(row.lead_id), text(row.outcome), count(row.duration_sec),
+        text(row.transcription_status) === "done" ? text(row.transcript_text, 80_000) : ""]],
+    });
+  }
+  const response = await googleRequest(token, `spreadsheets/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ valueInputOption: "RAW", data: updates }),
+  });
+  if (!response.ok) throw new ProviderError("sheets_write_failed", retryAfterSeconds(response.headers.get("retry-after")));
+  const now = new Date().toISOString();
+  const statements: D1PreparedStatement[] = [
+    env.DB.prepare("UPDATE sheet_sync_state SET last_synced_at = ?, last_safe_error_code = '', updated_at = ? WHERE stream = 'events'").bind(now, now),
+  ];
+  for (const row of selected) {
+    statements.push(
+      env.DB.prepare("UPDATE sheet_sync_rows SET synced_at = ?, updated_at = ? WHERE stream = 'events' AND source_id = ?")
+        .bind(now, now, `log:${text(row.id)}`),
+    );
+    if (text(row.transcription_status) === "done") {
+      statements.push(env.DB.prepare("UPDATE transcription_jobs SET sheets_synced_at = ?, updated_at = ? WHERE log_id = ?")
+        .bind(now, now, text(row.id)));
+    }
+  }
+  await env.DB.batch(statements);
+  return { written: selected.length, pending: Math.max(0, selected.length - 20) };
+}
+
+async function recordSheetsError(env: Env, code: string): Promise<void> {
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    "UPDATE sheet_sync_state SET last_safe_error_code = ?, updated_at = ? WHERE stream = 'events'",
+  ).bind(code, now).run();
+}
+
+async function handleSheetsSettings(request: Request | null, env: Env): Promise<Response> {
+  if (!request) return jsonResponse(await sheetsStatus(env));
+  const payload = await readJson(request);
+  const spreadsheetId = text(payload?.spreadsheetId || payload?.sheetId, 200);
+  if (spreadsheetId && !/^[A-Za-z0-9_-]{20,200}$/.test(spreadsheetId)) {
+    return jsonResponse({ error: "A valid spreadsheet ID is required.", code: "invalid_request" }, 400);
+  }
+  const now = new Date().toISOString();
+  const statements: D1PreparedStatement[] = [];
+  if (spreadsheetId) statements.push(env.DB.prepare(
+    `INSERT INTO worker_settings (key, value, updated_at) VALUES ('google_sheets_id', ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+  ).bind(spreadsheetId, now));
+  if (typeof payload?.enabled === "boolean") statements.push(env.DB.prepare(
+    `INSERT INTO worker_settings (key, value, updated_at) VALUES ('google_sheets_enabled', ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+  ).bind(payload.enabled ? "1" : "0", now));
+  if (!statements.length) return jsonResponse({ error: "No Sheets settings were supplied.", code: "invalid_request" }, 400);
+  await env.DB.batch(statements);
+  return jsonResponse({ ok: true, status: await sheetsStatus(env) });
+}
+
+async function handleSheetsRun(env: Env, user: SessionUser): Promise<Response> {
+  try {
+    const result = await runSheetsSync(env);
+    await audit(env, user.id, "sheets_sync_completed", "google_sheets", "events", result);
+    return jsonResponse({ ok: true, ...result, status: await sheetsStatus(env) });
+  } catch (error) {
+    const code = error instanceof ProviderError ? error.code : safeErrorCode(error);
+    await recordSheetsError(env, code);
+    return jsonResponse({ error: "Sheets sync is not currently available.", code, status: await sheetsStatus(env) }, 503);
+  }
+}
+
+async function handleRecordingDelete(request: Request, env: Env, user: SessionUser): Promise<Response> {
+  const payload = await readJson(request);
+  if (!payload?.confirm) return jsonResponse({ error: "Confirm audio deletion explicitly.", code: "confirmation_required" }, 400);
+  const ids = Array.isArray(payload.recordingIds)
+    ? payload.recordingIds.map((value) => text(value, 100))
+    : Array.isArray(payload.items) ? payload.items.map((item) => text(jsonObject(item).id, 100)) : [];
+  const deleted: string[] = [];
+  const skipped: string[] = [];
+  let bytesFreed = 0;
+  for (const recordingId of [...new Set(ids.filter(Boolean))].slice(0, 100)) {
+    const row = await recordingRow(env, user, recordingId);
+    if (!row || text(row.upload_status) !== "uploaded") {
+      skipped.push(recordingId);
+      continue;
+    }
+    try {
+      await env.RECORDINGS.delete(text(row.object_key));
+      const now = new Date().toISOString();
+      await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE recording_objects SET upload_status = 'deleted', retention_status = 'deleted', retention_reason = 'owner_deleted',
+           deleted_at = ?, updated_at = ? WHERE id = ?`,
+        ).bind(now, now, recordingId),
+        env.DB.prepare(
+          `UPDATE transcription_jobs SET status = 'skipped', skip_reason = 'recording_deleted', last_safe_error_code = 'recording_deleted',
+           completed_at = ?, processing_lease = '', updated_at = ?
+           WHERE recording_key = ? AND status IN ('queued', 'transcribing', 'deferred')`,
+        ).bind(now, now, recordingId),
+      ]);
+      await releaseR2Bytes(env, count(row.size_bytes));
+      bytesFreed += count(row.size_bytes);
+      deleted.push(recordingId);
+      await audit(env, user.id, "recording_deleted", "recording", recordingId);
+    } catch {
+      skipped.push(recordingId);
+    }
+  }
+  return jsonResponse({ ok: !skipped.length, deletedCount: deleted.length, skippedCount: skipped.length, bytesFreed, deleted, skipped });
+}
+
+async function requeueDeferredJobs(env: Env): Promise<void> {
+  const now = new Date().toISOString();
+  const jobs = await env.DB.prepare(
+    `SELECT id FROM transcription_jobs WHERE status = 'deferred' AND deferred_until <> '' AND deferred_until <= ?
+     ORDER BY deferred_until LIMIT 100`,
+  ).bind(now).all<WorkflowRow>();
+  for (const row of jobs.results || []) {
+    const jobId = text(row.id);
+    try {
+      await env.TRANSCRIPTION_QUEUE.send({ jobId });
+      await env.DB.prepare(
+        "UPDATE transcription_jobs SET status = 'queued', processing_lease = '', updated_at = ? WHERE id = ? AND status = 'deferred'",
+      ).bind(new Date().toISOString(), jobId).run();
+      await incrementDailyUsage(env, "queue_messages", 1);
+    } catch {
+      // Durable deferred state remains source of truth for next scheduled attempt.
+    }
+  }
+}
+
+async function reconcileR2Usage(env: Env): Promise<void> {
+  let cursor: string | undefined;
+  let total = 0;
+  do {
+    const page = await env.RECORDINGS.list({ cursor, limit: 1_000 });
+    total += page.objects.reduce((sum, object) => sum + object.size, 0);
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  await env.DB.prepare("UPDATE quota_ledger SET value = ?, updated_at = ? WHERE resource = 'r2_bytes'")
+    .bind(total, new Date().toISOString()).run();
+}
+
+async function runScheduledWork(env: Env): Promise<void> {
+  await requeueDeferredJobs(env);
+  await retentionCleanup(env, false, true, null);
+  await reconcileR2Usage(env);
+  try {
+    await runSheetsSync(env);
+  } catch (error) {
+    await recordSheetsError(env, error instanceof ProviderError ? error.code : safeErrorCode(error));
+  }
+}
+
+async function handleQueue(batch: QueueBatch<unknown>, env: Env): Promise<void> {
+  for (const message of batch.messages) {
+    let payload = jsonObject(message.body);
+    if (!Object.keys(payload).length && typeof message.body === "string") {
+      try {
+        payload = jsonObject(JSON.parse(message.body));
+      } catch {
+        payload = {};
+      }
+    }
+    const jobId = text(payload.jobId, 100);
+    if (!/^[0-9a-f-]{36}$/i.test(jobId)) {
+      message.ack();
+      continue;
+    }
+    const result = await processTranscriptionJob(env, jobId);
+    if (result.retry) message.retry({ delaySeconds: 60 });
+    else message.ack();
+  }
+}
+
 async function handleProtectedApi(request: Request, env: Env, url: URL): Promise<Response> {
   const path = url.pathname;
   const routeKey = `${request.method} ${path}`;
@@ -1300,6 +2197,24 @@ async function handleProtectedApi(request: Request, env: Env, url: URL): Promise
   if (routeKey === "POST /api/lead-annotation") return handleAnnotation(request, env, auth.user);
   if (routeKey === "POST /api/lead-reset") return handleLeadReset(request, env, auth.user);
   if (routeKey === "POST /api/log-review") return handleLogReview(request, env, auth.user);
+  if (routeKey === "GET /api/recordings") return handleRecordings(env, auth.user, url.searchParams.get("reconcile") === "true");
+  if (routeKey === "POST /api/recordings") return handleRecordingUpload(request, env, auth.user);
+  if (routeKey === "GET /api/recording-audio") return handleRecordingAudio(env, auth.user, url);
+  if (routeKey === "POST /api/recording-review") return handleRecordingReview(request, env, auth.user);
+  if (routeKey === "POST /api/recording-retention-keep") return handleRetentionKeep(request, env, auth.user);
+  if (routeKey === "POST /api/recording-retention-cleanup") {
+    const payload = await readJson(request);
+    const report = await retentionCleanup(env, payload?.dryRun !== false, Boolean(payload?.confirm), auth.user.id);
+    return "error" in report ? jsonResponse(report, 400) : jsonResponse(report);
+  }
+  if (routeKey === "POST /api/recording-delete") return handleRecordingDelete(request, env, auth.user);
+  if (routeKey === "GET /api/transcription-settings") return handleTranscriptionSettings(null, env);
+  if (routeKey === "POST /api/transcription-settings") return handleTranscriptionSettings(request, env);
+  if (routeKey === "POST /api/transcription-job") return handleTranscriptionJob(request, env, auth.user);
+  if (routeKey === "GET /api/google-sheets-sync" || routeKey === "GET /api/google-transcript-sheets-sync") return handleSheetsSettings(null, env);
+  if (routeKey === "POST /api/google-sheets-sync" || routeKey === "POST /api/google-transcript-sheets-sync") return handleSheetsSettings(request, env);
+  if (routeKey === "POST /api/google-sheets-sync/run" || routeKey === "POST /api/google-transcript-sheets-sync/run") return handleSheetsRun(env, auth.user);
+  if (routeKey === "POST /api/open-recording") return jsonResponse({ error: "Use authenticated browser playback.", code: "unsupported" }, 410);
   if (routeKey === "GET /api/kpi-options") return kpiOptions(env, auth.user);
   if (routeKey === "GET /api/kpis") return kpis(env, auth.user, url);
   if (routeKey === "GET /api/export/console" || routeKey === "GET /api/export/leads.csv" || routeKey === "GET /api/export/logs.csv" || routeKey === "GET /api/export/updated.xlsx") {
@@ -1350,5 +2265,11 @@ export default {
     } catch {
       return jsonResponse({ error: "Request failed.", code: "internal_error", requestId: crypto.randomUUID() }, 500);
     }
+  },
+  async queue(batch: QueueBatch<unknown>, env: Env): Promise<void> {
+    await handleQueue(batch, env);
+  },
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(runScheduledWork(env));
   },
 };

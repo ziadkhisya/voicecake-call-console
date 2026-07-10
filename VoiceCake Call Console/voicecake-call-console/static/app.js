@@ -587,15 +587,6 @@ function activeFilterSummary() {
   return parts.join(" + ");
 }
 
-function relativeRecordingPath(path) {
-  const root = state.config?.recordingsDir || "";
-  if (!path || !root) return "";
-  const normalizedPath = String(path).replace(/\\/g, "/");
-  const normalizedRoot = String(root).replace(/\\/g, "/").replace(/\/$/, "");
-  if (!normalizedPath.toLowerCase().startsWith(`${normalizedRoot.toLowerCase()}/`)) return "";
-  return normalizedPath.slice(normalizedRoot.length + 1);
-}
-
 function isRecorderNavigationRisk() {
   return Boolean(state.recording || state.recordingScheduled || state.pendingRecording || state.armed || state.callActive);
 }
@@ -1617,8 +1608,8 @@ function renderCurrentLead() {
     state.outcomeDirty = false;
   }
   if (!state.callActive && !state.recording && !state.recordingScheduled && !state.pendingRecording && !state.attemptEnded) {
-    state.activeRecording = current.recordingPath
-      ? { path: current.recordingPath, fileName: current.recordingFile || current.recordingPath }
+    state.activeRecording = current.recordingId
+      ? { recordingId: current.recordingId, fileName: current.recordingFile || "Recording" }
       : null;
   }
   renderRecordingStatus();
@@ -1713,14 +1704,14 @@ function leadHistory(lead) {
 }
 
 function recordingButton(log) {
-  if (!log.recordingPath) return null;
+  if (!log.recordingId) return null;
   const button = document.createElement("button");
   button.type = "button";
   button.className = "mini-recording-btn";
   button.textContent = "Open recording";
   button.addEventListener("click", (event) => {
     event.stopPropagation();
-    openRecording(log.recordingPath);
+    openRecording(log.recordingId);
   });
   return button;
 }
@@ -2139,25 +2130,20 @@ function renderSystemStatus() {
 function renderLatestClip() {
   if (!els.latestClipPanel || !els.latestClipAudio || !els.latestClipName) return;
   const recording = state.activeRecording;
-  const path = recording?.path || "";
-  if (!path) {
+  const recordingId = recording?.recordingId || "";
+  if (!recordingId) {
     els.latestClipPanel.classList.add("hidden");
     els.latestClipAudio.removeAttribute("src");
     els.latestClipName.textContent = "No recording yet";
     return;
   }
 
-  const fileName = recording.fileName || String(path).split(/[\\/]/).pop() || "Recording";
-  const relative = relativeRecordingPath(path);
+  const fileName = recording.fileName || "Recording";
   els.latestClipName.textContent = fileName;
   els.latestClipPanel.classList.remove("hidden");
-  if (relative) {
-    const audioUrl = `/api/recording-audio?path=${encodeURIComponent(relative)}`;
-    if (els.latestClipAudio.getAttribute("src") !== audioUrl) {
-      els.latestClipAudio.src = audioUrl;
-    }
-  } else {
-    els.latestClipAudio.removeAttribute("src");
+  const audioUrl = `/api/recording-audio?recordingId=${encodeURIComponent(recordingId)}`;
+  if (els.latestClipAudio.getAttribute("src") !== audioUrl) {
+    els.latestClipAudio.src = audioUrl;
   }
 }
 
@@ -3105,7 +3091,7 @@ async function saveAttempt(outcomeOverride = "") {
       meetingAt: els.meetingInput.value,
       durationSec: durationSec() || state.lastAttemptDurationSec,
       recordingFile: recording?.fileName || "",
-      recordingPath: recording?.path || "",
+      recordingPath: "",
       recordingId: recording?.recordingId || "",
       campaignId: state.activeCampaignId || "",
     };
@@ -3454,26 +3440,8 @@ async function runTranscriptSyncNow() {
   }
 }
 
-async function openRecordingsFolder() {
-  try {
-    await api("/api/open-folder", {
-      method: "POST",
-      body: JSON.stringify({ path: state.config?.recordingsDir || "" }),
-    });
-  } catch (error) {
-    showError(error.message);
-  }
-}
-
 async function openRecording(path) {
-  try {
-    await api("/api/open-recording", {
-      method: "POST",
-      body: JSON.stringify({ path }),
-    });
-  } catch (error) {
-    showError(error.message);
-  }
+  if (path) window.open(`/api/recording-audio?recordingId=${encodeURIComponent(path)}`, "_blank", "noopener");
 }
 
 function bindEvents() {
@@ -3725,7 +3693,7 @@ function bindEvents() {
   });
   els.openLatestClipBtn?.addEventListener("click", () => {
     if (state.activeRecording?.path) {
-      openRecording(state.activeRecording.path);
+      openRecording(state.activeRecording.recordingId);
     }
   });
 

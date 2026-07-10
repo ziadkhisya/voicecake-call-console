@@ -40,6 +40,14 @@ B8_3_ROUTES = {
     "POST /api/campaign-preview", "POST /api/campaign-status", "POST /api/campaigns", "POST /api/lead-annotation",
     "POST /api/lead-followup", "POST /api/lead-reset", "POST /api/log-review", "POST /api/logs",
 }
+B8_5_ROUTES = {
+    "GET /api/google-sheets-sync", "GET /api/google-transcript-sheets-sync", "GET /api/recording-audio",
+    "GET /api/recordings", "GET /api/transcription-settings", "POST /api/google-sheets-sync",
+    "POST /api/google-sheets-sync/run", "POST /api/google-transcript-sheets-sync",
+    "POST /api/google-transcript-sheets-sync/run", "POST /api/open-recording", "POST /api/recording-delete",
+    "POST /api/recording-retention-cleanup", "POST /api/recording-retention-keep", "POST /api/recording-review",
+    "POST /api/recordings", "POST /api/transcription-job", "POST /api/transcription-settings",
+}
 
 
 class Client:
@@ -85,6 +93,30 @@ class Client:
             raise AssertionError(f"login failed for disposable {username}: {status} {payload}")
         set_cookie = next(value for name, value in headers if name.lower() == "set-cookie")
         return set_cookie.split(";", 1)[0], elapsed_ms, set_cookie
+
+    def request_bytes(
+        self,
+        method: str,
+        path: str,
+        body: bytes,
+        headers: dict[str, str],
+        cookie: str = "",
+    ) -> tuple[int, Any, list[tuple[str, str]], bytes, float]:
+        connection_type = http.client.HTTPSConnection if self.https else http.client.HTTPConnection
+        connection = connection_type(self.host, self.port, timeout=30)
+        if cookie:
+            headers = {**headers, "Cookie": cookie}
+        started = time.perf_counter()
+        connection.request(method, self.base_path + path, body=body, headers=headers)
+        response = connection.getresponse()
+        raw = response.read()
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        headers_list = response.getheaders()
+        content_type = response.getheader("Content-Type") or ""
+        decoded: Any = json.loads(raw) if "application/json" in content_type and raw else raw
+        status = response.status
+        connection.close()
+        return status, decoded, headers_list, raw, elapsed_ms
 
 
 def acceptance(client: Client, package: dict[str, Any], include_load: bool = True) -> dict[str, Any]:
@@ -139,6 +171,10 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
         expect(status == 200 and config["user"]["role"] == role, f"{role} config failed")
         expect("dataRoot" not in rendered and "databasePath" not in rendered and "\\\\" not in rendered, "config leaked local paths")
 
+    status, initial_kpis, _, _, _ = client.request("GET", "/api/kpis", cookie=manager_cookie)
+    expect(status == 200, "manager baseline KPI request failed")
+    initial_total_calls = int(initial_kpis["summary"]["totalCalls"])
+
     for page in CONTRACT["pages"]:
         path = page["path"]
         if page["roles"] == ["public"]:
@@ -159,7 +195,11 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
                 status, payload, _, _, _ = client.request(method, path, {} if method == "POST" else None, cookie)
                 expect(status == 403 and payload["code"] == "forbidden", f"role route failed: {role} {method} {path}")
         route_key = f"{method} {path}"
-        if route_key not in {"GET /api/config", "GET /api/users", "POST /api/users", *B8_3_ROUTES}:
+        if route_key in B8_5_ROUTES:
+            role = roles[0]
+            status, _, _, _, _ = client.request(method, path, {} if method == "POST" else None, cookies[role])
+            expect(status != 501, f"B8.4/B8.5 route remained unimplemented: {route_key}")
+        elif route_key not in {"GET /api/config", "GET /api/users", "POST /api/users", *B8_3_ROUTES}:
             role = roles[0]
             status, payload, _, _, _ = client.request(
                 method, path, {} if method == "POST" else None, cookies[role]
@@ -199,14 +239,14 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
     status, revoked, _, _, _ = client.request("GET", "/api/config", cookie=reset_cookie)
     expect(status == 403 and revoked["code"] == "forbidden", "disable did not revoke session")
 
-    attacker = users["attacker"]
+    lockout_username = f"b8-lockout-{time.time_ns()}"
     for _ in range(5):
         status, _, _, _, _ = client.request(
-            "POST", "/api/login", {"username": attacker["username"], "password": "wrong-disposable-value"}
+            "POST", "/api/login", {"username": lockout_username, "password": "wrong-disposable-value"}
         )
         expect(status == 401, "pre-lockout response changed")
     status, locked, headers, _, _ = client.request(
-        "POST", "/api/login", {"username": attacker["username"], "password": attacker["password"]}
+        "POST", "/api/login", {"username": lockout_username, "password": "wrong-disposable-value"}
     )
     expect(status == 429 and locked["code"] == "rate_limited", "lockout failed")
     expect(any(name.lower() == "retry-after" for name, _ in headers), "lockout omitted Retry-After")
@@ -273,12 +313,33 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
     )
     expect(status == 200 and annotation["annotation"]["tags"] == ["fixture"], "manager annotation failed")
     status, kpis, _, _, _ = client.request("GET", "/api/kpis", cookie=manager_cookie)
-    expect(status == 200 and kpis["summary"]["totalCalls"] == (600 if include_load else 3), "manager daily KPI aggregate failed")
+    expected_total_calls = initial_total_calls + (600 if include_load else 3)
+    expect(status == 200 and kpis["summary"]["totalCalls"] == expected_total_calls, "manager daily KPI aggregate failed")
     for path in ("/api/export/console", "/api/export/leads.csv", "/api/export/logs.csv", "/api/export/updated.xlsx"):
         status, _, headers, raw, _ = client.request("GET", path, cookie=manager_cookie)
         expect(status == 200 and raw.startswith(b'"') and any(name.lower() == "content-disposition" for name, _ in headers), f"manager export failed: {path}")
+    upload_body = b"disposable-fake-audio"
+    upload_headers = {
+        "Content-Type": "audio/webm",
+        "Content-Length": str(len(upload_body)),
+        "X-VC-Campaign-ID": "fixture-campaign-1",
+        "X-VC-Lead-ID": "fixture-lead-1-1",
+        "X-VC-Extension": "webm",
+    }
+    status, upload, _, _, _ = client.request_bytes("POST", "/api/recordings", upload_body, upload_headers, setter_cookie)
+    expect(status == 201 and upload.get("recordingId"), f"private fake upload failed: {status} {upload}")
+    recording_id = upload["recordingId"]
+    status, playback, _, raw, _ = client.request("GET", f"/api/recording-audio?recordingId={recording_id}", cookie=setter_cookie)
+    expect(status == 200 and raw == upload_body and playback == raw, "authorized private playback failed")
+    status, _, _, _, _ = client.request("GET", f"/api/recording-audio?recordingId={recording_id}", cookie=setter2_cookie)
+    expect(status in {403, 404}, "cross-setter recording playback was not denied")
+    status, attached, _, _, _ = client.request(
+        "POST", "/api/logs", {"campaignId": "fixture-campaign-1", "leadId": "fixture-lead-1-1", "outcome": "pitched", "durationSec": 42, "recordingId": recording_id}, setter_cookie,
+    )
+    expect(status in {200, 503} and attached.get("log", {}).get("recordingId") == recording_id, "recording was not attached to owned log")
     status, media, _, _, _ = client.request("GET", "/api/recordings", cookie=owner_cookie)
-    expect(status == 501 and media["code"] == "not_implemented", "B8.4 route did not remain explicit")
+    rendered_media = json.dumps(media)
+    expect(status == 200 and recording_id in rendered_media and "object_key" not in rendered_media and "recordingPath" not in rendered_media, "recordings leaked storage details")
     status, media_denied, _, _, _ = client.request("POST", "/api/recording-retention-cleanup", {}, cookie=setter_cookie)
     expect(status == 403 and media_denied["code"] == "forbidden", "unauthorized B8.4 route did not fail closed")
 

@@ -114,8 +114,8 @@ function logMatchesFilters(log) {
 
   if (logsEls.outcome.value && log.outcome !== logsEls.outcome.value) return false;
   if (logsEls.sheet.value && log.sheetName !== logsEls.sheet.value) return false;
-  if (logsEls.recording.value === "yes" && !log.recordingPath) return false;
-  if (logsEls.recording.value === "no" && log.recordingPath) return false;
+  if (logsEls.recording.value === "yes" && !log.recordingId) return false;
+  if (logsEls.recording.value === "no" && log.recordingId) return false;
   if (logsEls.queue.value && log.recyclingQueue?.key !== logsEls.queue.value) return false;
   if (logsEls.qa.value === "unreviewed" && log.qaStatus) return false;
   if (logsEls.qa.value && logsEls.qa.value !== "unreviewed" && log.qaStatus !== logsEls.qa.value) return false;
@@ -246,7 +246,7 @@ function td(text, className = "") {
 
 function recordingTd(log) {
   const cell = document.createElement("td");
-  if (!log.recordingPath) {
+  if (!log.recordingId) {
     cell.textContent = "-";
     return cell;
   }
@@ -257,7 +257,7 @@ function recordingTd(log) {
   button.addEventListener("click", (event) => {
     event.stopPropagation();
     if (isSetter()) window.location.href = "/recordings";
-    else openRecording(log.recordingPath);
+    else openRecording(log.recordingId);
   });
   cell.append(button);
   return cell;
@@ -321,12 +321,12 @@ function renderHistory() {
       followUp.textContent = [callbackCopy, meetingCopy].filter(Boolean).join(" · ");
       item.append(followUp);
     }
-    if (log.recordingPath) {
+    if (log.recordingId) {
       const recording = document.createElement("button");
       recording.type = "button";
       recording.className = "mini-recording-btn";
       recording.textContent = isSetter() ? "View recording" : "Open recording";
-      recording.addEventListener("click", () => openRecording(log.recordingPath));
+      recording.addEventListener("click", () => openRecording(log.recordingId));
       item.append(recording);
     }
     fragment.append(item);
@@ -334,19 +334,12 @@ function renderHistory() {
   logsEls.historyList.replaceChildren(fragment);
 }
 
-async function openRecording(path) {
+async function openRecording(recordingId) {
   if (isSetter()) {
     window.location.href = "/recordings";
     return;
   }
-  try {
-    await api("/api/open-recording", {
-      method: "POST",
-      body: JSON.stringify({ path }),
-    });
-  } catch (error) {
-    logsEls.subtitle.textContent = error.message;
-  }
+  if (recordingId) window.open(`/api/recording-audio?recordingId=${encodeURIComponent(recordingId)}`, "_blank", "noopener");
 }
 
 function render() {

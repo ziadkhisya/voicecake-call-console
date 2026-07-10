@@ -559,12 +559,12 @@ function historyCard(log) {
       .join(" · ");
     item.append(follow);
   }
-  if (log.recordingPath) {
+  if (log.recordingId) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "mini-recording-btn";
     button.textContent = "Open recording";
-    button.addEventListener("click", () => openRecording(log.recordingPath));
+    button.addEventListener("click", () => openRecording(log.recordingId));
     item.append(button);
   }
   return item;
@@ -736,15 +736,8 @@ function applyInitialQuery() {
   crmState.selectedId = leadId;
 }
 
-async function openRecording(path) {
-  try {
-    await api("/api/open-recording", {
-      method: "POST",
-      body: JSON.stringify({ path }),
-    });
-  } catch (error) {
-    crmEls.subtitle.textContent = error.message;
-  }
+async function openRecording(recordingId) {
+  if (recordingId) window.open(`/api/recording-audio?recordingId=${encodeURIComponent(recordingId)}`, "_blank", "noopener");
 }
 
 async function ensureLeadDetail(leadId) {

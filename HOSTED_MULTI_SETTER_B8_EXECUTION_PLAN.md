@@ -1,7 +1,7 @@
 # VoiceCake B8 Cloud-Native Execution Plan
 
 Date: 2026-07-10
-Status: B8.3 relational workflow complete in disposable staging. B8.4 media storage is next.
+Status: B8.4/B8.5 complete in disposable staging. B8.6 migration and canary is next.
 
 B8.0 evidence: [HOSTED_MULTI_SETTER_B8_BASELINE.md](HOSTED_MULTI_SETTER_B8_BASELINE.md).
 
@@ -415,7 +415,7 @@ mutation deltas.
 Acceptance: three concurrent fake setters remain isolated; manager/owner totals
 reconcile; 600-call load fits model; desktop/narrow UI passes.
 
-Status: complete on disposable staging. B8.4 remains explicitly unimplemented.
+Status: complete on disposable staging. B8.4/B8.5 now extend this baseline; B8.6 remains next.
 
 ### B8.4 - R2, Queue, Retention
 
@@ -426,6 +426,9 @@ Acceptance: remote real fake upload/playback/denial pass; interrupted upload
 cannot fabricate metadata; pending transcript protects audio; cleanup preserves
 log/transcript; fake objects removed.
 
+Status: complete on disposable staging. See
+[B8.4/B8.5 implementation note](HOSTED_MULTI_SETTER_B8_4_B8_5_IMPLEMENTATION.md).
+
 ### B8.5 - Transcription And Sheets
 
 Add Workers AI, Groq overflow, usage accounting, deferred requeue, incremental
@@ -433,6 +436,8 @@ Sheets sync, secret installation, and failure dashboards.
 
 Acceptance: each provider handles fake audio; quota defers safely; Sheets is
 idempotent; no secret leaks; measured three-setter minutes fit or cutover denied.
+
+Status: complete on disposable staging. B8.6 migration and canary is next.
 
 ### B8.6 - Migration And Canary
 

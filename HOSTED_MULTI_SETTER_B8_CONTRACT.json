@@ -328,7 +328,10 @@
         "setter"
       ],
       "uiConsumers": [
-        "app.js"
+        "app.js",
+        "leads.js",
+        "logs.js",
+        "recordings.js"
       ]
     },
     {
@@ -557,10 +560,7 @@
       "roles": [
         "owner"
       ],
-      "uiConsumers": [
-        "app.js",
-        "recordings.js"
-      ]
+      "uiConsumers": []
     },
     {
       "method": "POST",
@@ -568,12 +568,7 @@
       "roles": [
         "owner"
       ],
-      "uiConsumers": [
-        "app.js",
-        "leads.js",
-        "logs.js",
-        "recordings.js"
-      ]
+      "uiConsumers": []
     },
     {
       "method": "POST",

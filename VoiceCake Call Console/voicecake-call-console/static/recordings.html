@@ -55,9 +55,6 @@
             <p id="recordingsSubtitle">Loading recordings</p>
           </div>
         </div>
-        <div class="top-actions" data-vc-roles="owner">
-          <button id="recordingsOpenFolderBtn" class="ghost-btn" type="button">Open Folder</button>
-        </div>
       </header>
 
       <section class="recordings-layout">
@@ -130,52 +127,8 @@
               <input id="autoTranscribeToggle" type="checkbox" />
               <span>Auto-transcribe recorded calls</span>
             </label>
-            <label class="check-row">
-              <input id="transcribeAllRecordingsToggle" type="checkbox" />
-              <span>Include every recording with audio</span>
-            </label>
-            <label class="field">
-              <span>Provider</span>
-              <select id="transcriptionProviderSelect">
-                <option value="groq">Groq first</option>
-                <option value="local">Local only</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Groq model</span>
-              <select id="groqModelSelect">
-                <option value="whisper-large-v3-turbo">Whisper Large v3 Turbo</option>
-                <option value="whisper-large-v3">Whisper Large v3</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Groq key 1</span>
-              <input id="groqKeyOneInput" type="password" placeholder="Saved key stays active" autocomplete="off" />
-            </label>
-            <label class="field">
-              <span>Groq key 2</span>
-              <input id="groqKeyTwoInput" type="password" placeholder="Optional backup key" autocomplete="off" />
-            </label>
-            <div class="date-grid">
-              <label class="field">
-                <span>Minimum seconds</span>
-                <input id="transcriptionMinDurationInput" type="number" min="0" step="5" />
-              </label>
-              <label class="field">
-                <span>Local model</span>
-                <select id="localModelSelect">
-                  <option value="large-v3">Large v3</option>
-                  <option value="large-v3-turbo">Large v3 Turbo</option>
-                  <option value="medium.en">Medium.en</option>
-                </select>
-              </label>
-            </div>
-            <label class="check-row">
-              <input id="localFallbackToggle" type="checkbox" />
-              <span>Use local fallback if Groq fails</span>
-            </label>
             <button id="saveTranscriptionSettingsBtn" class="secondary-btn" type="button">Save Transcription</button>
-            <p id="transcriptionSettingsStatus" class="settings-status">Keys stay on this PC. Audio retention waits for a successful transcript and owner cleanup review.</p>
+            <p id="transcriptionSettingsStatus" class="settings-status">Managed Worker transcription uses private provider bindings. Audio retention waits for a successful transcript and owner cleanup review.</p>
           </section>
         </aside>
 
@@ -248,8 +201,7 @@
             <button id="forward10Btn" class="secondary-btn" type="button">+10s</button>
           </div>
           <div class="player-actions">
-            <button id="openSelectedRecordingBtn" class="ghost-btn" type="button" data-vc-roles="owner">Open File</button>
-            <button id="openSelectedFolderBtn" class="ghost-btn" type="button" data-vc-roles="owner">Open Folder</button>
+            <button id="openSelectedRecordingBtn" class="ghost-btn" type="button">Open Audio</button>
             <button id="openRecordingLeadBtn" class="ghost-btn" type="button" data-vc-roles="owner,manager">Open Lead</button>
             <button id="callRecordingLeadBtn" class="ghost-btn" type="button">Call Lead</button>
           </div>

@@ -4,7 +4,6 @@ const recordingsState = {
   user: null,
   recordings: [],
   filtered: [],
-  recordingsDir: "",
   selectedId: "",
   selectedForCleanup: new Set(),
   retentionCleanupReport: null,
@@ -35,7 +34,6 @@ const recordingsEls = {
   review: document.querySelector("#recordingReviewFilter"),
   transcriptFilter: document.querySelector("#recordingTranscriptFilter"),
   clear: document.querySelector("#clearRecordingFiltersBtn"),
-  openFolder: document.querySelector("#recordingsOpenFolderBtn"),
   visibleCount: document.querySelector("#recordingsVisibleCount"),
   linkedCount: document.querySelector("#recordingsLinkedCount"),
   totalSize: document.querySelector("#recordingsTotalSize"),
@@ -59,7 +57,6 @@ const recordingsEls = {
   forward5: document.querySelector("#forward5Btn"),
   forward10: document.querySelector("#forward10Btn"),
   openSelected: document.querySelector("#openSelectedRecordingBtn"),
-  openSelectedFolder: document.querySelector("#openSelectedFolderBtn"),
   openLead: document.querySelector("#openRecordingLeadBtn"),
   callLead: document.querySelector("#callRecordingLeadBtn"),
   reviewStatus: document.querySelector("#recordingReviewStatus"),
@@ -67,14 +64,6 @@ const recordingsEls = {
   saveReview: document.querySelector("#saveRecordingReviewBtn"),
   notes: document.querySelector("#playerNotes"),
   autoTranscribe: document.querySelector("#autoTranscribeToggle"),
-  transcribeAllRecordings: document.querySelector("#transcribeAllRecordingsToggle"),
-  provider: document.querySelector("#transcriptionProviderSelect"),
-  groqModel: document.querySelector("#groqModelSelect"),
-  groqKeyOne: document.querySelector("#groqKeyOneInput"),
-  groqKeyTwo: document.querySelector("#groqKeyTwoInput"),
-  minDuration: document.querySelector("#transcriptionMinDurationInput"),
-  localModel: document.querySelector("#localModelSelect"),
-  localFallback: document.querySelector("#localFallbackToggle"),
   saveTranscriptionSettings: document.querySelector("#saveTranscriptionSettingsBtn"),
   transcriptionSettingsStatus: document.querySelector("#transcriptionSettingsStatus"),
   transcriptStatus: document.querySelector("#transcriptStatus"),
@@ -120,7 +109,6 @@ function matchesFilters(recording) {
       recording.outcomeLabel,
       recording.sheetName,
       recording.recordingFile,
-      isSetter() ? "" : recording.recordingPath,
     ]
       .join(" ")
       .toLowerCase();
@@ -364,7 +352,7 @@ function renderTranscript(recording) {
 }
 
 function setPlayerDisabled(disabled) {
-  [recordingsEls.back10, recordingsEls.back5, recordingsEls.forward5, recordingsEls.forward10, recordingsEls.openSelected, recordingsEls.openSelectedFolder, recordingsEls.openLead, recordingsEls.callLead, recordingsEls.saveReview, recordingsEls.transcribeNow, recordingsEls.retryTranscript, recordingsEls.downloadTranscriptTxt, recordingsEls.downloadTranscriptJson, recordingsEls.keepRecording].forEach(
+  [recordingsEls.back10, recordingsEls.back5, recordingsEls.forward5, recordingsEls.forward10, recordingsEls.openSelected, recordingsEls.openLead, recordingsEls.callLead, recordingsEls.saveReview, recordingsEls.transcribeNow, recordingsEls.retryTranscript, recordingsEls.downloadTranscriptTxt, recordingsEls.downloadTranscriptJson, recordingsEls.keepRecording].forEach(
     (button) => {
       button.disabled = disabled;
     },
@@ -422,55 +410,24 @@ function skipAudio(seconds) {
   recordingsEls.audio.currentTime = Math.max(0, recordingsEls.audio.currentTime + seconds);
 }
 
-async function openRecording(path) {
-  if (!isOwner()) return;
-  await api("/api/open-recording", {
-    method: "POST",
-    body: JSON.stringify({ path }),
-  });
-}
-
-async function openFolder(path) {
-  if (!isOwner()) return;
-  await api("/api/open-folder", {
-    method: "POST",
-    body: JSON.stringify({ path }),
-  });
+async function openRecording(recordingId) {
+  if (recordingId) window.open(`/api/recording-audio?recordingId=${encodeURIComponent(recordingId)}`, "_blank", "noopener");
 }
 
 function applyTranscriptionSettings(settings) {
   recordingsState.transcriptionSettings = settings || {};
   recordingsEls.autoTranscribe.checked = Boolean(settings?.autoTranscribe);
-  recordingsEls.transcribeAllRecordings.checked = Boolean(settings?.transcribeAllRecordings);
-  recordingsEls.provider.value = settings?.provider || "groq";
-  recordingsEls.groqModel.value = settings?.groqModel || "whisper-large-v3-turbo";
-  recordingsEls.minDuration.value = settings?.minDurationSec ?? 40;
-  recordingsEls.localModel.value = settings?.localModel || "large-v3";
-  recordingsEls.localFallback.checked = Boolean(settings?.useLocalFallback);
-  const keyCount = Number(settings?.groqKeyCount || 0);
-  recordingsEls.groqKeyOne.placeholder = keyCount >= 1 ? "Saved key 1 active" : "Paste Groq key";
-  recordingsEls.groqKeyTwo.placeholder = keyCount >= 2 ? "Saved key 2 active" : "Optional backup key";
 }
 
 async function saveTranscriptionSettings() {
   recordingsEls.transcriptionSettingsStatus.textContent = "Saving transcription settings...";
-  const keys = [recordingsEls.groqKeyOne.value.trim(), recordingsEls.groqKeyTwo.value.trim()].filter(Boolean);
   const body = {
     autoTranscribe: recordingsEls.autoTranscribe.checked,
-    transcribeAllRecordings: recordingsEls.transcribeAllRecordings.checked,
-    provider: recordingsEls.provider.value,
-    groqModel: recordingsEls.groqModel.value,
-    minDurationSec: Number(recordingsEls.minDuration.value) || 0,
-    localModel: recordingsEls.localModel.value,
-    useLocalFallback: recordingsEls.localFallback.checked,
   };
-  if (keys.length) body.groqApiKeys = keys;
   const payload = await api("/api/transcription-settings", {
     method: "POST",
     body: JSON.stringify(body),
   });
-  recordingsEls.groqKeyOne.value = "";
-  recordingsEls.groqKeyTwo.value = "";
   applyTranscriptionSettings(payload.settings);
   recordingsEls.transcriptionSettingsStatus.textContent = "Transcription settings saved.";
 }
@@ -482,7 +439,6 @@ async function queueTranscript(recording, force = true) {
     method: "POST",
     body: JSON.stringify({
       recordingId: recording.id,
-      recordingPath: recording.recordingPath,
       force,
     }),
   });
@@ -509,10 +465,7 @@ async function deleteSelectedRecordings() {
     method: "POST",
     body: JSON.stringify({
       confirm: true,
-      items: selected.map((recording) => ({
-        id: recording.id,
-        recordingPath: recording.recordingPath,
-      })),
+      recordingIds: selected.map((recording) => recording.id),
     }),
   });
   selected.forEach((recording) => recordingsState.selectedForCleanup.delete(recording.id));
@@ -582,14 +535,9 @@ function bindEvents() {
   recordingsEls.runRetentionCleanup.addEventListener("click", () => {
     runRetentionCleanup().catch((error) => (recordingsEls.retentionCleanupStatus.textContent = error.message));
   });
-  recordingsEls.openFolder.addEventListener("click", () => openFolder(recordingsState.recordingsDir).catch((error) => (recordingsEls.subtitle.textContent = error.message)));
   recordingsEls.openSelected.addEventListener("click", () => {
     const recording = selectedRecording();
-    if (recording) openRecording(recording.recordingPath).catch((error) => (recordingsEls.subtitle.textContent = error.message));
-  });
-  recordingsEls.openSelectedFolder.addEventListener("click", () => {
-    const recording = selectedRecording();
-    if (recording) openFolder(recording.recordingPath).catch((error) => (recordingsEls.subtitle.textContent = error.message));
+    if (recording) openRecording(recording.id).catch((error) => (recordingsEls.subtitle.textContent = error.message));
   });
   recordingsEls.openLead.addEventListener("click", () => {
     const recording = selectedRecording();
@@ -655,7 +603,6 @@ async function loadRecordings({ keepSelection = false } = {}) {
   const payload = await api("/api/recordings");
   const previous = recordingsState.selectedId;
   recordingsState.recordings = payload.recordings || [];
-  recordingsState.recordingsDir = isOwner() ? payload.recordingsDir || "" : "";
   if (isOwner()) applyTranscriptionSettings(payload.transcriptionSettings || {});
   if (keepSelection && previous) recordingsState.selectedId = previous;
   populateFilters();
