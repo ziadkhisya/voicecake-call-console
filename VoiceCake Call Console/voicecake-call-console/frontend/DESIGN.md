@@ -43,9 +43,10 @@ Library roles:
 
 - Coss UI: tokens, primitive anatomy, density, states, borders, shadows, and interaction language.
 - shadcn: registry transport and source ownership; not a second visual system.
-- Kibo UI or ReUI: optional complex behavior when Coss lacks a component. Import only the needed component, then restyle it to this contract.
+- Kibo UI or ReUI: installed sources for complex behavior when Coss lacks a component. Import only the needed component, then restyle it to this contract.
 - ECharts: existing chart engine. Tremor may inform dashboard composition but does not add a second chart runtime by default.
-- Basecn: fallback Base UI implementation reference only.
+- Tremor Raw: installed chart/component source toolkit; ECharts remains production chart engine until a page contract explicitly changes it.
+- Basecn: installed fallback Base UI registry; use when Coss lacks a suitable primitive.
 
 # Colors
 
