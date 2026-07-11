@@ -6276,10 +6276,12 @@ def google_sheets_column_name(index: int) -> str:
 
 
 def write_google_sheet_tables(service: Any, spreadsheet_id: str, tables: dict[str, list[list[Any]]]) -> None:
-    ensure_google_sheet_tabs(service, spreadsheet_id, list(tables.keys()))
+    grid_sizes = ensure_google_sheet_tabs(service, spreadsheet_id, list(tables.keys()))
     for title, values in tables.items():
         safe_values = google_sheets_safe_values(values or [["No data"]])
         existing_rows = google_sheet_existing_row_count(service, spreadsheet_id, title)
+        max_width = max((len(row) for row in safe_values), default=1)
+        grid_columns = max(max_width, safe_int(grid_sizes.get(title, {}).get("columnCount"), max_width))
         service.spreadsheets().values().update(
             spreadsheetId=spreadsheet_id,
             range=google_sheets_range(title, "A1"),
@@ -6291,14 +6293,19 @@ def write_google_sheet_tables(service: Any, spreadsheet_id: str, tables: dict[st
             first_extra_row = len(safe_values) + 1
             service.spreadsheets().values().clear(
                 spreadsheetId=spreadsheet_id,
-                range=google_sheets_range(title, f"A{first_extra_row}:ZZ"),
+                range=google_sheets_range(
+                    title,
+                    f"A{first_extra_row}:{google_sheets_column_name(max_width)}{existing_rows + 1}",
+                ),
             ).execute()
-        max_width = max((len(row) for row in safe_values), default=1)
-        if max_width < 702:
+        if max_width < grid_columns:
             first_extra_col = google_sheets_column_name(max_width + 1)
             service.spreadsheets().values().clear(
                 spreadsheetId=spreadsheet_id,
-                range=google_sheets_range(title, f"{first_extra_col}1:ZZ{len(safe_values)}"),
+                range=google_sheets_range(
+                    title,
+                    f"{first_extra_col}1:{google_sheets_column_name(grid_columns)}{max(len(safe_values), existing_rows + 1)}",
+                ),
             ).execute()
 
 
@@ -6381,10 +6388,10 @@ def build_google_sheets_service(settings: dict[str, Any]) -> Any:
     return google_api_build("sheets", "v4", credentials=credentials, cache_discovery=False)
 
 
-def ensure_google_sheet_tabs(service: Any, spreadsheet_id: str, titles: list[str]) -> None:
+def ensure_google_sheet_tabs(service: Any, spreadsheet_id: str, titles: list[str]) -> dict[str, dict[str, int]]:
     metadata = service.spreadsheets().get(
         spreadsheetId=spreadsheet_id,
-        fields="sheets.properties.title",
+        fields="sheets.properties(title,gridProperties(rowCount,columnCount))",
     ).execute()
     existing = {str(sheet.get("properties", {}).get("title") or "") for sheet in metadata.get("sheets", [])}
     requests_payload = [
@@ -6397,6 +6404,16 @@ def ensure_google_sheet_tabs(service: Any, spreadsheet_id: str, titles: list[str
             spreadsheetId=spreadsheet_id,
             body={"requests": requests_payload},
         ).execute()
+        metadata = service.spreadsheets().get(
+            spreadsheetId=spreadsheet_id,
+            fields="sheets.properties(title,gridProperties(rowCount,columnCount))",
+        ).execute()
+    return {
+        str(sheet.get("properties", {}).get("title") or ""): dict(
+            sheet.get("properties", {}).get("gridProperties") or {}
+        )
+        for sheet in metadata.get("sheets", [])
+    }
 
 
 def record_google_sheets_sync_error(message: str) -> dict[str, Any]:
