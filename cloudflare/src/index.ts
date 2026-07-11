@@ -2083,12 +2083,27 @@ async function sheetsStatus(env: Env) {
        WHERE sr.synced_at IS NULL OR sr.synced_at = '' OR (tj.status = 'done' AND tj.sheets_synced_at = '')`,
     ).first<WorkflowRow>(),
   ]);
+  const cursor = (state.results || []).map((row) => ({
+    stream: text(row.stream),
+    nextRow: count(row.next_row),
+    lastSyncedAt: text(row.last_synced_at),
+    lastSafeErrorCode: text(row.last_safe_error_code),
+  }));
+  const credentialConfigured = Boolean(env.GOOGLE_SERVICE_ACCOUNT_JSON);
+  const syncEnabled = enabled !== "0";
   return {
     configured: Boolean(spreadsheetId),
-    enabled: enabled !== "0",
-    credentialConfigured: Boolean(env.GOOGLE_SERVICE_ACCOUNT_JSON),
+    enabled: syncEnabled,
+    credentialConfigured,
+    dependenciesAvailable: true,
+    credentialsPresent: credentialConfigured,
+    ready: Boolean(spreadsheetId) && credentialConfigured && syncEnabled,
+    autoSyncMinutes: syncEnabled ? 15 : 0,
+    lastSyncAt: cursor.reduce((latest, row) => row.lastSyncedAt > latest ? row.lastSyncedAt : latest, ""),
+    lastError: cursor.find((row) => row.lastSafeErrorCode)?.lastSafeErrorCode || "",
+    credentialsPath: "Cloudflare Worker secret GOOGLE_SERVICE_ACCOUNT_JSON",
     pendingRows: count(pending?.count),
-    cursor: (state.results || []).map((row) => ({ stream: text(row.stream), nextRow: count(row.next_row), lastSyncedAt: text(row.last_synced_at), lastSafeErrorCode: text(row.last_safe_error_code) })),
+    cursor,
   };
 }
 

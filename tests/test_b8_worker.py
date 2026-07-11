@@ -172,6 +172,14 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
         expect(status == 200 and config["user"]["role"] == role, f"{role} config failed")
         expect("dataRoot" not in rendered and "databasePath" not in rendered and "\\\\" not in rendered, "config leaked local paths")
 
+    status, sheets_status, _, _, _ = client.request("GET", "/api/google-sheets-sync", cookie=owner_cookie)
+    expect(status == 200 and sheets_status["dependenciesAvailable"] is True, "hosted Sheets status mimicked local dependencies")
+    expect(
+        sheets_status["ready"]
+        == (sheets_status["configured"] and sheets_status["credentialsPresent"] and sheets_status["enabled"]),
+        "hosted Sheets readiness contract drifted from shared UI",
+    )
+
     status, initial_kpis, _, _, _ = client.request("GET", "/api/kpis", cookie=manager_cookie)
     expect(status == 200, "manager baseline KPI request failed")
     initial_total_calls = int(initial_kpis["summary"]["totalCalls"])
