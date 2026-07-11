@@ -98,12 +98,12 @@ export function AppShell() {
           </div>
           <nav className="vc-nav" aria-label="Main navigation">
             <span>Main menu</span>
-            {visibleNav.map(({ label, href, icon: Icon }) => (
-              <a key={href} href={`${LEGACY_ORIGIN}${href}`} title={label} aria-label={label} data-label={label}>
-                <span className="vc-nav-icon"><Icon /></span>
-                <span className="vc-nav-label">{label}</span>
-              </a>
-            ))}
+            {visibleNav.map(({ label, href, icon: Icon }) => {
+              const content = <><span className="vc-nav-icon"><Icon /></span><span className="vc-nav-label">{label}</span></>
+              return href === "/leads"
+                ? <NavLink key={href} to={href} title={label} aria-label={label} data-label={label}>{content}</NavLink>
+                : <a key={href} href={`${LEGACY_ORIGIN}${href}`} title={label} aria-label={label} data-label={label}>{content}</a>
+            })}
             {canManageUsers ? (
               <NavLink to="/users" title="Users" aria-label="Users" data-label="Users">
                 <span className="vc-nav-icon"><Users /></span>
