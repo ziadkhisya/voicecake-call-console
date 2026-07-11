@@ -100,7 +100,7 @@ export function AppShell() {
             <span>Main menu</span>
             {visibleNav.map(({ label, href, icon: Icon }) => {
               const content = <><span className="vc-nav-icon"><Icon /></span><span className="vc-nav-label">{label}</span></>
-              return href === "/leads" || href === "/campaigns"
+              return ["/leads", "/campaigns", "/kpis", "/logs", "/recordings"].includes(href)
                 ? <NavLink key={href} to={href} title={label} aria-label={label} data-label={label}>{content}</NavLink>
                 : <a key={href} href={`${LEGACY_ORIGIN}${href}`} title={label} aria-label={label} data-label={label}>{content}</a>
             })}

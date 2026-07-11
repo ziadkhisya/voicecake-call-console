@@ -5,7 +5,10 @@ import { LoginPage } from "@/features/auth/login-page"
 import { ProtectedRoute, RequireRole } from "@/features/auth/auth"
 import { CampaignsPage } from "@/features/campaigns/campaigns-page"
 import { LeadsPage } from "@/features/leads/leads-page"
+import { LogsPage } from "@/features/logs/logs-page"
 import { MigrationReadyPage } from "@/features/migration/migration-ready-page"
+import { KpisPage } from "@/features/kpis/kpis-page"
+import { RecordingsPage } from "@/features/recordings/recordings-page"
 import { UsersPage } from "@/features/users/users-page"
 
 export function AppRouter() {
@@ -20,12 +23,12 @@ export function AppRouter() {
             <Route element={<RequireRole roles={["owner", "manager"]} />}>
               <Route path="/campaigns" element={<CampaignsPage />} />
             </Route>
-            <Route path="/kpis" element={<MigrationReadyPage />} />
+            <Route path="/kpis" element={<KpisPage />} />
             <Route element={<RequireRole roles={["owner", "director", "manager"]} />}>
               <Route path="/leads" element={<LeadsPage />} />
             </Route>
-            <Route path="/logs" element={<MigrationReadyPage />} />
-            <Route path="/recordings" element={<MigrationReadyPage />} />
+            <Route path="/logs" element={<LogsPage />} />
+            <Route path="/recordings" element={<RecordingsPage />} />
             <Route element={<RequireRole roles={["owner"]} />}>
               <Route path="/users" element={<UsersPage />} />
             </Route>
