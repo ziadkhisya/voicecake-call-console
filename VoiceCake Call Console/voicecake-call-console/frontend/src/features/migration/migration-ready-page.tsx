@@ -14,11 +14,9 @@ export function MigrationReadyPage() {
         <p className="mt-3 max-w-prose text-sm leading-6 text-muted-foreground">
           This route remains on the legacy frontend until its migration batch. Authentication, shared shell, and Users are available in React; legacy production routes remain unchanged.
         </p>
-        <Button className="mt-6" asChild>
-          <a href="http://127.0.0.1:8765/">
-            Open current console
-            <ArrowUpRight data-icon="inline-end" aria-hidden="true" />
-          </a>
+        <Button className="mt-6" render={<a href="http://127.0.0.1:8765/" />}>
+          Open current console
+          <ArrowUpRight data-icon="inline-end" aria-hidden="true" />
         </Button>
       </section>
     </main>
