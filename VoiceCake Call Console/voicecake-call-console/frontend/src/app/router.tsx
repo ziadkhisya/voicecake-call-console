@@ -1,13 +1,31 @@
 import { Navigate, Route, BrowserRouter, Routes } from "react-router-dom"
 
+import { AppShell } from "@/components/product/app-shell"
+import { LoginPage } from "@/features/auth/login-page"
+import { ProtectedRoute, RequireRole } from "@/features/auth/auth"
 import { MigrationReadyPage } from "@/features/migration/migration-ready-page"
+import { UsersPage } from "@/features/users/users-page"
 
 export function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/migration" element={<MigrationReadyPage />} />
-        <Route path="*" element={<Navigate to="/migration" replace />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route element={<ProtectedRoute />}>
+          <Route element={<AppShell />}>
+            <Route path="/" element={<MigrationReadyPage />} />
+            <Route path="/migration" element={<MigrationReadyPage />} />
+            <Route path="/campaigns" element={<MigrationReadyPage />} />
+            <Route path="/kpis" element={<MigrationReadyPage />} />
+            <Route path="/leads" element={<MigrationReadyPage />} />
+            <Route path="/logs" element={<MigrationReadyPage />} />
+            <Route path="/recordings" element={<MigrationReadyPage />} />
+            <Route element={<RequireRole roles={["owner"]} />}>
+              <Route path="/users" element={<UsersPage />} />
+            </Route>
+          </Route>
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   )

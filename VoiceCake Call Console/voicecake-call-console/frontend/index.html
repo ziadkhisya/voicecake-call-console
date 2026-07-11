@@ -4,6 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>VoiceCake Call Console</title>
+    <script>
+      (() => {
+        try {
+          const theme = localStorage.getItem("voicecake.theme") === "dark" ? "dark" : "light"
+          document.documentElement.dataset.vcTheme = theme
+          document.documentElement.classList.toggle("dark", theme === "dark")
+          document.documentElement.classList.add("vc-nav-collapsed")
+        } catch (_) {
+          document.documentElement.dataset.vcTheme = "light"
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>
