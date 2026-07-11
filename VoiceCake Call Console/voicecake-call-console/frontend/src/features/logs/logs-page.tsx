@@ -17,7 +17,7 @@ type LogsPayload = { logs?: Log[]; outcomes?: Record<string, string> }
 type Filters = { search: string; outcome: string; sheet: string; from: string; to: string; recording: string; queue: string; qa: string }
 const emptyFilters: Filters = { search: "", outcome: "", sheet: "", from: "", to: "", recording: "", queue: "", qa: "" }
 const noResponse = new Set(["no_answer", "voicemail", "busy"])
-const LEGACY_ORIGIN = "http://127.0.0.1:8765"
+const LEGACY_ORIGIN = ""
 
 function parseDate(value?: string) { const date = value ? new Date(value) : null; return date && !Number.isNaN(date.getTime()) ? date : null }
 function formatDateTime(value?: string) { const date = parseDate(value); return date ? new Intl.DateTimeFormat(undefined, { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(date) : "-" }

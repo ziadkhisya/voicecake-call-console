@@ -17,7 +17,7 @@ type RecordingsPayload = { recordings?: Recording[]; transcriptionSettings?: { a
 type Filters = { search: string; outcome: string; sheet: string; from: string; to: string; source: string; review: string; transcript: string }
 const emptyFilters: Filters = { search: "", outcome: "", sheet: "", from: "", to: "", source: "", review: "", transcript: "" }
 const noRecordings: Recording[] = []
-const LEGACY_ORIGIN = "http://127.0.0.1:8765"
+const LEGACY_ORIGIN = ""
 
 function parseDate(value?: string) { const date = value ? new Date(value) : null; return date && !Number.isNaN(date.getTime()) ? date : null }
 function formatDateTime(value?: string) { const date = parseDate(value); return date ? new Intl.DateTimeFormat(undefined, { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(date) : "-" }

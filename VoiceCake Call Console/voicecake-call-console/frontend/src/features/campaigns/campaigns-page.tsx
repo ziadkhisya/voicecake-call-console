@@ -6,7 +6,7 @@ import { DataTable } from "@/components/product/data-patterns"
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
 
-const LEGACY_ORIGIN = "http://127.0.0.1:8765"
+const LEGACY_ORIGIN = ""
 
 type CountOption = { name: string; count: number }
 type CampaignOptions = {
@@ -279,7 +279,7 @@ export function CampaignsPage() {
     { id: "status", header: "Status", cell: ({ row }) => `${outcomeLabel(row.original)} / ${row.original.attempts || 0} attempts` },
     { id: "action", header: "Action", cell: ({ row }) => {
       const params = new URLSearchParams({ campaignId: selectedCampaign?.id || "", leadId: row.original.id, phone: row.original.phoneDial || row.original.phone || "" })
-      return <a className="campaign-table-link" href={`${LEGACY_ORIGIN}/?${params}`}>Call</a>
+      return <a className="campaign-table-link" href={`/?${params}`}>Call</a>
     } },
   ], [selectedCampaign?.id])
 
@@ -291,7 +291,7 @@ export function CampaignsPage() {
   return <div className="campaigns-shell">
     <header className="topbar">
       <div className="brand"><span className="brand-mark">VC</span><div><span className="brand-kicker">Call planning</span><h1>Campaigns</h1><p>{canManage ? `${optionData.sheets.length} sheets available for campaign building.` : "Your assigned active campaign queue."}</p></div></div>
-      <div className="top-actions"><a className="ghost-link" href={`${LEGACY_ORIGIN}/`}>Open Console</a></div>
+      <div className="top-actions"><a className="ghost-link" href="/">Open Console</a></div>
     </header>
 
     <section className={`campaigns-layout${canManage ? "" : " campaign-view-only"}`}>

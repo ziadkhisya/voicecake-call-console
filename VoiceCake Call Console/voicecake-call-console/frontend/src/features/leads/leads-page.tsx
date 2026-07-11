@@ -8,8 +8,6 @@ import { confirmAction } from "@/components/product/confirm-action"
 import { DataTable, DetailPanel, FilterBar, StatusBadge } from "@/components/product/data-patterns"
 import { apiRequest } from "@/lib/api"
 
-const LEGACY_ORIGIN = "http://127.0.0.1:8765"
-
 type Phone = { dial?: string; value?: string; type?: string; label?: string; primary?: boolean; provided?: boolean }
 type Field = { label: string; value?: string }
 type History = {
@@ -152,7 +150,7 @@ function consoleUrl(lead: Lead, phone = "", autoCall = false) {
   const params = new URLSearchParams({ leadId: lead.id })
   if (phone) params.set("phone", phone)
   if (autoCall) params.set("autocall", "1")
-  return `${LEGACY_ORIGIN}/?${params}`
+  return `/?${params}`
 }
 
 function leadOutcome(lead: Lead, outcomes: Record<string, string>) {

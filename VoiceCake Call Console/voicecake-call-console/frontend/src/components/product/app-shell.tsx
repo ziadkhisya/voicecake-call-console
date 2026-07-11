@@ -18,8 +18,6 @@ import { currentUserQueryKey, useCurrentUser } from "@/features/auth/use-current
 import { apiRequest } from "@/lib/api"
 
 const THEME_KEY = "voicecake.theme"
-const LEGACY_ORIGIN = "http://127.0.0.1:8765"
-
 const navItems = [
   { label: "Console", href: "/", icon: Phone, roles: ["owner", "director", "manager", "setter"] },
   { label: "Campaigns", href: "/campaigns", icon: CalendarDays, roles: ["owner", "manager"] },
@@ -100,9 +98,9 @@ export function AppShell() {
             <span>Main menu</span>
             {visibleNav.map(({ label, href, icon: Icon }) => {
               const content = <><span className="vc-nav-icon"><Icon /></span><span className="vc-nav-label">{label}</span></>
-              return ["/leads", "/campaigns", "/kpis", "/logs", "/recordings"].includes(href)
+              return ["/", "/leads", "/campaigns", "/kpis", "/logs", "/recordings"].includes(href)
                 ? <NavLink key={href} to={href} title={label} aria-label={label} data-label={label}>{content}</NavLink>
-                : <a key={href} href={`${LEGACY_ORIGIN}${href}`} title={label} aria-label={label} data-label={label}>{content}</a>
+                : <a key={href} href={href} title={label} aria-label={label} data-label={label}>{content}</a>
             })}
             {canManageUsers ? (
               <NavLink to="/users" title="Users" aria-label="Users" data-label="Users">
