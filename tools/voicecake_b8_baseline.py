@@ -22,10 +22,10 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 APP_PATH = ROOT / "VoiceCake Call Console" / "voicecake-call-console" / "app.py"
 STATIC_DIR = APP_PATH.parent / "static"
-ROLE_ORDER = ("owner", "manager", "setter")
+ROLE_ORDER = ("owner", "director", "manager", "setter")
 ROLE_SETS = {
     "ALL_ROLES": set(ROLE_ORDER),
-    "MANAGER_ROLES": {"owner", "manager"},
+    "MANAGER_ROLES": {"owner", "director", "manager"},
     "OWNER_ROLES": {"owner"},
 }
 
@@ -67,8 +67,13 @@ PAGE_CONTRACT = [
     {"path": "/logs", "roles": list(ROLE_ORDER), "surface": "logs"},
     {"path": "/recordings", "roles": list(ROLE_ORDER), "surface": "recordings"},
     {"path": "/kpis", "roles": list(ROLE_ORDER), "surface": "kpis"},
-    {"path": "/users", "roles": ["owner"], "surface": "users"},
+    {"path": "/users", "roles": ["owner", "director", "manager"], "surface": "users"},
 ]
+
+HOSTED_ROUTE_ROLE_OVERRIDES = {
+    ("GET", "/api/users"): ["owner", "director", "manager"],
+    ("POST", "/api/users"): ["owner", "director", "manager"],
+}
 
 CRITICAL_FLOWS = [
     {
@@ -107,10 +112,10 @@ CRITICAL_FLOWS = [
         "invariant": "Setter role is denied manager-wide data and exports.",
     },
     {
-        "name": "owner_user_admin",
+        "name": "hierarchical_user_admin",
         "request": {"method": "POST", "path": "/api/users", "required": ["action"]},
         "response": {"required": ["ok", "user"], "create_or_reset": ["oneTimePassword"]},
-        "invariant": "Manager and setter are denied; passwords are generated server-side.",
+        "invariant": "Owner manages hierarchy; directors manage their teams; managers manage direct setters; passwords are generated server-side.",
     },
     {
         "name": "retention_cleanup",
@@ -194,7 +199,11 @@ def parse_routes(source: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]
         if not isinstance(key, ast.Tuple) or not isinstance(value, ast.Name):
             raise ValueError("Protected route entry has unsupported syntax")
         method, path = (ast.literal_eval(item) for item in key.elts)
-        protected.append({"method": method, "path": path, "roles": _ordered_roles(ROLE_SETS[value.id])})
+        protected.append({
+            "method": method,
+            "path": path,
+            "roles": HOSTED_ROUTE_ROLE_OVERRIDES.get((method, path), _ordered_roles(ROLE_SETS[value.id])),
+        })
 
     public = []
     for item in public_node.elts:

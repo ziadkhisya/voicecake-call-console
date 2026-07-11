@@ -46,13 +46,16 @@ def build_fixture_package(mode: str = "pbkdf2") -> dict[str, Any]:
         raise ValueError("mode must be pbkdf2 or hmac")
     pepper = secrets.token_urlsafe(32)
     users = [
-        ("owner", "fixture-owner", "b8owner", "Disposable owner"),
-        ("manager", "fixture-manager", "b8manager", "Disposable manager"),
-        ("setter", "fixture-setter", "b8setter", "Disposable setter"),
-        ("setter2", "fixture-setter-2", "b8setter2", "Disposable setter two"),
-        ("setter3", "fixture-setter-3", "b8setter3", "Disposable setter three"),
-        ("disabled", "fixture-disabled", "b8disabled", "Disposable disabled user"),
-        ("attacker", "fixture-attacker", "b8attacker", "Disposable lockout target"),
+        ("owner", "fixture-owner", "b8owner", "Disposable owner", "owner", ""),
+        ("director", "fixture-director", "b8director", "Disposable director", "director", ""),
+        ("manager", "fixture-manager", "b8manager", "Disposable manager", "manager", "fixture-director"),
+        ("manager2", "fixture-manager-2", "b8manager2", "Disposable manager two", "manager", "fixture-director"),
+        ("setter", "fixture-setter", "b8setter", "Disposable setter", "setter", "fixture-manager"),
+        ("setter2", "fixture-setter-2", "b8setter2", "Disposable setter two", "setter", "fixture-manager"),
+        ("setter3", "fixture-setter-3", "b8setter3", "Disposable setter three", "setter", "fixture-manager"),
+        ("setter4", "fixture-setter-4", "b8setter4", "Disposable setter four", "setter", "fixture-manager-2"),
+        ("disabled", "fixture-disabled", "b8disabled", "Disposable disabled user", "setter", "fixture-manager"),
+        ("attacker", "fixture-attacker", "b8attacker", "Disposable lockout target", "setter", "fixture-manager"),
     ]
     now = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     package: dict[str, Any] = {"credentialMode": mode, "pepper": pepper, "users": {}}
@@ -68,9 +71,8 @@ def build_fixture_package(mode: str = "pbkdf2") -> dict[str, Any]:
         "DELETE FROM campaign_leads WHERE campaign_id LIKE 'fixture-%';",
         "DELETE FROM campaigns WHERE id LIKE 'fixture-%';",
     ]
-    for key, user_id, username, display_name in users:
+    for key, user_id, username, display_name, role, supervisor_user_id in users:
         password = secrets.token_urlsafe(24)
-        role = "setter" if key in {"setter", "setter2", "setter3", "disabled", "attacker"} else key
         status = "disabled" if key == "disabled" else "active"
         package["users"][key] = {
             "id": user_id,
@@ -89,23 +91,24 @@ def build_fixture_package(mode: str = "pbkdf2") -> dict[str, Any]:
             now,
             username,
             verifier(password, pepper, mode),
+            supervisor_user_id,
         ]
         statements.append(
             "INSERT INTO users "
-            "(id, email, display_name, role, status, created_at, updated_at, username, credential_verifier) "
+            "(id, email, display_name, role, status, created_at, updated_at, username, credential_verifier, supervisor_user_id) "
             f"VALUES ({', '.join(sql(value) for value in values)}) "
             "ON CONFLICT(id) DO UPDATE SET "
             "email=excluded.email, display_name=excluded.display_name, role=excluded.role, "
             "status=excluded.status, updated_at=excluded.updated_at, username=excluded.username, "
-            "credential_verifier=excluded.credential_verifier;"
+            "credential_verifier=excluded.credential_verifier, supervisor_user_id=excluded.supervisor_user_id;"
         )
 
     for index, setter_id in enumerate(("fixture-setter", "fixture-setter-2", "fixture-setter-3"), start=1):
         campaign_id = f"fixture-campaign-{index}"
         statements.append(
             "INSERT INTO campaigns "
-            "(id, name, status, start_date, end_date, daily_target, total_target, filters_json, selected_count, created_at, updated_at, assigned_user_id) "
-            f"VALUES ({', '.join(sql(value) for value in (campaign_id, f'Disposable campaign {index}', 'active', now[:10], now[:10], 200, 600, '{}', 200, now, now, setter_id))});"
+            "(id, name, status, start_date, end_date, daily_target, total_target, filters_json, selected_count, created_at, updated_at, assigned_user_id, manager_user_id) "
+            f"VALUES ({', '.join(sql(value) for value in (campaign_id, f'Disposable campaign {index}', 'active', now[:10], now[:10], 200, 600, '{}', 200, now, now, setter_id, 'fixture-manager'))});"
         )
         for lead_index in range(1, 201):
             lead_id = f"fixture-lead-{index}-{lead_index}"

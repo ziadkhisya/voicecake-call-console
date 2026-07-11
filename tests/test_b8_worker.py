@@ -157,12 +157,13 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
     expect(status == 403 and expired["code"] == "forbidden", "expired session was accepted")
 
     owner_cookie, owner_ms, owner_header = client.login(users["owner"]["username"], users["owner"]["password"])
+    director_cookie, director_ms, director_header = client.login(users["director"]["username"], users["director"]["password"])
     manager_cookie, manager_ms, manager_header = client.login(users["manager"]["username"], users["manager"]["password"])
     setter_cookie, setter_ms, setter_header = client.login(users["setter"]["username"], users["setter"]["password"])
-    for header in (owner_header, manager_header, setter_header):
+    for header in (owner_header, director_header, manager_header, setter_header):
         expect("HttpOnly" in header and "Secure" in header and "SameSite=Lax" in header, "session cookie flags failed")
 
-    cookies = {"owner": owner_cookie, "manager": manager_cookie, "setter": setter_cookie}
+    cookies = {"owner": owner_cookie, "director": director_cookie, "manager": manager_cookie, "setter": setter_cookie}
     for role, cookie in cookies.items():
         status, session, _, _, _ = client.request("GET", "/api/session", cookie=cookie)
         expect(status == 200 and session["user"]["role"] == role and session["capabilities"], f"{role} session failed")
@@ -181,7 +182,7 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
             continue
         for role, cookie in cookies.items():
             status, _, _, raw, _ = client.request("GET", path, cookie=cookie)
-            expected = 200 if role in page["roles"] else 403
+            expected = 200 if role in page["roles"] or (role == "director" and "manager" in page["roles"]) else 403
             expect(status == expected, f"page boundary failed: {role} {path} -> {status}")
             if expected == 200:
                 expect(b"VoiceCake" in raw or b"Call Console" in raw, f"role surface missing: {role} {path}")
@@ -191,7 +192,7 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
         status, payload, _, _, _ = client.request(method, path, {} if method == "POST" else None)
         expect(status == 403 and payload["code"] == "forbidden", f"anonymous route failed: {method} {path}")
         for role, cookie in cookies.items():
-            if role not in roles:
+            if role not in roles and not (role == "director" and "manager" in roles):
                 status, payload, _, _, _ = client.request(method, path, {} if method == "POST" else None, cookie)
                 expect(status == 403 and payload["code"] == "forbidden", f"role route failed: {role} {method} {path}")
         route_key = f"{method} {path}"
@@ -208,13 +209,32 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
 
     status, users_payload, _, _, _ = client.request("GET", "/api/users", cookie=owner_cookie)
     expect(status == 200 and "credential" not in json.dumps(users_payload).lower(), "user list exposed verifiers")
-    status, denied, _, _, _ = client.request("GET", "/api/users", cookie=manager_cookie)
-    expect(status == 403 and denied["code"] == "forbidden", "manager reached owner user API")
+    expect(sum(user["role"] == "owner" for user in users_payload["users"]) == 1, "single owner invariant failed")
+    status, director_users, _, _, _ = client.request("GET", "/api/users", cookie=director_cookie)
+    expect(status == 200, "director user API failed")
+    expect({user["id"] for user in director_users["users"]} >= {"fixture-manager", "fixture-manager-2", "fixture-setter", "fixture-setter-4"}, "director scope omitted descendants")
+    expect("fixture-owner" not in {user["id"] for user in director_users["users"]}, "director saw owner")
+    status, manager_users, _, _, _ = client.request("GET", "/api/users", cookie=manager_cookie)
+    expect(status == 200 and {user["id"] for user in manager_users["users"]} == {"fixture-setter", "fixture-setter-2", "fixture-setter-3", "fixture-disabled", "fixture-attacker"}, "manager user scope failed")
+    expect(manager_users["manageableRoles"] == ["setter"], "manager could create a higher role")
+    status, denied, _, _, _ = client.request("POST", "/api/users", {"action": "create", "username": "blocked-manager", "role": "manager"}, manager_cookie)
+    expect(status == 403 and denied["code"] == "forbidden", "manager created manager")
+    status, denied, _, _, _ = client.request("POST", "/api/users", {"action": "reset", "id": "fixture-setter-4"}, manager_cookie)
+    expect(status == 403 and denied["code"] == "forbidden", "manager reset another manager's setter")
+    status, denied, _, _, _ = client.request("POST", "/api/users", {"action": "update", "id": "fixture-setter", "role": "manager"}, manager_cookie)
+    expect(status == 403 and denied["code"] == "forbidden", "manager escalated setter role")
+    status, director_created, _, _, _ = client.request(
+        "POST", "/api/users",
+        {"action": "create", "username": f"b8director{int(time.time()) % 100000}", "displayName": "Disposable director setter", "role": "setter", "supervisorUserId": "fixture-manager"},
+        director_cookie,
+    )
+    expect(status == 200 and director_created["user"]["supervisorUserId"] == "fixture-manager", "director create failed")
     create_payload = {
         "action": "create",
         "username": f"b8created{int(time.time()) % 100000}",
         "displayName": "Disposable created setter",
         "role": "setter",
+        "supervisorUserId": "fixture-manager",
     }
     status, created, _, _, _ = client.request("POST", "/api/users", create_payload, owner_cookie)
     expect(status == 200 and created.get("oneTimePassword") and created["user"]["email"].endswith(".test"), "owner create failed")
@@ -238,6 +258,10 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
     expect(status == 200, "disable failed")
     status, revoked, _, _, _ = client.request("GET", "/api/config", cookie=reset_cookie)
     expect(status == 403 and revoked["code"] == "forbidden", "disable did not revoke session")
+    status, denied, _, _, _ = client.request(
+        "POST", "/api/users", {"action": "create", "username": "second-owner", "role": "owner"}, owner_cookie
+    )
+    expect(status == 403 and denied["code"] == "forbidden", "owner created a second owner")
 
     lockout_username = f"b8-lockout-{time.time_ns()}"
     for _ in range(5):
@@ -253,6 +277,7 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
 
     setter2_cookie, _, _ = client.login(users["setter2"]["username"], users["setter2"]["password"])
     setter3_cookie, _, _ = client.login(users["setter3"]["username"], users["setter3"]["password"])
+    manager2_cookie, _, _ = client.login(users["manager2"]["username"], users["manager2"]["password"])
     scoped_cookies = {
         "fixture-setter": setter_cookie,
         "fixture-setter-2": setter2_cookie,
@@ -280,6 +305,13 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
         expect(status == 200 and followup["lead"]["callbackAt"] == "2030-01-01T09:00", f"setter {index} follow-up failed")
         status, denied, _, _, _ = client.request("GET", "/api/campaign-leads?campaignId=fixture-campaign-1", cookie=setter2_cookie if index != 2 else setter3_cookie)
         expect(status == 403 and denied["code"] == "forbidden", "setter read another assignment")
+
+    status, manager2_denied, _, _, _ = client.request("GET", "/api/campaign-leads?campaignId=fixture-campaign-1", cookie=manager2_cookie)
+    expect(status in {403, 404} and manager2_denied["code"] in {"forbidden", "not_found"}, "manager reached another manager's campaign")
+    status, assignment_denied, _, _, _ = client.request(
+        "POST", "/api/campaign-assignment", {"campaignId": "fixture-campaign-1", "setterUserId": "fixture-setter-4"}, director_cookie
+    )
+    expect(status == 400 and assignment_denied["code"] == "invalid_request", "director cross-assigned manager teams")
 
     def load_call(index: int, lead_index: int) -> int:
         status, _, _, _, _ = client.request(
@@ -352,7 +384,7 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
     return {
         "checks": checks,
         "protectedRoutes": len(CONTRACT["protectedRoutes"]),
-        "loginWallMs": {"owner": owner_ms, "manager": manager_ms, "setter": setter_ms},
+        "loginWallMs": {"owner": owner_ms, "director": director_ms, "manager": manager_ms, "setter": setter_ms},
     }
 
 

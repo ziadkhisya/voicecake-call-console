@@ -1,6 +1,6 @@
 import contractJson from "../../HOSTED_MULTI_SETTER_B8_CONTRACT.json";
 
-type Role = "owner" | "manager" | "setter";
+type Role = "owner" | "director" | "manager" | "setter";
 type UserStatus = "active" | "disabled";
 
 interface D1Result<T = Record<string, unknown>> {
@@ -108,6 +108,7 @@ interface UserRow {
   display_name: string;
   role: Role;
   status: UserStatus;
+  supervisor_user_id?: string;
   credential_verifier: string;
   created_at: string;
   updated_at: string;
@@ -153,7 +154,7 @@ const WHISPER_NEURONS_PER_MINUTE = 46.63;
 const MAX_TRANSCRIPTION_ATTEMPTS = 3;
 const SUPPORTED_AUDIO_TYPES = new Set(["audio/webm", "audio/mpeg", "audio/mp4", "audio/wav", "audio/ogg"]);
 const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{2,31}$/;
-const ALL_ROLES = new Set<Role>(["owner", "manager", "setter"]);
+const ALL_ROLES = new Set<Role>(["owner", "director", "manager", "setter"]);
 const IMPLEMENTED_PROTECTED_ROUTES = new Set([
   "GET /api/config",
   "GET /api/users",
@@ -249,16 +250,17 @@ function userPayload(row: UserRow) {
     displayName: row.display_name,
     role: row.role,
     status: row.status,
+    supervisorUserId: row.supervisor_user_id || "",
   };
 }
 
 function capabilitiesFor(role: Role) {
-  const manager = role === "owner" || role === "manager";
+  const management = role !== "setter";
   return {
-    manageUsers: role === "owner",
+    manageUsers: management,
     manageSettings: role === "owner",
-    manageCampaigns: manager,
-    reviewAllSetters: manager,
+    manageCampaigns: management,
+    reviewAllSetters: management,
     useAssignedConsole: true,
     reviewOwnWork: true,
   };
@@ -398,6 +400,10 @@ function normalizeStatus(value: unknown, fallback: UserStatus = "active"): UserS
 function normalizeEmail(value: unknown, username: string): string | null {
   const email = String(value || `${username}@voicecake.test`).trim().toLowerCase();
   return /^[^\s@]+@[^\s@]+\.test$/.test(email) ? email : null;
+}
+
+function roleCanAccess(role: Role, allowed: Set<Role>): boolean {
+  return allowed.has(role) || (role === "director" && allowed.has("manager"));
 }
 
 async function readJson(request: Request, maximumBytes = 16_384): Promise<Record<string, unknown> | null> {
@@ -572,7 +578,7 @@ async function handleLogout(request: Request, env: Env): Promise<Response> {
 
 async function requireUser(request: Request, env: Env, allowed: Set<Role>): Promise<{ user: SessionUser | null; response?: Response }> {
   const session = await currentUser(request, env);
-  if (!session.user || !allowed.has(session.user.role)) {
+  if (!session.user || !roleCanAccess(session.user.role, allowed)) {
     const response = forbidden();
     if (session.clearCookie) response.headers.append("Set-Cookie", clearSessionCookie());
     return { user: null, response };
@@ -596,22 +602,8 @@ function configPayload(user: SessionUser) {
   };
 }
 
-async function listUsers(env: Env): Promise<Response> {
-  const result = await env.DB.prepare(
-    "SELECT id, username, email, display_name, role, status, created_at, updated_at FROM users ORDER BY display_name COLLATE NOCASE",
-  ).all<UserRow>();
-  return jsonResponse({ users: (result.results || []).map(userPayload) });
-}
-
-async function activeOwnerGuard(env: Env, existing: UserRow, role: Role, status: UserStatus): Promise<boolean> {
-  if (existing.role !== "owner" || existing.status !== "active" || (role === "owner" && status === "active")) return true;
-  const owners = await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'owner' AND status = 'active'")
-    .first<{ count: number }>();
-  return Number(owners?.count || 0) > 1;
-}
-
 async function handleUsers(request: Request, env: Env, actor: SessionUser): Promise<Response> {
-  if (request.method === "GET") return listUsers(env);
+  if (request.method === "GET") return listUsers(env, actor);
   const payload = await readJson(request);
   if (!payload || "password" in payload) {
     return jsonResponse({ error: "Passwords are generated only for create or reset.", code: "invalid_request" }, 400);
@@ -625,26 +617,28 @@ async function handleUsers(request: Request, env: Env, actor: SessionUser): Prom
     const username = normalizeUsername(payload.username);
     const role = normalizeRole(payload.role);
     const status = normalizeStatus(payload.status);
-    if (!username || !role || !status) return jsonResponse({ error: "Invalid user fields.", code: "invalid_request" }, 400);
+    if (!username || !role || !status || role === "owner" || !rolesActorCanCreate(actor).has(role)) return forbidden();
     const email = normalizeEmail(payload.email, username);
     if (!email) return jsonResponse({ error: "Optional email labels must use the reserved .test domain.", code: "invalid_request" }, 400);
     const duplicate = await env.DB.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE")
       .bind(username, email)
       .first<{ id: string }>();
     if (duplicate) return jsonResponse({ error: "That username or email label is already in use.", code: "conflict" }, 400);
+    const supervisorUserId = await resolveSupervisorUserId(env, actor, role, payload.supervisorUserId);
+    if (supervisorUserId === null) return jsonResponse({ error: "Choose a valid supervisor for this role.", code: "invalid_request" }, 400);
     const displayName = String(payload.displayName || payload.display_name || username).trim().slice(0, 80) || username;
     const password = randomToken(24);
     const now = new Date().toISOString();
     const id = crypto.randomUUID();
     await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO users (id, email, display_name, role, status, created_at, updated_at, username, credential_verifier)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(id, email, displayName, role, status, now, now, username, await createCredentialVerifier(password, env)),
+        `INSERT INTO users (id, email, display_name, role, status, created_at, updated_at, username, credential_verifier, supervisor_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(id, email, displayName, role, status, now, now, username, await createCredentialVerifier(password, env), supervisorUserId),
       env.DB.prepare(
         `INSERT INTO audit_events (id, actor_user_id, event_type, target_type, target_id, detail_json, created_at)
          VALUES (?, ?, 'user_created', 'user', ?, ?, ?)`,
-      ).bind(crypto.randomUUID(), actor.id, id, JSON.stringify({ role }), now),
+      ).bind(crypto.randomUUID(), actor.id, id, JSON.stringify({ role, supervisorUserId }), now),
     ]);
     const row = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(id).first<UserRow>();
     return jsonResponse({ ok: true, user: userPayload(row as UserRow), oneTimePassword: password });
@@ -653,6 +647,7 @@ async function handleUsers(request: Request, env: Env, actor: SessionUser): Prom
   const id = String(payload.id || "").trim();
   const existing = id ? await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(id).first<UserRow>() : null;
   if (!existing) return jsonResponse({ error: "User was not found.", code: "not_found" }, 404);
+  if (!(await canManageUser(env, actor, existing))) return forbidden();
 
   if (action === "reset") {
     const password = randomToken(24);
@@ -671,29 +666,31 @@ async function handleUsers(request: Request, env: Env, actor: SessionUser): Prom
   }
 
   const username = payload.username === undefined ? existing.username : normalizeUsername(payload.username);
-  const role = normalizeRole(payload.role, existing.role);
+  const role = actor.role === "owner" ? normalizeRole(payload.role, existing.role) : existing.role;
   const status = normalizeStatus(payload.status, existing.status);
   const email = payload.email === undefined ? existing.email : normalizeEmail(payload.email, username || existing.username);
   if (!username || !role || !status || !email) return jsonResponse({ error: "Invalid user fields.", code: "invalid_request" }, 400);
-  if (!(await activeOwnerGuard(env, existing, role, status))) {
-    return jsonResponse({ error: "At least one active owner must remain.", code: "invalid_request" }, 400);
-  }
+  if ((actor.role !== "owner" && payload.role !== undefined && role !== normalizeRole(payload.role, existing.role))
+    || (role === "owner" && existing.id !== actor.id) || (existing.role === "owner" && (role !== "owner" || status !== "active"))) return forbidden();
   const duplicate = await env.DB.prepare(
     "SELECT id FROM users WHERE id <> ? AND (username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE)",
   )
     .bind(id, username, email)
     .first<{ id: string }>();
   if (duplicate) return jsonResponse({ error: "That username or email label is already in use.", code: "conflict" }, 400);
+  const requestedSupervisor = payload.supervisorUserId === undefined ? existing.supervisor_user_id : payload.supervisorUserId;
+  const supervisorUserId = await resolveSupervisorUserId(env, actor, role, requestedSupervisor);
+  if (supervisorUserId === null) return jsonResponse({ error: "Choose a valid supervisor for this role.", code: "invalid_request" }, 400);
   const displayName = String(payload.displayName || payload.display_name || existing.display_name).trim().slice(0, 80) || username;
   const now = new Date().toISOString();
   const statements = [
     env.DB.prepare(
-      "UPDATE users SET username = ?, email = ?, display_name = ?, role = ?, status = ?, updated_at = ? WHERE id = ?",
-    ).bind(username, email, displayName, role, status, now, id),
+      "UPDATE users SET username = ?, email = ?, display_name = ?, role = ?, status = ?, supervisor_user_id = ?, updated_at = ? WHERE id = ?",
+    ).bind(username, email, displayName, role, status, supervisorUserId, now, id),
     env.DB.prepare(
       `INSERT INTO audit_events (id, actor_user_id, event_type, target_type, target_id, detail_json, created_at)
        VALUES (?, ?, 'user_updated', 'user', ?, ?, ?)`,
-    ).bind(crypto.randomUUID(), actor.id, id, JSON.stringify({ role, status }), now),
+    ).bind(crypto.randomUUID(), actor.id, id, JSON.stringify({ role, status, supervisorUserId }), now),
   ];
   if (existing.role !== role || existing.status !== status) statements.push(env.DB.prepare("DELETE FROM user_sessions WHERE user_id = ?").bind(id));
   await env.DB.batch(statements);
@@ -710,6 +707,98 @@ function text(value: unknown, maximum = 4000): string {
 function count(value: unknown): number {
   const numeric = Number(value);
   return Number.isFinite(numeric) ? numeric : 0;
+}
+
+function rolesActorCanCreate(actor: SessionUser): Set<Role> {
+  if (actor.role === "owner") return new Set<Role>(["director", "manager", "setter"]);
+  if (actor.role === "director") return new Set<Role>(["manager", "setter"]);
+  if (actor.role === "manager") return new Set<Role>(["setter"]);
+  return new Set<Role>();
+}
+
+async function managerIdsForActor(env: Env, actor: SessionUser): Promise<string[]> {
+  const query = actor.role === "owner"
+    ? env.DB.prepare("SELECT id FROM users WHERE role = 'manager' AND status = 'active' ORDER BY display_name COLLATE NOCASE")
+    : actor.role === "director"
+      ? env.DB.prepare("SELECT id FROM users WHERE role = 'manager' AND status = 'active' AND supervisor_user_id = ? ORDER BY display_name COLLATE NOCASE").bind(actor.id)
+      : actor.role === "manager" ? env.DB.prepare("SELECT id FROM users WHERE id = ? AND status = 'active'").bind(actor.id) : null;
+  const result = query ? await query.all<WorkflowRow>() : { results: [] };
+  return (result.results || []).map((row) => text(row.id, 100)).filter(Boolean);
+}
+
+async function visibleSetterRows(env: Env, actor: SessionUser, activeOnly = false): Promise<WorkflowRow[]> {
+  const active = activeOnly ? " AND u.status = 'active'" : "";
+  const query = actor.role === "owner"
+    ? env.DB.prepare(`SELECT u.* FROM users u WHERE u.role = 'setter'${active} ORDER BY u.display_name COLLATE NOCASE`)
+    : actor.role === "director"
+      ? env.DB.prepare(
+        `SELECT u.* FROM users u JOIN users m ON m.id = u.supervisor_user_id
+         WHERE u.role = 'setter' AND m.role = 'manager' AND m.supervisor_user_id = ?${active} ORDER BY u.display_name COLLATE NOCASE`,
+      ).bind(actor.id)
+      : actor.role === "manager"
+        ? env.DB.prepare(`SELECT u.* FROM users u WHERE u.role = 'setter' AND u.supervisor_user_id = ?${active} ORDER BY u.display_name COLLATE NOCASE`).bind(actor.id)
+        : null;
+  const result = query ? await query.all<WorkflowRow>() : { results: [] };
+  return result.results || [];
+}
+
+async function canManageUser(env: Env, actor: SessionUser, target: UserRow): Promise<boolean> {
+  if (actor.role === "owner") return target.role !== "owner" || target.id === actor.id;
+  if (actor.role === "manager") return target.role === "setter" && target.supervisor_user_id === actor.id;
+  if (actor.role !== "director") return false;
+  if (target.role === "manager") return target.supervisor_user_id === actor.id;
+  if (target.role !== "setter") return false;
+  const manager = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'manager' AND supervisor_user_id = ?")
+    .bind(target.supervisor_user_id || "", actor.id).first<WorkflowRow>();
+  return Boolean(manager);
+}
+
+async function resolveSupervisorUserId(env: Env, actor: SessionUser, role: Role, value: unknown): Promise<string | null> {
+  const requested = text(value, 100);
+  if (role === "director") return actor.role === "owner" ? "" : null;
+  if (actor.role === "manager") return role === "setter" ? actor.id : null;
+  if (actor.role === "director") {
+    if (role === "manager") return actor.id;
+    if (role !== "setter" || !requested || !(await managerIdsForActor(env, actor)).includes(requested)) return null;
+    return requested;
+  }
+  if (actor.role !== "owner") return null;
+  if (role === "manager") {
+    if (!requested) return "";
+    const director = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'director' AND status = 'active'")
+      .bind(requested).first<WorkflowRow>();
+    return director ? requested : null;
+  }
+  if (role !== "setter" || !requested) return null;
+  const manager = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'manager' AND status = 'active'")
+    .bind(requested).first<WorkflowRow>();
+  return manager ? requested : null;
+}
+
+async function listUsers(env: Env, actor: SessionUser): Promise<Response> {
+  const query = actor.role === "owner"
+    ? env.DB.prepare("SELECT * FROM users ORDER BY display_name COLLATE NOCASE")
+    : actor.role === "director"
+      ? env.DB.prepare(
+        `SELECT u.* FROM users u LEFT JOIN users m ON m.id = u.supervisor_user_id
+         WHERE (u.role = 'manager' AND u.supervisor_user_id = ?)
+            OR (u.role = 'setter' AND m.role = 'manager' AND m.supervisor_user_id = ?)
+         ORDER BY u.display_name COLLATE NOCASE`,
+      ).bind(actor.id, actor.id)
+      : actor.role === "manager"
+        ? env.DB.prepare("SELECT * FROM users WHERE role = 'setter' AND supervisor_user_id = ? ORDER BY display_name COLLATE NOCASE").bind(actor.id)
+        : null;
+  const result = query ? await query.all<UserRow>() : { results: [] };
+  const managerIds = await managerIdsForActor(env, actor);
+  const managers = managerIds.length
+    ? await env.DB.prepare(`SELECT id, display_name FROM users WHERE id IN (${managerIds.map(() => "?").join(",")}) ORDER BY display_name COLLATE NOCASE`)
+      .bind(...managerIds).all<WorkflowRow>()
+    : { results: [] };
+  return jsonResponse({
+    users: (result.results || []).map(userPayload),
+    managers: (managers.results || []).map((row) => ({ id: text(row.id, 100), displayName: text(row.display_name, 80) })),
+    manageableRoles: [...rolesActorCanCreate(actor)],
+  });
 }
 
 function jsonObject(value: unknown): Record<string, unknown> {
@@ -821,6 +910,7 @@ function campaignPayload(row: WorkflowRow, progress: Record<string, number>) {
     filters: jsonObject(row.filters_json),
     selectedCount: count(row.selected_count),
     assignedUserId: text(row.assigned_user_id),
+    managerUserId: text(row.manager_user_id),
     progress,
   };
 }
@@ -856,32 +946,50 @@ async function campaignProgress(env: Env, row: WorkflowRow): Promise<Record<stri
 
 async function accessibleCampaign(env: Env, user: SessionUser, campaignId: string): Promise<WorkflowRow | null> {
   if (!campaignId) return null;
+  if (user.role === "owner") return env.DB.prepare("SELECT * FROM campaigns WHERE id = ?").bind(campaignId).first<WorkflowRow>();
   if (user.role === "setter") {
     return env.DB.prepare("SELECT * FROM campaigns WHERE id = ? AND assigned_user_id = ?")
       .bind(campaignId, user.id).first<WorkflowRow>();
   }
-  return env.DB.prepare("SELECT * FROM campaigns WHERE id = ?").bind(campaignId).first<WorkflowRow>();
+  const managerIds = await managerIdsForActor(env, user);
+  if (!managerIds.length) return null;
+  return env.DB.prepare(`SELECT * FROM campaigns WHERE id = ? AND manager_user_id IN (${managerIds.map(() => "?").join(",")})`)
+    .bind(campaignId, ...managerIds).first<WorkflowRow>();
+}
+
+async function visibleCampaignIds(env: Env, user: SessionUser): Promise<string[]> {
+  const rows = await listCampaigns(env, user);
+  return rows.map((row) => text(row.id, 100)).filter(Boolean);
 }
 
 async function accessibleLead(
   env: Env, user: SessionUser, leadId: string, campaignId = "",
 ): Promise<(WorkflowRow & { campaign_id: string }) | null> {
   if (!leadId) return null;
-  const base = `SELECT cl.* FROM campaign_leads cl JOIN campaigns c ON c.id = cl.campaign_id
-                WHERE cl.lead_id = ?`;
-  if (user.role === "setter") {
-    return env.DB.prepare(`${base} AND c.assigned_user_id = ?${campaignId ? " AND cl.campaign_id = ?" : ""} LIMIT 1`)
-      .bind(leadId, user.id, ...(campaignId ? [campaignId] : [])).first<WorkflowRow & { campaign_id: string }>();
+  if (campaignId) {
+    if (!(await accessibleCampaign(env, user, campaignId))) return null;
+    return env.DB.prepare("SELECT * FROM campaign_leads WHERE lead_id = ? AND campaign_id = ? LIMIT 1")
+      .bind(leadId, campaignId).first<WorkflowRow & { campaign_id: string }>();
   }
-  return env.DB.prepare(`${base}${campaignId ? " AND cl.campaign_id = ?" : ""} LIMIT 1`)
-    .bind(leadId, ...(campaignId ? [campaignId] : [])).first<WorkflowRow & { campaign_id: string }>();
+  const campaignIds = await visibleCampaignIds(env, user);
+  if (!campaignIds.length) return null;
+  return env.DB.prepare(`SELECT * FROM campaign_leads WHERE lead_id = ? AND campaign_id IN (${campaignIds.map(() => "?").join(",")}) LIMIT 1`)
+    .bind(leadId, ...campaignIds).first<WorkflowRow & { campaign_id: string }>();
 }
 
 async function listCampaigns(env: Env, user: SessionUser): Promise<WorkflowRow[]> {
-  const result = user.role === "setter"
-    ? await env.DB.prepare("SELECT * FROM campaigns WHERE assigned_user_id = ? ORDER BY start_date DESC, name COLLATE NOCASE")
-      .bind(user.id).all<WorkflowRow>()
-    : await env.DB.prepare("SELECT * FROM campaigns ORDER BY start_date DESC, name COLLATE NOCASE").all<WorkflowRow>();
+  const result = user.role === "owner"
+    ? await env.DB.prepare("SELECT * FROM campaigns ORDER BY start_date DESC, name COLLATE NOCASE").all<WorkflowRow>()
+    : user.role === "setter"
+      ? await env.DB.prepare("SELECT * FROM campaigns WHERE assigned_user_id = ? ORDER BY start_date DESC, name COLLATE NOCASE")
+        .bind(user.id).all<WorkflowRow>()
+      : await (async () => {
+        const managerIds = await managerIdsForActor(env, user);
+        return managerIds.length
+          ? env.DB.prepare(`SELECT * FROM campaigns WHERE manager_user_id IN (${managerIds.map(() => "?").join(",")}) ORDER BY start_date DESC, name COLLATE NOCASE`)
+            .bind(...managerIds).all<WorkflowRow>()
+          : { results: [] };
+      })();
   return result.results || [];
 }
 
@@ -916,19 +1024,37 @@ async function listLogs(env: Env, user: SessionUser, limit = 500): Promise<Workf
   const sql = `SELECT l.*, r.qa_status, r.qa_notes, ro.id AS recording_id
                FROM call_logs l LEFT JOIN log_reviews r ON r.log_id = l.id
                LEFT JOIN recording_objects ro ON ro.log_id = l.id AND ro.upload_status = 'uploaded'`;
-  const result = user.role === "setter"
-    ? await env.DB.prepare(`${sql} WHERE l.setter_user_id = ? ORDER BY l.created_at DESC LIMIT ?`).bind(user.id, limit).all<WorkflowRow>()
-    : await env.DB.prepare(`${sql} ORDER BY l.created_at DESC LIMIT ?`).bind(limit).all<WorkflowRow>();
+  const result = user.role === "owner"
+    ? await env.DB.prepare(`${sql} ORDER BY l.created_at DESC LIMIT ?`).bind(limit).all<WorkflowRow>()
+    : user.role === "setter"
+      ? await env.DB.prepare(`${sql} WHERE l.setter_user_id = ? ORDER BY l.created_at DESC LIMIT ?`).bind(user.id, limit).all<WorkflowRow>()
+      : await (async () => {
+        const campaignIds = await visibleCampaignIds(env, user);
+        return campaignIds.length
+          ? env.DB.prepare(`${sql} WHERE l.campaign_id IN (${campaignIds.map(() => "?").join(",")}) ORDER BY l.created_at DESC LIMIT ?`)
+            .bind(...campaignIds, limit).all<WorkflowRow>()
+          : { results: [] };
+      })();
   return result.results || [];
 }
 
 async function leadStatePayload(env: Env, user: SessionUser): Promise<Record<string, unknown>> {
-  const result = user.role === "setter"
-    ? await env.DB.prepare(
-      `SELECT ls.* FROM campaigns c JOIN campaign_leads cl ON cl.campaign_id = c.id
-       JOIN lead_status ls ON ls.lead_id = cl.lead_id WHERE c.assigned_user_id = ? ORDER BY ls.updated_at DESC LIMIT 1000`,
-    ).bind(user.id).all<WorkflowRow>()
-    : await env.DB.prepare("SELECT * FROM lead_status ORDER BY updated_at DESC LIMIT 1000").all<WorkflowRow>();
+  const result = user.role === "owner"
+    ? await env.DB.prepare("SELECT * FROM lead_status ORDER BY updated_at DESC LIMIT 1000").all<WorkflowRow>()
+    : user.role === "setter"
+      ? await env.DB.prepare(
+        `SELECT ls.* FROM campaigns c JOIN campaign_leads cl ON cl.campaign_id = c.id
+         JOIN lead_status ls ON ls.lead_id = cl.lead_id WHERE c.assigned_user_id = ? ORDER BY ls.updated_at DESC LIMIT 1000`,
+      ).bind(user.id).all<WorkflowRow>()
+      : await (async () => {
+        const campaignIds = await visibleCampaignIds(env, user);
+        return campaignIds.length
+          ? env.DB.prepare(
+            `SELECT ls.* FROM campaign_leads cl JOIN lead_status ls ON ls.lead_id = cl.lead_id
+             WHERE cl.campaign_id IN (${campaignIds.map(() => "?").join(",")}) ORDER BY ls.updated_at DESC LIMIT 1000`,
+          ).bind(...campaignIds).all<WorkflowRow>()
+          : { results: [] };
+      })();
   return Object.fromEntries((result.results || []).map((row) => [text(row.lead_id), statusPayload(row)]));
 }
 
@@ -1061,35 +1187,47 @@ async function handleFollowup(request: Request, env: Env, user: SessionUser): Pr
   return jsonResponse({ ok: true, lead: { ...leadPayload(lead), ...statusPayload(status) }, state: await logsPayload(env, user) });
 }
 
-async function campaignOptions(env: Env): Promise<Response> {
+async function campaignOptions(env: Env, user: SessionUser): Promise<Response> {
   const rows = await env.DB.prepare(
     `SELECT sheet_name, COUNT(*) AS count FROM campaign_leads WHERE sheet_name <> '' GROUP BY sheet_name ORDER BY sheet_name LIMIT 200`,
   ).all<WorkflowRow>();
   const phoneTypes = await env.DB.prepare(
     `SELECT phone_type AS name, COUNT(*) AS count FROM campaign_leads WHERE phone_type <> '' GROUP BY phone_type ORDER BY phone_type LIMIT 100`,
   ).all<WorkflowRow>();
+  const managerIds = await managerIdsForActor(env, user);
+  const managers = managerIds.length
+    ? await env.DB.prepare(`SELECT id, display_name FROM users WHERE id IN (${managerIds.map(() => "?").join(",")}) ORDER BY display_name COLLATE NOCASE`)
+      .bind(...managerIds).all<WorkflowRow>()
+    : { results: [] };
   return jsonResponse({
     sheets: (rows.results || []).map((row) => ({ name: text(row.sheet_name), count: count(row.count) })),
     categories: [],
     phoneTypes: (phoneTypes.results || []).map((row) => ({ name: text(row.name), count: count(row.count) })),
     leadTypes: [],
+    managers: (managers.results || []).map((row) => ({ id: text(row.id, 100), displayName: text(row.display_name, 80) })),
   });
 }
 
-async function campaignSetters(env: Env): Promise<Response> {
-  const rows = await env.DB.prepare(
-    "SELECT id, display_name, email FROM users WHERE role = 'setter' AND status = 'active' ORDER BY display_name COLLATE NOCASE",
-  ).all<WorkflowRow>();
-  return jsonResponse({ setters: (rows.results || []).map((row) => ({ id: text(row.id), displayName: text(row.display_name), email: text(row.email) })) });
+async function campaignSetters(env: Env, user: SessionUser): Promise<Response> {
+  const rows = await visibleSetterRows(env, user, true);
+  return jsonResponse({ setters: rows.map((row) => ({ id: text(row.id), displayName: text(row.display_name), email: text(row.email) })) });
+}
+
+async function campaignManagerUserId(env: Env, actor: SessionUser, value: unknown): Promise<string | null> {
+  if (actor.role === "manager") return actor.id;
+  const managerId = text(value, 100);
+  return managerId && (await managerIdsForActor(env, actor)).includes(managerId) ? managerId : null;
 }
 
 async function handleCampaignAssignment(request: Request, env: Env, actor: SessionUser): Promise<Response> {
   const payload = await readJson(request);
   const campaignId = text(payload?.campaignId, 100);
   const setterId = text(payload?.setterUserId, 100);
-  const campaign = campaignId && await env.DB.prepare("SELECT * FROM campaigns WHERE id = ?").bind(campaignId).first<WorkflowRow>();
-  const setter = setterId && await env.DB.prepare("SELECT id FROM users WHERE id = ? AND role = 'setter' AND status = 'active'").bind(setterId).first<WorkflowRow>();
-  if (!payload || !campaign || !setter) return jsonResponse({ error: "Active setter and campaign are required.", code: "invalid_request" }, 400);
+  const campaign = await accessibleCampaign(env, actor, campaignId);
+  const setter = (await visibleSetterRows(env, actor, true)).find((row) => text(row.id) === setterId);
+  if (!payload || !campaign || !setter || (actor.role !== "owner" && text(setter.supervisor_user_id) !== text(campaign.manager_user_id))) {
+    return jsonResponse({ error: "Active setter and campaign are required.", code: "invalid_request" }, 400);
+  }
   const now = new Date().toISOString();
   await env.DB.batch([
     env.DB.prepare("UPDATE campaigns SET assigned_user_id = ?, updated_at = ? WHERE id = ?").bind(setterId, now, campaignId),
@@ -1109,7 +1247,7 @@ async function handleCampaignStatus(request: Request, env: Env, actor: SessionUs
   if (!payload || !campaignId || !new Set(["active", "paused", "completed", "archived"]).has(status)) {
     return jsonResponse({ error: "Valid campaign status is required.", code: "invalid_request" }, 400);
   }
-  const existing = await env.DB.prepare("SELECT * FROM campaigns WHERE id = ?").bind(campaignId).first<WorkflowRow>();
+  const existing = await accessibleCampaign(env, actor, campaignId);
   if (!existing) return jsonResponse({ error: "Campaign was not found.", code: "not_found" }, 404);
   const now = new Date().toISOString();
   await env.DB.batch([
@@ -1150,12 +1288,14 @@ async function handleCampaignCreate(request: Request, env: Env, actor: SessionUs
   if (!payload || !name) return jsonResponse({ error: "Campaign name is required.", code: "invalid_request" }, 400);
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
+  const managerUserId = await campaignManagerUserId(env, actor, payload.managerUserId);
+  if (!managerUserId) return jsonResponse({ error: "Choose a manager who is within your scope.", code: "invalid_request" }, 400);
   const leadIds = Array.isArray(payload.leadIds) ? payload.leadIds.map((item) => text(item, 100)).filter(Boolean).slice(0, 1000) : [];
   await env.DB.prepare(
-    `INSERT INTO campaigns (id, name, status, start_date, end_date, daily_target, total_target, filters_json, selected_count, created_at, updated_at)
-     VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO campaigns (id, name, status, start_date, end_date, daily_target, total_target, filters_json, selected_count, created_at, updated_at, manager_user_id)
+     VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(id, name, text(payload.startDate, 20) || day(now), text(payload.endDate, 20) || day(now), Math.max(0, count(payload.dailyTarget)),
-    Math.max(0, count(payload.totalTarget)), JSON.stringify(jsonObject(payload.filters)), leadIds.length, now, now).run();
+    Math.max(0, count(payload.totalTarget)), JSON.stringify(jsonObject(payload.filters)), leadIds.length, now, now, managerUserId).run();
   if (leadIds.length) {
     const source = await env.DB.prepare(`SELECT * FROM campaign_leads WHERE lead_id IN (${leadIds.map(() => "?").join(",")}) LIMIT 1000`).bind(...leadIds).all<WorkflowRow>();
     const statements = (source.results || []).map((lead, position) => env.DB.prepare(
@@ -1204,8 +1344,8 @@ async function handleLeadReset(request: Request, env: Env, actor: SessionUser): 
 async function handleLogReview(request: Request, env: Env, actor: SessionUser): Promise<Response> {
   const payload = await readJson(request);
   const logId = text(payload?.logId, 100);
-  const log = logId && await env.DB.prepare("SELECT id FROM call_logs WHERE id = ?").bind(logId).first<WorkflowRow>();
-  if (!payload || !log) return jsonResponse({ error: "Log was not found.", code: "not_found" }, 404);
+  const log = logId && await env.DB.prepare("SELECT id, campaign_id FROM call_logs WHERE id = ?").bind(logId).first<WorkflowRow>();
+  if (!payload || !log || !(await accessibleCampaign(env, actor, text(log.campaign_id)))) return jsonResponse({ error: "Log was not found.", code: "not_found" }, 404);
   const review = { qaStatus: text(payload.qaStatus, 80), qaNotes: text(payload.qaNotes) };
   const now = new Date().toISOString();
   await env.DB.batch([
@@ -1223,15 +1363,19 @@ async function handleLogReview(request: Request, env: Env, actor: SessionUser): 
 
 async function kpiOptions(env: Env, user: SessionUser): Promise<Response> {
   const campaigns = await campaignListPayload(env, user);
-  const setters = user.role === "setter" ? [] : (await env.DB.prepare(
-    "SELECT id, display_name FROM users WHERE role = 'setter' AND status = 'active' ORDER BY display_name COLLATE NOCASE",
-  ).all<WorkflowRow>()).results || [];
+  const setters = user.role === "setter" ? [] : await visibleSetterRows(env, user, true);
+  const campaignIds = user.role === "owner" || user.role === "setter" ? [] : await visibleCampaignIds(env, user);
   const sheets = user.role === "setter"
     ? (await env.DB.prepare(
       `SELECT DISTINCT cl.sheet_name AS name FROM campaigns c JOIN campaign_leads cl ON cl.campaign_id = c.id
        WHERE c.assigned_user_id = ? AND cl.sheet_name <> '' ORDER BY cl.sheet_name LIMIT 200`,
     ).bind(user.id).all<WorkflowRow>()).results || []
-    : (await env.DB.prepare("SELECT DISTINCT sheet_name AS name FROM campaign_leads WHERE sheet_name <> '' ORDER BY sheet_name LIMIT 200").all<WorkflowRow>()).results || [];
+    : user.role === "owner"
+      ? (await env.DB.prepare("SELECT DISTINCT sheet_name AS name FROM campaign_leads WHERE sheet_name <> '' ORDER BY sheet_name LIMIT 200").all<WorkflowRow>()).results || []
+      : campaignIds.length
+        ? (await env.DB.prepare(`SELECT DISTINCT sheet_name AS name FROM campaign_leads WHERE campaign_id IN (${campaignIds.map(() => "?").join(",")}) AND sheet_name <> '' ORDER BY sheet_name LIMIT 200`)
+          .bind(...campaignIds).all<WorkflowRow>()).results || []
+        : [];
   return jsonResponse({
     campaigns: campaigns.campaigns.map((item) => ({ id: item.id, name: item.name, selectedCount: item.selectedCount })),
     setters: setters.map((row) => ({ id: text(row.id), name: text(row.display_name) })),
@@ -1278,7 +1422,15 @@ async function kpis(env: Env, user: SessionUser, url: URL): Promise<Response> {
   const requestedSetter = text(url.searchParams.get("setterUserId"), 100);
   if (campaignId) { clauses.push("campaign_id = ?"); values.push(campaignId); }
   if (user.role === "setter") { clauses.push("setter_user_id = ?"); values.push(user.id); }
-  else if (requestedSetter) { clauses.push("setter_user_id = ?"); values.push(requestedSetter); }
+  else if (user.role !== "owner") {
+    const campaignIds = await visibleCampaignIds(env, user);
+    if (!campaignIds.length || (campaignId && !campaignIds.includes(campaignId))) clauses.push("1 = 0");
+    else {
+      clauses.push(`campaign_id IN (${campaignIds.map(() => "?").join(",")})`);
+      values.push(...campaignIds);
+    }
+  }
+  if (user.role !== "setter" && requestedSetter) { clauses.push("setter_user_id = ?"); values.push(requestedSetter); }
   const where = clauses.join(" AND ");
   const base = `SELECT day, campaign_id, setter_user_id, outcome, SUM(call_count) AS calls, SUM(duration_sec) AS duration,
     SUM(response_count) AS responses, SUM(dm_reached_count) AS dm, SUM(pitched_count) AS pitched,
@@ -1305,14 +1457,9 @@ async function kpis(env: Env, user: SessionUser, url: URL): Promise<Response> {
   const outcomes = new Map<string, number>();
   for (const row of rows) outcomes.set(text(row.outcome), (outcomes.get(text(row.outcome)) || 0) + count(row.calls));
   const outcomeRows = [...outcomes].map(([name, calls]) => ({ name, label: name, count: calls, rate: percentage(calls, summary.totalCalls) }));
-  const quality = user.role === "setter" ? { qaQueue: [] } : {
-    qaQueue: (await env.DB.prepare(
-      `SELECT l.business_name, l.campaign_id, l.outcome, l.outcome_label, l.setter_user_id, r.qa_status
-       FROM call_logs l LEFT JOIN log_reviews r ON r.log_id = l.id
-       WHERE COALESCE(r.qa_status, '') = '' ORDER BY l.created_at DESC LIMIT 50`,
-    ).all<WorkflowRow>()).results?.map((row) => ({ businessName: text(row.business_name), campaignName: text(row.campaign_id),
-      setterName: text(row.setter_user_id), transcriptStatus: "not_started", outcomeLabel: text(row.outcome_label) || text(row.outcome) })) || [],
-  };
+  const qualityRows = user.role === "setter" ? [] : await listLogs(env, user, 50);
+  const quality = { qaQueue: qualityRows.filter((row) => !text(row.qa_status)).map((row) => ({ businessName: text(row.business_name), campaignName: text(row.campaign_id),
+    setterName: text(row.setter_user_id), transcriptStatus: "not_started", outcomeLabel: text(row.outcome_label) || text(row.outcome) })) };
   return jsonResponse({
     filters: range,
     summary,
@@ -1426,8 +1573,18 @@ async function incrementDailyUsage(env: Env, resource: string, value: number): P
   ).bind(day(now), resource, value, now).run();
 }
 
+async function recordingScope(env: Env, user: SessionUser): Promise<{ clause: string; values: unknown[] }> {
+  if (user.role === "owner") return { clause: "", values: [] };
+  if (user.role === "setter") return { clause: " AND ru.setter_user_id = ?", values: [user.id] };
+  const campaignIds = await visibleCampaignIds(env, user);
+  return campaignIds.length
+    ? { clause: ` AND ru.campaign_id IN (${campaignIds.map(() => "?").join(",")})`, values: campaignIds }
+    : { clause: " AND 1 = 0", values: [] };
+}
+
 async function recordingRow(env: Env, user: SessionUser, recordingId: string): Promise<WorkflowRow | null> {
   if (!recordingId) return null;
+  const scope = await recordingScope(env, user);
   const query = `SELECT ro.*, ru.campaign_id, ru.lead_id AS upload_lead_id, ru.setter_user_id AS upload_setter_user_id,
                         l.created_at AS log_created_at, l.business_name, l.phone, l.sheet_name, l.outcome, l.outcome_label,
                         l.notes, l.duration_sec AS log_duration_sec, tj.id AS transcription_id, tj.status AS transcription_status,
@@ -1436,10 +1593,8 @@ async function recordingRow(env: Env, user: SessionUser, recordingId: string): P
                  LEFT JOIN call_logs l ON l.id = ro.log_id
                  LEFT JOIN transcription_jobs tj ON tj.recording_key = ro.id
                  LEFT JOIN recording_reviews rr ON rr.recording_key = ro.id
-                 WHERE ro.id = ?${user.role === "setter" ? " AND ru.setter_user_id = ?" : ""} LIMIT 1`;
-  return user.role === "setter"
-    ? env.DB.prepare(query).bind(recordingId, user.id).first<WorkflowRow>()
-    : env.DB.prepare(query).bind(recordingId).first<WorkflowRow>();
+                 WHERE ro.id = ?${scope.clause} LIMIT 1`;
+  return env.DB.prepare(query).bind(recordingId, ...scope.values).first<WorkflowRow>();
 }
 
 function recordingPayload(row: WorkflowRow) {
@@ -1558,6 +1713,7 @@ async function handleRecordingAudio(env: Env, user: SessionUser, url: URL): Prom
 
 async function handleRecordings(env: Env, user: SessionUser, reconcile = false): Promise<Response> {
   if (reconcile && user.role === "owner") await reconcileR2Usage(env);
+  const scope = await recordingScope(env, user);
   const query = `SELECT ro.*, ru.campaign_id, ru.lead_id AS upload_lead_id, ru.setter_user_id AS upload_setter_user_id,
                         l.created_at AS log_created_at, l.business_name, l.phone, l.sheet_name, l.outcome, l.outcome_label,
                         l.notes, l.duration_sec AS log_duration_sec, tj.id AS transcription_id, tj.status AS transcription_status,
@@ -1566,13 +1722,11 @@ async function handleRecordings(env: Env, user: SessionUser, reconcile = false):
                  LEFT JOIN call_logs l ON l.id = ro.log_id
                  LEFT JOIN transcription_jobs tj ON tj.recording_key = ro.id
                  LEFT JOIN recording_reviews rr ON rr.recording_key = ro.id
-                 WHERE ro.upload_status = 'uploaded'${user.role === "setter" ? " AND ru.setter_user_id = ?" : ""}
+                 WHERE ro.upload_status = 'uploaded'${scope.clause}
                  ORDER BY ro.created_at DESC LIMIT 500`;
-  const rows = user.role === "setter"
-    ? await env.DB.prepare(query).bind(user.id).all<WorkflowRow>()
-    : await env.DB.prepare(query).all<WorkflowRow>();
+  const rows = await env.DB.prepare(query).bind(...scope.values).all<WorkflowRow>();
   const payload: Record<string, unknown> = { recordings: (rows.results || []).map(recordingPayload) };
-  if (user.role !== "setter") payload.operations = await operationalStatus(env);
+  if (user.role === "owner") payload.operations = await operationalStatus(env);
   return jsonResponse(payload);
 }
 
@@ -2189,8 +2343,8 @@ async function handleProtectedApi(request: Request, env: Env, url: URL): Promise
   if (routeKey === "GET /api/config") return jsonResponse(configPayload(auth.user));
   if (routeKey === "GET /api/users" || routeKey === "POST /api/users") return handleUsers(request, env, auth.user);
   if (routeKey === "GET /api/campaigns") return jsonResponse(await campaignListPayload(env, auth.user));
-  if (routeKey === "GET /api/campaign-options") return campaignOptions(env);
-  if (routeKey === "GET /api/campaign-setters") return campaignSetters(env);
+  if (routeKey === "GET /api/campaign-options") return campaignOptions(env, auth.user);
+  if (routeKey === "GET /api/campaign-setters") return campaignSetters(env, auth.user);
   if (routeKey === "GET /api/campaign-detail" || routeKey === "GET /api/campaign-leads") {
     return campaignDetail(env, auth.user, text(url.searchParams.get("campaignId"), 100));
   }

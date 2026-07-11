@@ -106,7 +106,7 @@
     document.body?.setAttribute("data-vc-role", role || "unknown");
     document.querySelectorAll("[data-vc-roles]").forEach((element) => {
       const allowed = element.dataset.vcRoles.split(",").map((value) => value.trim());
-      element.hidden = Boolean(role) && !allowed.includes(role);
+      element.hidden = Boolean(role) && !roleCanAccess(role, allowed);
     });
     if (role !== "setter") return;
 
@@ -122,11 +122,15 @@
     }
   }
 
+  function roleCanAccess(role, allowed) {
+    return allowed.includes(role) || (role === "director" && allowed.includes("manager"));
+  }
+
   async function currentUser() {
     if (!currentUserPromise) {
       currentUserPromise = api("/api/config")
         .then((config) => {
-          const user = config.user || null;
+          const user = config.user ? { ...config.user, capabilities: config.capabilities || {} } : null;
           applyRoleAwareShell(user);
           return user;
         })
@@ -163,7 +167,7 @@
 
   async function requireRoles(roles) {
     const user = await currentUser();
-    if (!user || roles.includes(user.role)) return true;
+    if (!user || roleCanAccess(user.role, roles)) return true;
     renderAccessDenied();
     return false;
   }
@@ -259,7 +263,7 @@
     const actions = sidebar?.querySelector(".vc-sidebar-actions");
     if (!sidebar || !nav || !actions) return;
 
-    if (user.role === "owner" && !nav.querySelector('a[href="/users"]')) {
+    if (user.capabilities?.manageUsers && !nav.querySelector('a[href="/users"]')) {
       const users = document.createElement("a");
       users.href = "/users";
       users.textContent = "Users";

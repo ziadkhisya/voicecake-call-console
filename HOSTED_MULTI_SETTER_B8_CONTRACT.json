@@ -3,6 +3,7 @@
   "sourceFile": "VoiceCake Call Console/voicecake-call-console/app.py",
   "roles": [
     "owner",
+    "director",
     "manager",
     "setter"
   ],
@@ -18,6 +19,7 @@
       "path": "/",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -43,6 +45,7 @@
       "path": "/logs",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -52,6 +55,7 @@
       "path": "/recordings",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -61,6 +65,7 @@
       "path": "/kpis",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -69,7 +74,9 @@
     {
       "path": "/users",
       "roles": [
-        "owner"
+        "owner",
+        "director",
+        "manager"
       ],
       "surface": "users"
     }
@@ -102,6 +109,7 @@
       "path": "/api/campaign-detail",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -112,6 +120,7 @@
       "path": "/api/campaign-leads",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -125,6 +134,7 @@
       "path": "/api/campaign-options",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -136,6 +146,7 @@
       "path": "/api/campaign-setters",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -147,6 +158,7 @@
       "path": "/api/campaigns",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -160,6 +172,7 @@
       "path": "/api/config",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -174,6 +187,7 @@
       "path": "/api/export/console",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -185,6 +199,7 @@
       "path": "/api/export/leads.csv",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -196,6 +211,7 @@
       "path": "/api/export/logs.csv",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -207,6 +223,7 @@
       "path": "/api/export/updated.xlsx",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -219,6 +236,7 @@
       "path": "/api/google-sheets-sync",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -230,6 +248,7 @@
       "path": "/api/google-transcript-sheets-sync",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -241,6 +260,7 @@
       "path": "/api/kpi-options",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -253,6 +273,7 @@
       "path": "/api/kpis",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -266,6 +287,7 @@
       "path": "/api/lead-detail",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -277,6 +299,7 @@
       "path": "/api/lead-history",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": []
@@ -286,6 +309,7 @@
       "path": "/api/leads",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -298,6 +322,7 @@
       "path": "/api/leads-dashboard",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -310,6 +335,7 @@
       "path": "/api/logs",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -324,6 +350,7 @@
       "path": "/api/recording-audio",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -339,6 +366,7 @@
       "path": "/api/recordings",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -352,6 +380,7 @@
       "path": "/api/state",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": []
@@ -361,6 +390,7 @@
       "path": "/api/transcript-download",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -382,7 +412,9 @@
       "method": "GET",
       "path": "/api/users",
       "roles": [
-        "owner"
+        "owner",
+        "director",
+        "manager"
       ],
       "uiConsumers": [
         "users.js"
@@ -393,6 +425,7 @@
       "path": "/api/campaign-assignment",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -404,6 +437,7 @@
       "path": "/api/campaign-preview",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -415,6 +449,7 @@
       "path": "/api/campaign-status",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -426,6 +461,7 @@
       "path": "/api/campaigns",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -438,6 +474,7 @@
       "path": "/api/delete-lead-list",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -459,6 +496,7 @@
       "path": "/api/google-sheets-sync/run",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -480,6 +518,7 @@
       "path": "/api/google-transcript-sheets-sync/run",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -491,6 +530,7 @@
       "path": "/api/import-leads",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -502,6 +542,7 @@
       "path": "/api/lead-annotation",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -513,6 +554,7 @@
       "path": "/api/lead-followup",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -525,6 +567,7 @@
       "path": "/api/lead-reset",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": []
@@ -534,6 +577,7 @@
       "path": "/api/log-review",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -545,6 +589,7 @@
       "path": "/api/logs",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -595,6 +640,7 @@
       "path": "/api/recording-retention-keep",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -606,6 +652,7 @@
       "path": "/api/recording-review",
       "roles": [
         "owner",
+        "director",
         "manager"
       ],
       "uiConsumers": [
@@ -617,6 +664,7 @@
       "path": "/api/recordings",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -630,6 +678,7 @@
       "path": "/api/transcription-job",
       "roles": [
         "owner",
+        "director",
         "manager",
         "setter"
       ],
@@ -651,7 +700,9 @@
       "method": "POST",
       "path": "/api/users",
       "roles": [
-        "owner"
+        "owner",
+        "director",
+        "manager"
       ],
       "uiConsumers": [
         "users.js"
@@ -771,7 +822,7 @@
       "invariant": "Setter role is denied manager-wide data and exports."
     },
     {
-      "name": "owner_user_admin",
+      "name": "hierarchical_user_admin",
       "request": {
         "method": "POST",
         "path": "/api/users",
@@ -788,7 +839,7 @@
           "oneTimePassword"
         ]
       },
-      "invariant": "Manager and setter are denied; passwords are generated server-side."
+      "invariant": "Owner manages hierarchy; directors manage their teams; managers manage direct setters; passwords are generated server-side."
     },
     {
       "name": "retention_cleanup",

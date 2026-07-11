@@ -34,14 +34,14 @@
           <a href="/recordings">Recordings</a>
           <a class="active" href="/users">Users</a>
         </nav>
-        <div class="vc-side-note"><span>Owner controls</span><strong>Internal accounts</strong><p>Create, reset, and disable disposable username accounts.</p></div>
+        <div class="vc-side-note"><span>Team controls</span><strong>Internal accounts</strong><p>Create, reset, and disable accounts within your team.</p></div>
       </aside>
 
       <section class="vc-main vc-users-shell">
         <header class="topbar">
           <div class="brand">
             <span class="brand-mark">VC</span>
-            <div><span class="brand-kicker">Owner only</span><h1>Internal accounts</h1><p>Passwords are generated server-side and shown once.</p></div>
+            <div><span class="brand-kicker">Team hierarchy</span><h1>Internal accounts</h1><p>Passwords are generated server-side and shown once.</p></div>
           </div>
           <div class="top-actions"><a class="ghost-link" href="/">Open Console</a></div>
         </header>
@@ -51,7 +51,8 @@
             <div class="campaign-section-head"><span>New account</span><strong>Create user</strong></div>
             <label class="field"><span>Username</span><input id="newUsername" type="text" autocomplete="off" autocapitalize="none" placeholder="setter3" required /></label>
             <label class="field"><span>Display name</span><input id="newDisplayName" type="text" autocomplete="off" placeholder="Disposable Setter 3" /></label>
-            <label class="field"><span>Role</span><select id="newRole"><option value="setter">Setter</option><option value="manager">Manager</option><option value="owner">Owner</option></select></label>
+            <label class="field"><span>Role</span><select id="newRole"></select></label>
+            <label id="newSupervisorField" class="field"><span>Reports to</span><select id="newSupervisor"></select></label>
             <label class="field"><span>Optional label (.test only)</span><input id="newEmail" type="text" autocomplete="off" placeholder="setter3@voicecake.test" /></label>
             <p id="usersError" class="vc-form-error hidden" role="alert"></p>
             <button class="primary-btn" type="submit">Create and show password</button>

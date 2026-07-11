@@ -1,7 +1,7 @@
 const { api, decisionMakerLabel } = window.VoiceCake;
 
 const campaignState = {
-  options: { sheets: [], categories: [], phoneTypes: [] },
+  options: { sheets: [], categories: [], phoneTypes: [], managers: [] },
   campaigns: [],
   user: null,
   setters: [],
@@ -16,6 +16,8 @@ const campaignEls = {
   form: document.querySelector("#campaignForm"),
   error: document.querySelector("#campaignError"),
   name: document.querySelector("#campaignNameInput"),
+  manager: document.querySelector("#campaignManager"),
+  managerField: document.querySelector("#campaignManagerField"),
   start: document.querySelector("#campaignStartDate"),
   end: document.querySelector("#campaignEndDate"),
   dailyTarget: document.querySelector("#campaignDailyTarget"),
@@ -47,7 +49,7 @@ const campaignEls = {
 };
 
 function canManageCampaigns() {
-  return ["owner", "manager"].includes(campaignState.user?.role);
+  return Boolean(campaignState.user?.capabilities?.manageCampaigns);
 }
 
 function showError(message) {
@@ -114,6 +116,7 @@ function campaignPayload() {
 
   return {
     name: campaignEls.name.value.trim(),
+    managerUserId: campaignEls.manager.value,
     startDate: campaignEls.start.value || todayIso(),
     endDate: campaignEls.end.value || campaignEls.start.value || todayIso(),
     dailyTarget: number(campaignEls.dailyTarget.value),
@@ -152,6 +155,15 @@ function renderChoices() {
     empty.textContent = "No phone type labels found in the workbook yet.";
     campaignEls.phoneTypeChoices.replaceChildren(empty);
   }
+}
+
+function renderManagers() {
+  const managers = campaignState.options.managers || [];
+  campaignEls.manager.replaceChildren(new Option("Choose manager", ""));
+  managers.forEach((manager) => campaignEls.manager.append(new Option(manager.displayName, manager.id)));
+  const isManager = campaignState.user?.role === "manager";
+  campaignEls.managerField.hidden = isManager;
+  campaignEls.manager.required = !isManager;
 }
 
 function statNode(label, value, helper = "") {
@@ -366,6 +378,7 @@ function renderCampaignDetail() {
 async function loadOptions() {
   campaignState.options = await api("/api/campaign-options");
   renderChoices();
+  renderManagers();
 }
 
 async function loadSetters() {
@@ -489,7 +502,7 @@ async function init() {
   campaignEls.dailyTarget.value = "120";
   try {
     const config = await api("/api/config");
-    campaignState.user = config.user || null;
+    campaignState.user = config.user ? { ...config.user, capabilities: config.capabilities || {} } : null;
     if (canManageCampaigns()) {
       await Promise.all([loadOptions(), loadSetters()]);
     } else {

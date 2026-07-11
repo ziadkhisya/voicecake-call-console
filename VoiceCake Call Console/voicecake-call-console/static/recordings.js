@@ -16,7 +16,7 @@ function isSetter() {
 }
 
 function canManageQa() {
-  return ["owner", "manager"].includes(recordingsState.user?.role);
+  return Boolean(recordingsState.user?.capabilities?.reviewAllSetters);
 }
 
 function isOwner() {
