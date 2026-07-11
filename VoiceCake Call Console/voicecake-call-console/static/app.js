@@ -1367,7 +1367,19 @@ function queueSourceLeads() {
   return els.searchAllSheetsToggle?.checked ? state.allSheetLeads : state.leads;
 }
 
+function hasUnfinishedAttempt() {
+  return Boolean(
+    state.callActive ||
+    state.recording ||
+    state.recordingScheduled ||
+    state.pendingRecording ||
+    state.attemptEnded ||
+    (state.outcomeDirty && state.selectedOutcome)
+  );
+}
+
 function filterLeads() {
+  const currentLead = state.currentLead;
   const term = els.searchInput.value.trim();
   const mode = els.queueMode.value;
   const requireDecisionMakerName = Boolean(els.dmNameOnlyToggle?.checked);
@@ -1382,6 +1394,12 @@ function filterLeads() {
     return true;
   });
   sortQueueLeads();
+
+  if (currentLead && hasUnfinishedAttempt()) {
+    state.selectedIndex = state.filtered.findIndex((lead) => lead.id === currentLead.id);
+    state.currentLead = currentLead;
+    return;
+  }
 
   if (state.selectedIndex >= state.filtered.length) {
     state.selectedIndex = Math.max(0, state.filtered.length - 1);
@@ -2425,9 +2443,24 @@ function renderQueuePanel() {
 }
 
 async function selectLead(index) {
-  if (state.recording) {
-    showError("Stop the active recording before changing leads.");
-    return;
+  const targetLead = state.filtered[index] || null;
+  if (targetLead && targetLead.id !== state.currentLead?.id && hasUnfinishedAttempt()) {
+    if (state.callActive || state.recording || state.recordingScheduled || state.pendingRecording) {
+      showError("End the active attempt before changing leads.");
+      return;
+    }
+    if (!state.selectedOutcome) {
+      showError("Select an outcome for the ended attempt before changing leads.");
+      return;
+    }
+    if (!(await saveSelectedOutcomeBeforeLeaving())) return;
+    filterLeads();
+    index = state.filtered.findIndex((lead) => lead.id === targetLead.id);
+    if (index < 0) {
+      setAttemptStatus("The selected lead is no longer in the current queue.", "idle");
+      render();
+      return;
+    }
   }
   state.selectedIndex = Math.max(0, Math.min(index, state.filtered.length - 1));
   state.currentLead = state.filtered[state.selectedIndex] || null;
