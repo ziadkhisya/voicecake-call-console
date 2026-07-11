@@ -357,6 +357,13 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
 
 
 class B8WorkerTests(unittest.TestCase):
+    def test_hosted_retention_keeps_long_gatekeeper_and_manager_calls(self) -> None:
+        source = (CLOUDFLARE / "src" / "index.ts").read_text(encoding="utf-8")
+        self.assertIn('duration > 120', source)
+        self.assertIn('outcome.startsWith("gatekeeper_")', source)
+        self.assertIn('role.includes("manager")', source)
+        self.assertIn('role.includes("owner")', source)
+
     def test_local_worker_acceptance(self) -> None:
         self.assertTrue(Path(NODE).exists(), "Node runtime not found; set VOICECAKE_NODE")
         self.assertTrue(WRANGLER.exists(), "Run pnpm install in cloudflare first")

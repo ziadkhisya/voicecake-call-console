@@ -1578,8 +1578,10 @@ async function handleRecordings(env: Env, user: SessionUser, reconcile = false):
 
 function retentionDecision(row: WorkflowRow): { status: string; reason: string } {
   const outcome = text(row.outcome).toLowerCase();
+  const role = text(row.decision_maker_role).toLowerCase();
   const duration = count(row.duration_sec);
-  const qualified = new Set(["decision_maker", "pitched", "resonated", "booked", "meeting_booked"]).has(outcome) && duration > 120;
+  const qualified = duration > 120 && (new Set(["decision_maker", "pitched", "resonated", "booked", "meeting_booked"]).has(outcome)
+    || outcome.startsWith("gatekeeper_") || role.includes("manager") || role.includes("owner"));
   return qualified
     ? { status: "kept", reason: `qualified_${outcome}_${duration}s` }
     : { status: "delete_pending", reason: `transcript_complete_${outcome || "other"}_${duration}s` };
@@ -1587,7 +1589,7 @@ function retentionDecision(row: WorkflowRow): { status: string; reason: string }
 
 async function applyRetentionAfterTranscript(env: Env, job: WorkflowRow): Promise<void> {
   const row = await env.DB.prepare(
-    `SELECT ro.id, ro.retention_reason, l.outcome, l.duration_sec FROM recording_objects ro
+    `SELECT ro.id, ro.retention_reason, l.outcome, l.decision_maker_role, l.duration_sec FROM recording_objects ro
      LEFT JOIN call_logs l ON l.id = ro.log_id WHERE ro.id = ?`,
   ).bind(text(job.recording_key)).first<WorkflowRow>();
   if (!row) return;
