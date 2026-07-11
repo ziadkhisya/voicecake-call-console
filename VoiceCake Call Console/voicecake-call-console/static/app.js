@@ -160,7 +160,6 @@ const els = {
   sheetsSyncMenuBtn: document.querySelector("#sheetsSyncMenuBtn"),
   sheetsSyncMenu: document.querySelector("#sheetsSyncMenu"),
   sheetsSyncSpreadsheet: document.querySelector("#sheetsSyncSpreadsheet"),
-  sheetsSyncCredentialsPath: document.querySelector("#sheetsSyncCredentialsPath"),
   sheetsSyncInterval: document.querySelector("#sheetsSyncInterval"),
   sheetsSyncEnabled: document.querySelector("#sheetsSyncEnabled"),
   sheetsSyncReadyLabel: document.querySelector("#sheetsSyncReadyLabel"),
@@ -171,7 +170,6 @@ const els = {
   sheetsSyncNowBtn: document.querySelector("#sheetsSyncNowBtn"),
   sheetsSyncHistoryBtn: document.querySelector("#sheetsSyncHistoryBtn"),
   transcriptSyncSpreadsheet: document.querySelector("#transcriptSyncSpreadsheet"),
-  transcriptSyncCredentialsPath: document.querySelector("#transcriptSyncCredentialsPath"),
   transcriptSyncInterval: document.querySelector("#transcriptSyncInterval"),
   transcriptSyncEnabled: document.querySelector("#transcriptSyncEnabled"),
   transcriptSyncReadyLabel: document.querySelector("#transcriptSyncReadyLabel"),
@@ -3270,7 +3268,6 @@ function renderSheetsSyncStatus(status = state.sheetsSync, message = "") {
   state.sheetsSync = status || state.sheetsSync || {};
   const current = state.sheetsSync;
   if (els.sheetsSyncSpreadsheet) els.sheetsSyncSpreadsheet.value = current.spreadsheetId || "";
-  if (isOwner() && els.sheetsSyncCredentialsPath) els.sheetsSyncCredentialsPath.value = current.credentialsPath || "";
   if (els.sheetsSyncInterval) els.sheetsSyncInterval.value = sheetsSyncIntervalValue(current.autoSyncMinutes);
   if (els.sheetsSyncEnabled) els.sheetsSyncEnabled.checked = current.enabled !== false;
   if (els.sheetsSyncReadyLabel) {
@@ -3309,7 +3306,6 @@ async function saveSheetsSyncSettings({ quiet = false } = {}) {
   const payload = {
     enabled: Boolean(els.sheetsSyncEnabled?.checked),
     spreadsheetId: els.sheetsSyncSpreadsheet?.value.trim() || "",
-    credentialsPath: els.sheetsSyncCredentialsPath?.value.trim() || "",
     autoSyncMinutes: Number(els.sheetsSyncInterval?.value || 0),
   };
   const response = await api("/api/google-sheets-sync", {
@@ -3368,7 +3364,6 @@ function renderTranscriptSyncStatus(status = state.transcriptSync, message = "")
   state.transcriptSync = status || state.transcriptSync || {};
   const current = state.transcriptSync;
   if (els.transcriptSyncSpreadsheet) els.transcriptSyncSpreadsheet.value = current.spreadsheetId || "";
-  if (isOwner() && els.transcriptSyncCredentialsPath) els.transcriptSyncCredentialsPath.value = current.credentialsPath || "";
   if (els.transcriptSyncInterval) els.transcriptSyncInterval.value = transcriptSyncIntervalValue(current.autoSyncMinutes);
   if (els.transcriptSyncEnabled) els.transcriptSyncEnabled.checked = current.enabled !== false;
   if (els.transcriptSyncReadyLabel) {
@@ -3406,7 +3401,6 @@ async function saveTranscriptSyncSettings({ quiet = false } = {}) {
   const payload = {
     enabled: Boolean(els.transcriptSyncEnabled?.checked),
     spreadsheetId: els.transcriptSyncSpreadsheet?.value.trim() || "",
-    credentialsPath: els.transcriptSyncCredentialsPath?.value.trim() || "",
     autoSyncMinutes: Number(els.transcriptSyncInterval?.value || 0),
   };
   const response = await api("/api/google-transcript-sheets-sync", {

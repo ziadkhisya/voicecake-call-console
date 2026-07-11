@@ -435,6 +435,8 @@ class B8WorkerTests(unittest.TestCase):
                     f"CREDENTIAL_PEPPER:{package['pepper']}",
                     "--var",
                     "CREDENTIAL_MODE:hmac",
+                    "--var",
+                    "R2_PREFIX:production/",
                 ]
                 + common,
                 cwd=CLOUDFLARE,

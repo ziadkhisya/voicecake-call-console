@@ -40,7 +40,7 @@ interface R2Bucket {
   get(key: string): Promise<R2ObjectBody | R2Object | null>;
   put(key: string, value: ReadableStream<Uint8Array>, options?: { httpMetadata?: { contentType?: string } }): Promise<R2Object | null>;
   delete(key: string | string[]): Promise<void>;
-  list(options?: { cursor?: string; limit?: number }): Promise<{ objects: R2Object[]; truncated: boolean; cursor?: string }>;
+  list(options?: { cursor?: string; limit?: number; prefix?: string }): Promise<{ objects: R2Object[]; truncated: boolean; cursor?: string }>;
 }
 
 interface Queue<T> {
@@ -77,6 +77,7 @@ interface Env {
   TRANSCRIPTION_QUEUE: Queue<{ jobId: string }>;
   AI: AiBinding;
   RELEASE: string;
+  R2_PREFIX?: string;
   CREDENTIAL_MODE?: "pbkdf2" | "hmac";
   CREDENTIAL_PEPPER?: string;
   GROQ_API_KEY?: string;
@@ -287,6 +288,10 @@ function randomToken(bytes: number): string {
   const value = new Uint8Array(bytes);
   crypto.getRandomValues(value);
   return base64url(value);
+}
+
+function recordingPrefix(env: Env): string {
+  return env.R2_PREFIX || "";
 }
 
 async function sha256(value: string): Promise<string> {
@@ -1509,7 +1514,7 @@ async function handleRecordingUpload(request: Request, env: Env, user: SessionUs
     return jsonResponse({ error: "Recording storage growth is paused at its staging safety limit.", code: "r2_growth_blocked" }, 507);
   }
   const recordingId = crypto.randomUUID();
-  const objectKey = `media/${crypto.randomUUID()}`;
+  const objectKey = `${recordingPrefix(env)}media/${crypto.randomUUID()}`;
   try {
     const object = await env.RECORDINGS.put(objectKey, request.body, { httpMetadata: { contentType } });
     if (!object) throw new Error("r2_put_failed");
@@ -2131,7 +2136,7 @@ async function reconcileR2Usage(env: Env): Promise<void> {
   let cursor: string | undefined;
   let total = 0;
   do {
-    const page = await env.RECORDINGS.list({ cursor, limit: 1_000 });
+    const page = await env.RECORDINGS.list({ cursor, limit: 1_000, prefix: recordingPrefix(env) });
     total += page.objects.reduce((sum, object) => sum + object.size, 0);
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
