@@ -12,15 +12,16 @@ type DataTableProps<T extends { id: string }> = {
   columns: ColumnDef<T>[]
   data: T[]
   emptyMessage: string
+  className?: string
   selectedId?: string
   onRowClick?: (row: T) => void
 }
 
-export function DataTable<T extends { id: string }>({ columns, data, emptyMessage, selectedId, onRowClick }: DataTableProps<T>) {
+export function DataTable<T extends { id: string }>({ columns, data, emptyMessage, className, selectedId, onRowClick }: DataTableProps<T>) {
   const table = useReactTable({ data, columns, getCoreRowModel: getCoreRowModel() })
 
   return (
-    <table className="leads-table">
+    <table className={className || "leads-table"}>
       <thead>{table.getHeaderGroups().map((group) => (
         <tr key={group.id}>{group.headers.map((header) => (
           <th key={header.id} scope="col">

@@ -22,7 +22,7 @@ const LEGACY_ORIGIN = "http://127.0.0.1:8765"
 
 const navItems = [
   { label: "Console", href: "/", icon: Phone, roles: ["owner", "director", "manager", "setter"] },
-  { label: "Campaigns", href: "/campaigns", icon: CalendarDays, roles: ["owner", "director", "manager"] },
+  { label: "Campaigns", href: "/campaigns", icon: CalendarDays, roles: ["owner", "manager"] },
   { label: "KPIs", href: "/kpis", icon: BarChart3, roles: ["owner", "director", "manager", "setter"] },
   { label: "Leads", href: "/leads", icon: UsersRound, roles: ["owner", "director", "manager"] },
   { label: "Logs", href: "/logs", icon: FileText, roles: ["owner", "director", "manager", "setter"] },
@@ -100,7 +100,7 @@ export function AppShell() {
             <span>Main menu</span>
             {visibleNav.map(({ label, href, icon: Icon }) => {
               const content = <><span className="vc-nav-icon"><Icon /></span><span className="vc-nav-label">{label}</span></>
-              return href === "/leads"
+              return href === "/leads" || href === "/campaigns"
                 ? <NavLink key={href} to={href} title={label} aria-label={label} data-label={label}>{content}</NavLink>
                 : <a key={href} href={`${LEGACY_ORIGIN}${href}`} title={label} aria-label={label} data-label={label}>{content}</a>
             })}

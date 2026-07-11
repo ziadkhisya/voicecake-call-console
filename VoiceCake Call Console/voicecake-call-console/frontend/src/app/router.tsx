@@ -3,6 +3,7 @@ import { Navigate, Route, BrowserRouter, Routes } from "react-router-dom"
 import { AppShell } from "@/components/product/app-shell"
 import { LoginPage } from "@/features/auth/login-page"
 import { ProtectedRoute, RequireRole } from "@/features/auth/auth"
+import { CampaignsPage } from "@/features/campaigns/campaigns-page"
 import { LeadsPage } from "@/features/leads/leads-page"
 import { MigrationReadyPage } from "@/features/migration/migration-ready-page"
 import { UsersPage } from "@/features/users/users-page"
@@ -16,7 +17,9 @@ export function AppRouter() {
           <Route element={<AppShell />}>
             <Route path="/" element={<MigrationReadyPage />} />
             <Route path="/migration" element={<MigrationReadyPage />} />
-            <Route path="/campaigns" element={<MigrationReadyPage />} />
+            <Route element={<RequireRole roles={["owner", "manager"]} />}>
+              <Route path="/campaigns" element={<CampaignsPage />} />
+            </Route>
             <Route path="/kpis" element={<MigrationReadyPage />} />
             <Route element={<RequireRole roles={["owner", "director", "manager"]} />}>
               <Route path="/leads" element={<LeadsPage />} />
