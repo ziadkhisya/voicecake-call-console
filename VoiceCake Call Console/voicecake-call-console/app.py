@@ -67,6 +67,8 @@ except Exception:  # pragma: no cover - surfaced through Google Sheets setup sta
 APP_DIR = Path(__file__).resolve().parent
 WORKSPACE_DIR = APP_DIR.parent
 STATIC_DIR = APP_DIR / "static"
+REACT_DIST_DIR = APP_DIR / "frontend" / "dist"
+FRONTEND_MODE = (os.environ.get("VOICECAKE_FRONTEND") or "react").strip().lower()
 LEGACY_DATA_DIR = APP_DIR / "data"
 LEGACY_RECORDINGS_DIR = APP_DIR / "recordings"
 LEGACY_EXPORTS_DIR = APP_DIR / "exports"
@@ -7459,6 +7461,24 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
     def translate_path(self, path: str) -> str:
         parsed = urlparse(path)
         clean = unquote(parsed.path)
+        if FRONTEND_MODE == "react":
+            root = REACT_DIST_DIR.resolve()
+            relative = clean.lstrip("/")
+            target = (root / relative).resolve()
+            if relative and target.is_file() and path_is_inside(target, root):
+                return str(target)
+            if not Path(clean).suffix or clean in {
+                "/index.html",
+                "/login.html",
+                "/leads.html",
+                "/campaigns.html",
+                "/kpis.html",
+                "/logs.html",
+                "/recordings.html",
+                "/users.html",
+            }:
+                return str(root / "index.html")
+            return str(root / "__not_found__")
         if clean == "/":
             clean = "/index.html"
         page_paths = {
@@ -8533,6 +8553,12 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
 
 
 def main() -> None:
+    if FRONTEND_MODE not in {"react", "legacy"}:
+        raise RuntimeError("VOICECAKE_FRONTEND must be 'react' or 'legacy'.")
+    if FRONTEND_MODE == "react" and not (REACT_DIST_DIR / "index.html").is_file():
+        raise RuntimeError(
+            "React production build is missing. Run frontend/build_frontend.ps1 or set VOICECAKE_FRONTEND=legacy to roll back."
+        )
     bootstrap_external_data_dir()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)

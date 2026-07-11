@@ -159,6 +159,8 @@ Done when complete call attempt can be performed and persisted with parity.
 
 ### Batch 8 — Production cutover and cleanup
 
+Cutover implemented 2026-07-11. React is default; legacy deletion remains gated on explicit parity approval. See `REACT_MIGRATION_REPORT.md` for rollback and remaining risks.
+
 Deliver:
 
 - Python serves production React build with SPA fallback while preserving `/api/*` and recording/transcript file routes.

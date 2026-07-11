@@ -10,9 +10,15 @@ $PidFile = Join-Path $RuntimeDir "server.pid"
 $StdoutLog = Join-Path $RuntimeDir "server.out.log"
 $StderrLog = Join-Path $RuntimeDir "server.err.log"
 $AppPy = Join-Path $AppDir "app.py"
+$FrontendBuild = Join-Path $AppDir "frontend\build_frontend.ps1"
 $Port = 8765
 $Url = "http://127.0.0.1:$Port"
 
+$FrontendMode = if ($env:VOICECAKE_FRONTEND) { $env:VOICECAKE_FRONTEND.ToLowerInvariant() } else { "react" }
+if ($FrontendMode -notin @("react", "legacy")) {
+  throw "VOICECAKE_FRONTEND must be 'react' or 'legacy'."
+}
+$env:VOICECAKE_FRONTEND = $FrontendMode
 $env:VOICECAKE_DATA_DIR = $DataRoot
 $env:VOICECAKE_HOST = "127.0.0.1"
 $env:VOICECAKE_PORT = "$Port"
@@ -23,6 +29,10 @@ if ($LocalDevRole -notin @("owner", "manager")) {
 }
 $env:VOICECAKE_LOCAL_DEV_ROLE = $LocalDevRole
 New-Item -ItemType Directory -Force -Path $DataDir, $RuntimeDir, $ProfileDir | Out-Null
+
+if ($FrontendMode -eq "react") {
+  & $FrontendBuild
+}
 
 function Test-VoiceCakeListener {
   param([int]$ProcessId)
