@@ -1,30 +1,67 @@
 import { useEffect, useState } from "react"
+import type { CSSProperties } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
-  BarChart3,
-  CalendarDays,
-  FileText,
-  Headphones,
+  AudioLines,
+  ChartNoAxesCombined,
+  Contact,
   LogOut,
+  Megaphone,
   Moon,
-  Phone,
+  PhoneCall,
+  ScrollText,
   Sun,
-  Users,
-  UsersRound,
+  UserCog,
 } from "lucide-react"
-import { NavLink, Outlet, useNavigate } from "react-router-dom"
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom"
 
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar"
+import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { currentUserQueryKey, useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
 
 const THEME_KEY = "voicecake.theme"
-const navItems = [
-  { label: "Console", href: "/", icon: Phone, roles: ["owner", "director", "manager", "setter"] },
-  { label: "Campaigns", href: "/campaigns", icon: CalendarDays, roles: ["owner", "manager"] },
-  { label: "KPIs", href: "/kpis", icon: BarChart3, roles: ["owner", "director", "manager", "setter"] },
-  { label: "Leads", href: "/leads", icon: UsersRound, roles: ["owner", "director", "manager"] },
-  { label: "Logs", href: "/logs", icon: FileText, roles: ["owner", "director", "manager", "setter"] },
-  { label: "Recordings", href: "/recordings", icon: Headphones, roles: ["owner", "director", "manager", "setter"] },
+
+const navGroups = [
+  {
+    label: "Calling",
+    items: [
+      { label: "Console", href: "/", icon: PhoneCall, roles: ["owner", "director", "manager", "setter"] },
+      { label: "Leads", href: "/leads", icon: Contact, roles: ["owner", "director", "manager"] },
+      { label: "Campaigns", href: "/campaigns", icon: Megaphone, roles: ["owner", "manager"] },
+    ],
+  },
+  {
+    label: "Review",
+    items: [
+      { label: "KPIs", href: "/kpis", icon: ChartNoAxesCombined, roles: ["owner", "director", "manager", "setter"] },
+      { label: "Recordings", href: "/recordings", icon: AudioLines, roles: ["owner", "director", "manager", "setter"] },
+      { label: "Logs", href: "/logs", icon: ScrollText, roles: ["owner", "director", "manager", "setter"] },
+    ],
+  },
+  {
+    label: "Administration",
+    items: [
+      { label: "Users", href: "/users", icon: UserCog, roles: ["owner"] },
+    ],
+  },
 ] as const
 
 function storedTheme() {
@@ -35,16 +72,76 @@ function storedTheme() {
   }
 }
 
+function defaultSidebarOpen() {
+  const saved = document.cookie.match(/(?:^|; )sidebar_state=(true|false)(?:;|$)/)?.[1]
+  return saved ? saved === "true" : window.matchMedia("(min-width: 1280px)").matches
+}
+
+function initials(name: string) {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "VC"
+}
+
+function SidebarToggle() {
+  const { isMobile, openMobile, state } = useSidebar()
+  const expanded = isMobile ? openMobile : state === "expanded"
+  const label = expanded ? "Collapse sidebar" : "Expand sidebar"
+
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<SidebarTrigger aria-label={label} />} />
+      <TooltipPopup side="right">{label}</TooltipPopup>
+    </Tooltip>
+  )
+}
+
+function AppNavigation({ role }: { role: string }) {
+  const location = useLocation()
+  const { isMobile, setOpenMobile } = useSidebar()
+
+  const groups = navGroups
+    .map((group) => ({ ...group, items: group.items.filter((item) => item.roles.some((itemRole) => itemRole === role)) }))
+    .filter((group) => group.items.length > 0)
+
+  return groups.map((group) => (
+    <SidebarGroup className="vc-app-nav-group" key={group.label}>
+      <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu>
+          {group.items.map(({ label, href, icon: Icon }) => (
+            <SidebarMenuItem key={href}>
+              <SidebarMenuButton
+                className="vc-app-nav-item"
+                isActive={location.pathname === href}
+                render={(
+                  <NavLink
+                    aria-label={label}
+                    end={href === "/"}
+                    onClick={() => isMobile && setOpenMobile(false)}
+                    to={href}
+                  />
+                )}
+                tooltip={label}
+              >
+                <Icon aria-hidden="true" className="size-[19px]!" strokeWidth={1.8} />
+                <span>{label}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ))}
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  ))
+}
+
 export function AppShell() {
   const currentUser = useCurrentUser()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [theme, setTheme] = useState(storedTheme)
   const user = currentUser.data!
-  const canManageUsers = Boolean(user.capabilities.manageUsers || user.role === "owner")
+  const displayName = user.displayName || user.username || "VoiceCake user"
 
   useEffect(() => {
-    document.documentElement.classList.add("vc-nav-collapsed")
     document.documentElement.dataset.vcTheme = theme
     document.documentElement.classList.toggle("dark", theme === "dark")
     try {
@@ -63,64 +160,80 @@ export function AppShell() {
     }
   }
 
-  const visibleNav = navItems.filter((item) => (item.roles as readonly string[]).includes(user.role))
-
   return (
-    <main className="vc-body">
-      <div className="vc-shell">
-        <aside className="vc-sidebar">
-          <div className="vc-side-brand">
-            <span className="vc-brand-mark">VC</span>
-            <div><strong>VoiceCake</strong><span>Outbound ops</span></div>
-          </div>
-          <div className="vc-sidebar-actions">
-            <button
-              className="vc-icon-btn"
-              type="button"
-              title={theme === "dark" ? "Use light mode" : "Use dark mode"}
-              aria-label={theme === "dark" ? "Use light mode" : "Use dark mode"}
-              aria-pressed={theme === "dark"}
-              onClick={() => setTheme((value) => value === "dark" ? "light" : "dark")}
-            >
-              {theme === "dark" ? <Sun /> : <Moon />}
-            </button>
-            <button
-              className="vc-icon-btn"
-              type="button"
-              title={`Sign out ${user.displayName || user.username}`}
-              aria-label={`Sign out ${user.displayName || user.username}`}
-              onClick={logout}
-            >
-              <LogOut />
-            </button>
-          </div>
-          <nav className="vc-nav" aria-label="Main navigation">
-            <span>Main menu</span>
-            {visibleNav.map(({ label, href, icon: Icon }) => {
-              const content = <><span className="vc-nav-icon"><Icon /></span><span className="vc-nav-label">{label}</span></>
-              return ["/", "/leads", "/campaigns", "/kpis", "/logs", "/recordings"].includes(href)
-                ? <NavLink key={href} to={href} title={label} aria-label={label} data-label={label}>{content}</NavLink>
-                : <a key={href} href={href} title={label} aria-label={label} data-label={label}>{content}</a>
-            })}
-            {canManageUsers ? (
-              <NavLink to="/users" title="Users" aria-label="Users" data-label="Users">
-                <span className="vc-nav-icon"><Users /></span>
-                <span className="vc-nav-label">Users</span>
-              </NavLink>
-            ) : null}
-          </nav>
-          <div className="vc-side-note">
-            <span>{user.role === "setter" ? "Assigned work" : "Team controls"}</span>
-            <strong>{user.role === "setter" ? "Setter workspace" : "Internal accounts"}</strong>
-            <p>{user.role === "setter"
-              ? "Call assigned leads, save outcomes, and review your own history."
-              : "Create, reset, and disable accounts within your team."}</p>
-          </div>
-        </aside>
-        <section className="vc-main">
-          <Outlet />
-        </section>
-      </div>
-    </main>
+    <div className="vc-body">
+      <SidebarProvider
+        className="vc-app-shell"
+        defaultOpen={defaultSidebarOpen()}
+        style={{ "--sidebar-width": "240px", "--sidebar-width-icon": "70px" } as CSSProperties}
+      >
+        <TooltipProvider delay={450}>
+          <Sidebar className="vc-app-sidebar" collapsible="icon">
+            <SidebarHeader className="vc-app-sidebar-header">
+              <div className="vc-app-brand">
+                <span className="vc-app-brand-mark" aria-hidden="true">VC</span>
+                <strong>VoiceCake</strong>
+              </div>
+              <SidebarToggle />
+            </SidebarHeader>
+
+            <SidebarContent className="vc-app-sidebar-content">
+              <nav aria-label="Main navigation">
+                <AppNavigation role={user.role} />
+              </nav>
+            </SidebarContent>
+
+            <SidebarFooter className="vc-app-sidebar-footer">
+              <div className="vc-sidebar-user">
+                <Avatar className="vc-sidebar-avatar">
+                  <AvatarFallback>{initials(displayName)}</AvatarFallback>
+                </Avatar>
+                <span className="vc-sidebar-user-copy">
+                  <strong>{displayName}</strong>
+                  <small>{user.role}</small>
+                </span>
+              </div>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    aria-label={theme === "dark" ? "Use light mode" : "Use dark mode"}
+                    aria-pressed={theme === "dark"}
+                    className="vc-app-footer-action"
+                    onClick={() => setTheme((value) => value === "dark" ? "light" : "dark")}
+                    tooltip={theme === "dark" ? "Use light mode" : "Use dark mode"}
+                    type="button"
+                  >
+                    {theme === "dark" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+                    <span>Appearance</span>
+                    <small>{theme === "dark" ? "Dark" : "Light"}</small>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    aria-label={`Sign out ${displayName}`}
+                    className="vc-app-footer-action"
+                    onClick={logout}
+                    tooltip="Sign out"
+                    type="button"
+                  >
+                    <LogOut aria-hidden="true" />
+                    <span>Sign out</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarFooter>
+            <SidebarRail />
+          </Sidebar>
+
+          <SidebarInset className="vc-main">
+            <div className="vc-mobile-shell-bar md:hidden">
+              <SidebarToggle />
+              <span>VoiceCake</span>
+            </div>
+            <Outlet />
+          </SidebarInset>
+        </TooltipProvider>
+      </SidebarProvider>
+    </div>
   )
 }
