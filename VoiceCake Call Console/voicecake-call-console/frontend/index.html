@@ -10,7 +10,6 @@
           const theme = localStorage.getItem("voicecake.theme") === "dark" ? "dark" : "light"
           document.documentElement.dataset.vcTheme = theme
           document.documentElement.classList.toggle("dark", theme === "dark")
-          document.documentElement.classList.add("vc-nav-collapsed")
         } catch (_) {
           document.documentElement.dataset.vcTheme = "light"
         }
