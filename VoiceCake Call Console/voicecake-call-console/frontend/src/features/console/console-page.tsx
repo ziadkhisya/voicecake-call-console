@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ExternalLink, Filter, List, MapPin, Paperclip, Phone, RefreshCw, RotateCcw, Search, Square } from "lucide-react"
+import { Building2, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock3, ExternalLink, Filter, Globe2, List, MapPin, Paperclip, Phone, RefreshCw, RotateCcw, Search, Square, Star, Target, UserRound } from "lucide-react"
 
+import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Field, FieldLabel } from "@/components/ui/field"
+import { Label } from "@/components/ui/label"
+import { Radio, RadioGroup } from "@/components/ui/radio-group"
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs"
+import { Textarea } from "@/components/ui/textarea"
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
 
@@ -51,37 +60,54 @@ const PREFS_KEY = "voicecake.console.preferences"
 const TERMINAL_OUTCOMES = new Set(["booked", "demo_discovery_booked", "not_interested", "not_interested_before_pitch", "not_interested_after_pitch", "dm_reached_not_interested", "dm_reached_already_has_solution", "dm_reached_already_has_good_ai", "dm_reached_ai_skeptical", "dm_reached_bad_fit", "dnc", "wrong_number", "number_not_in_service", "number_not_working", "bad_lead_no_contact_path", "duplicate_remove", "disqualified"])
 const CALLBACK_OUTCOMES = new Set(["callback", "dm_reached_busy_callback", "gatekeeper_callback_time_given", "gatekeeper_email_given"])
 const MEETING_OUTCOMES = new Set(["booked", "demo_discovery_booked"])
-const OUTCOME_GROUPS = [
-  { id: "call_status", label: "Call status", outcomes: [
-    ["not_called", "Not Called"], ["no_answer", "No Answer"], ["voicemail", "Voicemail / Answer Machine"],
-    ["gatekeeper_blocked_no_transfer", "Gatekeeper - Blocked / No Transfer"], ["gatekeeper_dm_unavailable", "Gatekeeper - DM Unavailable"],
-    ["hung_up_disconnected", "Hung Up / Disconnected"], ["connection_issue_call_failed", "Connection Issue / Call Failed"],
+const JOURNEY_STAGES = [
+  { id: "connection", label: "Connection", prompt: "What happened when the number was dialed?", outcomes: [
+    ["not_called", "Not called", "Attempt has not been placed yet."], ["no_answer", "No answer", "The call rang without an answer."],
+    ["voicemail", "Voicemail / answer machine", "The call reached a recorded mailbox."], ["hung_up_disconnected", "Hung up / disconnected", "The call ended before a conversation."],
+    ["connection_issue_call_failed", "Connection issue / call failed", "The provider could not complete the call."], ["wrong_number", "Wrong number", "The number belongs to someone else."],
+    ["number_not_in_service", "Number not in service", "The carrier reports an inactive number."], ["bad_lead_no_contact_path", "Bad lead / no contact path", "No usable route to this business remains."],
+    ["duplicate_remove", "Duplicate / remove", "This lead duplicates another record."], ["dnc", "Do not call", "The contact requested no further calls."],
   ] },
-  { id: "bad_lead", label: "Bad lead", outcomes: [
-    ["wrong_number", "Wrong Number"], ["number_not_in_service", "Number Not In Service"], ["bad_lead_no_contact_path", "Bad Lead / No Contact Path"],
-    ["duplicate_remove", "Duplicate / Remove"], ["dnc", "Do Not Call"],
+  { id: "gatekeeper", label: "Gatekeeper", prompt: "How did the gatekeeper handle the call?", outcomes: [
+    ["gatekeeper_blocked_no_transfer", "Blocked / no transfer", "Gatekeeper would not transfer."], ["gatekeeper_dm_unavailable", "DM unavailable", "Decision maker was not available."],
+    ["gatekeeper_transferred_dm_not_reached", "Transferred / DM not reached", "Transferred but did not reach the decision maker."], ["gatekeeper_callback_time_given", "Callback time given", "Gatekeeper provided a callback time."],
+    ["gatekeeper_email_given", "Email / send info", "Collect email or send information."], ["gatekeeper_message_taken", "Message taken", "Gatekeeper took a message for the decision maker."],
+    ["ivr_phone_tree_blocked", "IVR / phone tree blocked", "Automated routing prevented access."], ["asked_call_head_office", "Call head office", "Contact directed the call to a main office."],
   ] },
-  { id: "access", label: "Access", outcomes: [
-    ["ivr_phone_tree_blocked", "IVR / Bot / Phone Tree Blocked"], ["asked_call_head_office", "Asked To Call Head Office / Main Office"],
-    ["gatekeeper_transferred_dm_not_reached", "Gatekeeper - Transferred / DM Not Reached"], ["wrong_dm_name", "Wrong DM Name"],
+  { id: "decision_maker", label: "Decision maker", prompt: "What happened after reaching the decision maker?", outcomes: [
+    ["wrong_dm_name", "Wrong decision maker", "Contact is not the correct decision maker."], ["dm_reached_no_pitch", "Reached — no pitch", "Conversation ended before the pitch."],
+    ["not_interested_before_pitch", "Not interested — pre-pitch", "Decision maker declined before the pitch."], ["dm_reached_busy_callback", "Busy / call back", "Decision maker asked for another time."],
+    ["dm_reached_wants_email_info", "Wants email / info first", "Decision maker requested written information."], ["dm_reached_internal_review", "Needs internal review", "A partner or team must review first."],
+    ["callback", "Callback", "Schedule a specific next touch."],
   ] },
-  { id: "dm_reached", label: "DM reached", outcomes: [
-    ["dm_reached_no_pitch", "DM Reached - No Pitch"], ["not_interested_before_pitch", "Not Interested - Pre Pitch"],
-    ["dm_reached_busy_callback", "DM Reached - Busy / Call Back"], ["dm_reached_wants_email_info", "DM Reached - Wants Email / Info First"],
-    ["dm_reached_internal_review", "DM Reached - Needs Internal Review / Partner Approval"],
+  { id: "pitch", label: "Pitch", prompt: "How did the pitch land?", outcomes: [
+    ["not_interested_after_pitch", "Not interested — post-pitch", "Decision maker declined after hearing the pitch."], ["dm_reached_already_has_solution", "Already has solution", "An existing solution covers the need."],
+    ["dm_reached_already_has_good_ai", "Already has good AI", "Current AI setup is satisfactory."], ["dm_reached_ai_skeptical", "AI skeptical", "Decision maker objected to an AI approach."],
+    ["dm_reached_bad_fit", "Bad fit / too small", "Business is not a viable fit."],
   ] },
-  { id: "pitch_result", label: "Pitch/result", outcomes: [
-    ["not_interested_after_pitch", "Not Interested - Post Pitch"], ["dm_reached_already_has_solution", "DM Reached - Already Has Solution"],
-    ["dm_reached_already_has_good_ai", "DM Reached - Already Has Good AI"], ["dm_reached_ai_skeptical", "DM Reached - AI Skeptical / Against AI"],
-    ["dm_reached_bad_fit", "DM Reached - Bad Fit / Too Small"], ["resonated_not_booked", "Resonated No Book"],
-    ["demo_discovery_booked", "Demo / Discovery Booked"],
+  { id: "resonance", label: "Resonance", prompt: "Did the value resonate?", outcomes: [
+    ["resonated_not_booked", "Resonated — not booked", "Interest was clear, but no meeting was booked."],
   ] },
-  { id: "follow_up", label: "Follow-up", outcomes: [
-    ["callback", "Callback"], ["gatekeeper_callback_time_given", "Gatekeeper - Callback Time Given"],
-    ["gatekeeper_email_given", "Gatekeeper - Email Given / Send Info"], ["gatekeeper_message_taken", "Gatekeeper - Message Taken"],
+  { id: "booking", label: "Booking", prompt: "Was a discovery meeting secured?", outcomes: [
+    ["demo_discovery_booked", "Demo / discovery booked", "A meeting date and time were agreed."],
   ] },
 ] as const
-const OUTCOME_LABELS = Object.fromEntries(OUTCOME_GROUPS.flatMap((group) => group.outcomes as readonly (readonly [string, string])[])) as Record<string, string>
+const OUTCOME_LABELS = Object.fromEntries(JOURNEY_STAGES.flatMap((stage) => stage.outcomes.map(([value, label]) => [value, label]))) as Record<string, string>
+
+type SelectOption = { label: string; value: string }
+
+function ConsoleSelect({ label, value, options, disabled, onValueChange }: { label: string; value: string; options: SelectOption[]; disabled?: boolean; onValueChange: (value: string) => void }) {
+  const selected = options.find((option) => option.value === value) || null
+  return (
+    <Field className="console-field">
+      <FieldLabel>{label}</FieldLabel>
+      <Select items={options} value={selected} disabled={disabled} itemToStringValue={(option) => option.value} onValueChange={(next) => onValueChange((next as SelectOption | null)?.value || "")}>
+        <SelectTrigger><SelectValue /></SelectTrigger>
+        <SelectPopup>{options.map((option) => <SelectItem key={option.value} value={option}>{option.label}</SelectItem>)}</SelectPopup>
+      </Select>
+    </Field>
+  )
+}
 
 function storedPreferences(): Preferences {
   try { return JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") as Preferences } catch { return {} }
@@ -120,7 +146,7 @@ function normalizedBusiness(value = "") {
 }
 
 function outcomeBranch(outcome = "") {
-  return OUTCOME_GROUPS.find((group) => group.outcomes.some(([value]) => value === outcome))?.id || "call_status"
+  return JOURNEY_STAGES.find((stage) => stage.outcomes.some(([value]) => value === outcome))?.id || "connection"
 }
 
 function formatTimer(seconds: number) {
@@ -225,7 +251,7 @@ export function ConsolePage() {
   const [attemptEnded, setAttemptEnded] = useState(false)
   const [elapsed, setElapsed] = useState(0)
   const [selectedOutcome, setSelectedOutcome] = useState("")
-  const [outcomeGroup, setOutcomeGroup] = useState("call_status")
+  const [outcomeGroup, setOutcomeGroup] = useState("connection")
   const [outcomeDirty, setOutcomeDirty] = useState(false)
   const [savingAttempt, setSavingAttempt] = useState(false)
   const [notes, setNotes] = useState("")
@@ -239,7 +265,9 @@ export function ConsolePage() {
   const [meetingNote, setMeetingNote] = useState("")
   const [historyOpen, setHistoryOpen] = useState(false)
   const [queueCollapsed, setQueueCollapsed] = useState(() => { try { return localStorage.getItem("voicecake.queuePanelCollapsed") === "1" } catch { return false } })
+  const [queuePage, setQueuePage] = useState(0)
   const [advancedOpen, setAdvancedOpen] = useState(true)
+  const [notesTab, setNotesTab] = useState("notes")
   const [statsRange, setStatsRange] = useState("today")
   const [exportType, setExportType] = useState("performance")
   const [exportFormat, setExportFormat] = useState("xlsx")
@@ -372,11 +400,25 @@ export function ConsolePage() {
   const history = useMemo(() => (queue.data?.logs || []).filter((log) => log.leadId === lead?.id).sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()), [lead?.id, queue.data?.logs])
   const unfinished = callActive || recording || recordingScheduled || recordingSaving || attemptEnded || outcomeDirty
   const navigationRisk = unfinished || armed
+  const queuePageSize = 8
+  const queuePageCount = Math.max(1, Math.ceil(filtered.length / queuePageSize))
+  const safeQueuePage = Math.min(queuePage, queuePageCount - 1)
+  const queuePageItems = filtered.slice(safeQueuePage * queuePageSize, (safeQueuePage + 1) * queuePageSize)
+  const queueNext = filtered.slice(selectedIndex + 1, selectedIndex + 3)
+  const queueLater = queuePageItems.filter((item) => item.id !== lead?.id && !queueNext.some((next) => next.id === item.id))
 
   useEffect(() => {
     if (!filtered.length && !queueLeads.some((item) => item.id === selectedId)) setSelectedId("")
     else if (!filtered.some((item) => item.id === selectedId) && !queueLeads.some((item) => item.id === selectedId)) setSelectedId(filtered[0].id)
   }, [filtered, queueLeads, selectedId])
+
+  useEffect(() => {
+    if (matchedIndex >= 0) setQueuePage(Math.floor(matchedIndex / queuePageSize))
+  }, [matchedIndex])
+
+  useEffect(() => {
+    setQueuePage(0)
+  }, [campaignId, dmOnly, queueMode, search, searchAllSheets, sheet, sortBy, sortDir])
 
   useEffect(() => {
     if (linkedLeadId && queue.data?.leads.some((item) => item.id === linkedLeadId) && !filtered.some((item) => item.id === linkedLeadId) && queueMode !== "all") setQueueMode("all")
@@ -396,6 +438,7 @@ export function ConsolePage() {
     setNotesTouched(false)
     setSelectedOutcome(saved.lastOutcome || "")
     setOutcomeGroup(outcomeBranch(saved.lastOutcome))
+    setNotesTab("notes")
     setOutcomeDirty(false)
     const savedTimezone = saved.callbackTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
     setCallbackAt(callbackInputValue(saved.callbackAt || "", savedTimezone))
@@ -458,7 +501,7 @@ export function ConsolePage() {
     setAttemptEnded(false)
     setElapsed(0)
     setSelectedOutcome("")
-    setOutcomeGroup("call_status")
+    setOutcomeGroup("connection")
     setOutcomeDirty(false)
     setRecordingResult(null)
     setFailedUpload(null)
@@ -635,7 +678,7 @@ export function ConsolePage() {
     }
     setError("")
     setSelectedOutcome("")
-    setOutcomeGroup("call_status")
+    setOutcomeGroup("connection")
     setOutcomeDirty(false)
     setAttemptEnded(false)
     setRecordingResult(null)
@@ -666,6 +709,7 @@ export function ConsolePage() {
   async function chooseOutcome(outcome: string) {
     setSelectedOutcome(outcome)
     setOutcomeGroup(outcomeBranch(outcome))
+    if (CALLBACK_OUTCOMES.has(outcome) || MEETING_OUTCOMES.has(outcome)) setNotesTab("followup")
     setOutcomeDirty(true)
     setError("")
     if (!CALLBACK_OUTCOMES.has(outcome)) { setCallbackAt(""); setCallbackReason("") }
@@ -764,6 +808,25 @@ export function ConsolePage() {
     setNotesTouched(true)
   }
 
+  function setFollowupDate(value: string) {
+    const currentValue = MEETING_OUTCOMES.has(selectedOutcome) ? meetingAt : callbackAt
+    const next = `${value}T${currentValue.slice(11, 16) || "09:00"}`
+    if (MEETING_OUTCOMES.has(selectedOutcome)) setMeetingAt(next)
+    else setCallbackAt(next)
+  }
+
+  function setFollowupTime(value: string) {
+    const currentValue = MEETING_OUTCOMES.has(selectedOutcome) ? meetingAt : callbackAt
+    const next = `${currentValue.slice(0, 10) || localDate(new Date())}T${value}`
+    if (MEETING_OUTCOMES.has(selectedOutcome)) setMeetingAt(next)
+    else setCallbackAt(next)
+  }
+
+  function setFollowupReason(value: string) {
+    if (MEETING_OUTCOMES.has(selectedOutcome)) setMeetingNote(value)
+    else setCallbackReason(value)
+  }
+
   function toggleQueue() {
     const next = !queueCollapsed
     setQueueCollapsed(next)
@@ -812,18 +875,24 @@ export function ConsolePage() {
   }, [activePhone, autoCallHandled, lead, linkedLeadId, params])
   // oxlint-enable react-hooks/exhaustive-deps
 
-  if (config.isPending || campaigns.isPending) return <div className="vc-route-status">Loading Console…</div>
-  if (config.error || campaigns.error) return <div className="vc-route-status vc-route-error">{(config.error || campaigns.error)?.message}</div>
+  if (config.isPending || campaigns.isPending) return <div className="console-state-shell" aria-label="Loading Console"><Skeleton className="console-state-header" /><div className="console-state-grid"><Skeleton /><Skeleton /><Skeleton /></div></div>
+  if (config.error || campaigns.error) return <div className="console-state-shell console-state-error" role="alert"><strong>Console couldn’t load</strong><p>{(config.error || campaigns.error)?.message}</p><Button variant="outline" onClick={() => { void Promise.all([config.refetch(), campaigns.refetch()]) }}><RotateCcw />Retry</Button></div>
 
   const progress = activeCampaign?.progress || {}
   const campaignSummary = activeCampaign ? `${activeCampaign.name}: ${progress.todayCalls || 0}/${progress.dailyTarget || activeCampaign.dailyTarget || 0} today, ${progress.todayRemaining || 0} left. ${progress.totalCalls || 0} total calls logged.` : isSetter ? "No active campaign is assigned. Ask manager to assign your queue." : "No campaign selected. Sheet queue mode is active."
   const dm = dms[shownDmIndex]
-  const reviewCount = lead?.reviewCount === "" ? undefined : lead?.reviewCount
+  const reviewCount = lead?.reviewCount == null || ["", "null", "none", "nan"].includes(String(lead.reviewCount).trim().toLowerCase())
+    ? undefined
+    : lead.reviewCount
   const rating = [lead?.ratingNumber, lead?.googleRating, lead?.averageRating, lead?.yelpRating].find((value) => value !== "" && value !== undefined && value !== null)
   const latestHistory = history[0]
   const recorderLabel = recordingSaving ? "Saving" : recording ? "Recording" : recordingScheduled ? "Queued" : armed ? "Armed" : "Off"
   const recordingStatus = failedUpload ? failedUpload.message : recordingSaving ? "Saving recording" : recording ? "Recording current attempt" : recordingScheduled ? "Recording will start 5s after call launch." : armed ? "Recorder armed. Stay on Console while calling." : "Arm recorder once, choose Entire screen, and enable system audio."
-  const shownGroup = OUTCOME_GROUPS.find((group) => group.id === outcomeGroup) || OUTCOME_GROUPS[0]
+  const shownStage = JOURNEY_STAGES.find((stage) => stage.id === outcomeGroup) || JOURNEY_STAGES[0]
+  const journeyIndex = Math.max(0, JOURNEY_STAGES.findIndex((stage) => stage.id === shownStage.id))
+  const followupValid = Boolean(selectedOutcome)
+    && (!CALLBACK_OUTCOMES.has(selectedOutcome) || Boolean(callbackAt))
+    && (!MEETING_OUTCOMES.has(selectedOutcome) || Boolean(meetingAt))
   const kpis = performance.data?.summary || {}
   const outcomeMix = performance.data?.breakdowns?.outcomes || []
   const gatekeepers = Number(kpis.gatekeepers) || outcomeMix.filter((item) => String(item.name || item.label || "").toLowerCase().includes("gatekeeper")).reduce((sum, item) => sum + Number(item.count || 0), 0)
@@ -842,108 +911,105 @@ export function ConsolePage() {
     ["Responses", Number(kpis.responses) || 0, Number(kpis.totalCalls) || 0],
     ["DMs reached", Number(kpis.dmReached) || 0, Number(kpis.responses) || 0],
     ["Pitched", Number(kpis.pitched) || 0, Number(kpis.dmReached) || 0],
+    ["Resonated", Number(kpis.resonated) || 0, Number(kpis.pitched) || 0],
     ["Booked", Number(kpis.booked) || 0, Number(kpis.pitched) || 0],
   ] as const
   const target = Number(progress.dailyTarget || activeCampaign?.dailyTarget || 200)
-  const todayLabel = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date())
+  const totalOutcomes = outcomeMix.reduce((sum, item) => sum + Number(item.count || 0), 0)
+  const mixCount = (matches: (name: string) => boolean) => outcomeMix.reduce((sum, item) => sum + (matches(String(item.name || item.label || "").toLowerCase()) ? Number(item.count || 0) : 0), 0)
+  const outcomeSummary = [
+    ["Booked", mixCount((name) => name.includes("booked"))],
+    ["Callbacks set", mixCount((name) => name.includes("callback"))],
+    ["Not interested", mixCount((name) => name.includes("not interested"))],
+    ["No answer", mixCount((name) => name.includes("no answer"))],
+  ] as const
+  const todayLabel = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date())
+  const renderQueueLead = (item: Lead) => {
+    const itemState = queue.data?.leadState[item.id] || {}
+    return (
+      <button key={item.id} className={`console-lead-row${item.id === lead?.id ? " active" : ""}`} type="button" onClick={() => { void selectLead(item.id) }}>
+        <span><strong>{item.businessName || "Unnamed lead"}</strong><small>{item.phone || item.category || `Row ${item.rowNumber}`}</small></span>
+        <em className={itemState.terminal ? "terminal" : ""}>{itemState.lastOutcomeLabel || itemState.lastOutcome || "New"}</em>
+      </button>
+    )
+  }
 
   return (
     <div className="console-shell">
       <header className="console-topbar">
-        <div className="console-command-left">
-          <div className="console-title-block"><span className="brand-kicker">VoiceCake Console</span><h1>Call Console</h1><p>{config.data?.leadFile || "VoiceCake lead workspace"}</p></div>
-          <div className="console-campaign-chip"><span>Active campaign</span><strong>{activeCampaign?.name || sheet || "Sheet queue"}</strong></div>
-          <div className="console-live-pill"><i aria-hidden="true" /><span>Live session</span><strong>{formatTimer(elapsed)}</strong></div>
-        </div>
+        <div className="console-command-left"><div className="console-title-block"><h1>Outbound Console</h1><p>{activeCampaign?.name || sheet || "Calling workspace"}</p></div></div>
         <div className="console-command-actions">
-          <span className="console-date">Today - {todayLabel}</span>
+          <span className="console-date">{todayLabel}</span>
           {canManageSheets ? <details className="console-command-menu"><summary>Sheets</summary><div className="console-command-popover" aria-label="Google Sheets sync options">{syncPanel("kpi", "Performance sheet", kpiSheets.data)}{syncPanel("transcript", "Transcript sheet", transcriptSheets.data)}{sheetMessage ? <p className="console-sync-message" role="status">{sheetMessage}</p> : null}</div></details> : null}
           {canManageSheets ? <details className="console-command-menu"><summary>Export</summary><form className="console-command-popover console-export-form" method="get" action="/api/export/console"><label className="field"><span>Data</span><select name="type" value={exportType} onChange={(event) => { setExportType(event.target.value); if (["everything"].includes(event.target.value) && exportFormat === "csv") setExportFormat("xlsx") }}><option value="performance">Performance</option><option value="logs">Logs</option><option value="transcriptions">Transcriptions</option><option value="analysis_pack">Call analysis pack</option><option value="everything">Everything</option></select></label><label className="field"><span>Format</span><select name="format" value={exportFormat} onChange={(event) => setExportFormat(event.target.value)}><option value="xlsx">Excel</option>{exportType !== "everything" ? <option value="csv">CSV</option> : null}<option value="json">JSON</option></select></label><label className="field"><span>Period</span><select name="range" value={exportRange} onChange={(event) => setExportRange(event.target.value)}><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="this_week">This week</option><option value="last_week">Last week</option><option value="all_time">All time</option><option value="custom">Custom</option></select></label>{exportRange === "custom" ? <div className="console-export-dates"><label className="field"><span>From</span><input name="from" type="date" required /></label><label className="field"><span>To</span><input name="to" type="date" required /></label></div> : null}<button className="primary-btn" type="submit">Download</button></form></details> : null}
         </div>
       </header>
 
-      <section className="console-session-strip" aria-label="Call status">
-        <div className="console-metric"><span>Queue</span><strong>{filtered.length}</strong></div>
-        <div className="console-metric"><span>Attempts</span><strong>{current.attempts || 0}</strong></div>
-        <div className={`console-metric${failedUpload ? " recorder-warning" : ""}`}><span>Recorder</span><strong>{recorderLabel}</strong></div>
-        <div className="console-metric"><span>Position</span><strong>{filtered.length ? `${selectedIndex + 1} / ${filtered.length}` : "Ready"}</strong></div>
-      </section>
-
       <section className={`console-workspace${queueCollapsed ? " queue-collapsed" : ""}`}>
-        <aside className="console-queue-panel">
-          <button className="console-queue-toggle" type="button" aria-expanded={!queueCollapsed} onClick={toggleQueue}><span>{queueCollapsed ? "Show queue" : "Queue controls"}</span>{queueCollapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}</button>
+        <aside className="console-queue-panel" aria-label="Calling runway">
+          <div className="console-runway-head"><Button variant="outline" size="icon" aria-label={queueCollapsed ? "Expand calling runway" : "Collapse calling runway"} aria-expanded={!queueCollapsed} onClick={toggleQueue}>{queueCollapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}</Button>{!queueCollapsed ? <div><span>Calling runway</span><strong>{filtered.length} leads</strong></div> : null}</div>
+          {queueCollapsed ? <div className="console-runway-rail"><div className="console-rail-count"><span>Queue</span><strong>{filtered.length}</strong></div>{filtered.slice(selectedIndex, selectedIndex + 3).map((item) => <button key={item.id} type="button" aria-label={`Select ${item.businessName || "lead"}`} onClick={() => { void selectLead(item.id) }}><span>{(item.businessName || "?").slice(0, 2).toUpperCase()}</span><i className={item.id === lead?.id ? "active" : ""} /></button>)}<div className="console-rail-nav"><Button variant="ghost" size="icon-xs" aria-label="Previous lead" disabled={!lead || selectedIndex === 0} onClick={() => { void move(-1) }}><ChevronUp /></Button><Button variant="ghost" size="icon-xs" aria-label="Next lead" disabled={!lead || selectedIndex >= filtered.length - 1} onClick={() => { void move(1) }}><ChevronDown /></Button></div></div> : null}
           <div className="console-control-stack">
-            <label className="field"><span>Campaign</span><select aria-label="Campaign" value={campaignId} disabled={unfinished || (isSetter && (campaigns.data?.campaigns?.length || 0) <= 1)} onChange={(event) => { setCampaignId(event.target.value); setSelectedId("") }}><option value="">{sheet || "No campaign"}</option>{(campaigns.data?.campaigns || []).filter((campaign) => campaign.status !== "archived").map((campaign) => <option key={campaign.id} value={campaign.id}>{campaign.name} ({campaign.progress?.todayCalls || 0}/{campaign.progress?.dailyTarget || campaign.dailyTarget || 0} today)</option>)}</select></label>
+            <ConsoleSelect label="Campaign" value={campaignId} disabled={unfinished || (isSetter && (campaigns.data?.campaigns?.length || 0) <= 1)} onValueChange={(value) => { setCampaignId(value); setSelectedId("") }} options={[{ value: "", label: sheet || "No campaign" }, ...(campaigns.data?.campaigns || []).filter((campaign) => campaign.status !== "archived").map((campaign) => ({ value: campaign.id, label: `${campaign.name} (${campaign.progress?.todayCalls || 0}/${campaign.progress?.dailyTarget || campaign.dailyTarget || 0} today)` }))]} />
             <p className="console-campaign-summary">{campaignSummary}</p>
-            <label className="field"><span>Sheet</span><select aria-label="Sheet" value={sheet} disabled={unfinished || Boolean(campaignId) || isSetter} onChange={(event) => { setSheet(event.target.value); setSelectedId("") }}>{(config.data?.sheets || []).map((item) => <option key={item.name} value={item.name}>{item.name} ({item.callableCount || 0})</option>)}</select></label>
+            <ConsoleSelect label="Sheet" value={sheet} disabled={unfinished || Boolean(campaignId) || isSetter} onValueChange={(value) => { setSheet(value); setSelectedId("") }} options={(config.data?.sheets || []).map((item) => ({ value: item.name, label: `${item.name} (${item.callableCount || 0})` }))} />
             <label className="field console-search-field"><span>Search</span><Search aria-hidden="true" /><input type="search" value={search} placeholder="Search company, phone, city…" onChange={(event) => setSearch(event.target.value)} /></label>
-            {!isSetter ? <label className="console-toggle"><input type="checkbox" checked={searchAllSheets} disabled={Boolean(campaignId)} onChange={(event) => setSearchAllSheets(event.target.checked)} /><span>Search across all sheets</span></label> : null}
-            <div className="console-queue-mode-row"><label className="field"><span>Queue</span><select value={queueMode} onChange={(event) => setQueueMode(event.target.value)}><option value="active">Active leads</option><option value="fresh">Fresh only</option><option value="callbacks">Callbacks</option><option value="all">All leads</option></select></label><button type="button" aria-label="Advanced queue filters" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen((value) => !value)}><Filter aria-hidden="true" /></button></div>
-            {!isSetter ? <div className="console-source-tabs"><button className={queueSource === "sheet" ? "active" : ""} type="button" onClick={() => { setQueueSource("sheet"); setPhoneOverride("") }}>Sheet</button><button className={queueSource === "manual" ? "active" : ""} type="button" onClick={() => setQueueSource("manual")}>Manual</button></div> : null}
+            {!isSetter ? <Label className="console-toggle"><Checkbox checked={searchAllSheets} disabled={Boolean(campaignId)} onCheckedChange={(checked) => setSearchAllSheets(Boolean(checked))} /><span>Search across all sheets</span></Label> : null}
+            <div className="console-queue-mode-row"><ConsoleSelect label="Queue" value={queueMode} onValueChange={setQueueMode} options={[{ value: "active", label: "Active" }, { value: "fresh", label: "Fresh" }, { value: "callbacks", label: "Callbacks" }, { value: "all", label: "All" }]} /><Button variant="outline" size="icon" aria-label="Advanced queue filters" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen((value) => !value)}><Filter aria-hidden="true" /></Button></div>
+            {!isSetter ? <div className="console-source-tabs" role="group" aria-label="Calling source"><Button variant={queueSource === "sheet" ? "default" : "ghost"} size="sm" onClick={() => { setQueueSource("sheet"); setPhoneOverride("") }}>Sheet</Button><Button variant={queueSource === "manual" ? "default" : "ghost"} size="sm" onClick={() => setQueueSource("manual")}>Manual</Button></div> : null}
             {queueSource === "manual" ? <div className="console-manual"><label className="field"><span>Manual phone</span><input type="tel" value={manualPhone} placeholder="+44…" onChange={(event) => setManualPhone(event.target.value)} /></label><button className="secondary-btn" type="button" onClick={useManualPhone}>Use number</button></div> : null}
-            <div className={`console-advanced-controls${advancedOpen ? "" : " hidden"}`}><div className="console-sort-row"><label className="field"><span>Sort by</span><select value={sortBy} onChange={(event) => setSortBy(event.target.value)}><option value="row">Sheet order</option><option value="reviews">Reviews</option><option value="rating">Rating</option><option value="business">Business</option><option value="city">City</option></select></label><label className="field"><span>Order</span><select value={sortDir} onChange={(event) => setSortDir(event.target.value)}><option value="desc">Highest first</option><option value="asc">Lowest first</option></select></label></div><label className="console-toggle"><input type="checkbox" checked={dmOnly} onChange={(event) => setDmOnly(event.target.checked)} /><span>Only leads with decision maker name</span></label><label className="console-toggle"><input type="checkbox" checked={autoRecord} onChange={(event) => setAutoRecord(event.target.checked)} /><span>Record 5s after Call</span></label></div>
+            <div className={`console-advanced-controls${advancedOpen ? "" : " hidden"}`}><div className="console-sort-row"><ConsoleSelect label="Sort" value={sortBy} onValueChange={setSortBy} options={[{ value: "row", label: "Sheet order" }, { value: "reviews", label: "Reviews" }, { value: "rating", label: "Rating" }, { value: "business", label: "Business" }, { value: "city", label: "City" }]} /><ConsoleSelect label="Order" value={sortDir} onValueChange={setSortDir} options={[{ value: "desc", label: "Highest first" }, { value: "asc", label: "Lowest first" }]} /></div><Label className="console-toggle"><Checkbox checked={dmOnly} onCheckedChange={(checked) => setDmOnly(Boolean(checked))} /><span>Only leads with decision-maker name</span></Label></div>
           </div>
           <div className="console-queue-count"><span>Leads in queue</span><strong>{filtered.length}</strong></div>
-          <div className="console-lead-list">{queue.isPending ? <div className="console-empty">Loading queue…</div> : null}{!queue.isPending && !filtered.length ? <div className="console-empty">No leads match current queue.</div> : null}{filtered.slice(0, 350).map((item) => { const itemState = queue.data?.leadState[item.id] || {}; return <button key={item.id} className={`console-lead-row${item.id === lead?.id ? " active" : ""}`} type="button" onClick={() => { void selectLead(item.id) }}><span><strong>{item.businessName || "Unnamed lead"}</strong><small>{item.phone || item.category || `Row ${item.rowNumber}`}</small></span><em className={itemState.terminal ? "terminal" : ""}>{itemState.lastOutcomeLabel || itemState.lastOutcome || "New"}</em></button> })}</div>
-          <div className="console-queue-footer"><span>{filtered.length ? `1-${Math.min(8, filtered.length)} of ${filtered.length}` : "0-0 of 0"}</span><div><button type="button" aria-label="Scroll queue up" onClick={() => document.querySelector(".console-lead-list")?.scrollBy({ top: -240, behavior: "smooth" })}><ChevronUp aria-hidden="true" /></button><button type="button" aria-label="Scroll queue down" onClick={() => document.querySelector(".console-lead-list")?.scrollBy({ top: 240, behavior: "smooth" })}><ChevronDown aria-hidden="true" /></button></div></div>
+          <div className="console-lead-list">{queue.isPending ? <div className="console-empty">Loading queue…</div> : null}{!queue.isPending && !filtered.length ? <div className="console-empty">No leads match current queue.</div> : null}{lead && matchedIndex >= 0 ? <section><span className="console-queue-group-label">Now</span>{renderQueueLead(lead)}</section> : null}{queueNext.length ? <section><span className="console-queue-group-label">Next</span>{queueNext.map(renderQueueLead)}</section> : null}{queueLater.length ? <section><span className="console-queue-group-label">Later</span>{queueLater.map(renderQueueLead)}</section> : null}</div>
+          <div className="console-queue-footer"><span>{filtered.length ? `${safeQueuePage * queuePageSize + 1}-${Math.min((safeQueuePage + 1) * queuePageSize, filtered.length)} of ${filtered.length}` : "0-0 of 0"}</span><div><Button variant="ghost" size="icon-xs" aria-label="Previous queue page" disabled={safeQueuePage === 0} onClick={() => setQueuePage((page) => Math.max(0, page - 1))}><ChevronLeft /></Button><Button variant="ghost" size="icon-xs" aria-label="Next queue page" disabled={safeQueuePage >= queuePageCount - 1} onClick={() => setQueuePage((page) => Math.min(queuePageCount - 1, page + 1))}><ChevronRight /></Button></div></div>
         </aside>
 
         <section className="console-call-column">
           {error ? <div className="error-box console-recovery" role="alert"><span>{error}</span>{failedUpload ? <button className="secondary-btn compact-btn" type="button" disabled={recordingSaving} onClick={() => { void retryRecordingUpload() }}><RotateCcw />Retry recording save</button> : null}</div> : null}
           <article className="console-lead-card">
-            <div className="console-lead-pager"><span>{filtered.length ? `${selectedIndex + 1} / ${filtered.length}` : "0 / 0"}</span><div><button type="button" aria-label="Previous lead" disabled={!lead || selectedIndex === 0 || savingAttempt} onClick={() => { void move(-1) }}><ChevronLeft /></button><button type="button" aria-label="Next lead" disabled={!lead || selectedIndex >= filtered.length - 1 || savingAttempt} onClick={() => { void move(1) }}><ChevronRight /></button></div></div>
-            <div className="console-lead-chip"><span>Active</span><small>{lead ? `${lead.sheetName || sheet} · Row ${lead.rowNumber || "-"}` : "No lead selected"}</small></div>
-            <div className="console-lead-title"><h2>{lead?.businessName || (isSetter && !campaignId ? "No campaign assigned" : "No leads in queue")}</h2><div className="console-lead-score"><span>Lead score</span><strong>{lead?.priority?.score ?? "-"}</strong></div></div>
+            <div className="console-lead-pager"><span>{filtered.length ? `${selectedIndex + 1} / ${filtered.length}` : "0 / 0"}</span><div><Button variant="ghost" size="icon-sm" aria-label="Previous lead" disabled={!lead || selectedIndex === 0 || savingAttempt} onClick={() => { void move(-1) }}><ChevronLeft /></Button><Button variant="ghost" size="icon-sm" aria-label="Next lead" disabled={!lead || selectedIndex >= filtered.length - 1 || savingAttempt} onClick={() => { void move(1) }}><ChevronRight /></Button></div></div>
+            <div className="console-lead-title"><div className="console-company-mark"><Building2 aria-hidden="true" /></div><div className="console-lead-identity"><h2>{lead?.businessName || (isSetter && !campaignId ? "No campaign assigned" : "No leads in queue")}</h2><p><UserRound aria-hidden="true" />{dm ? [dm.name, dm.role].filter(Boolean).join(" · ") : "No decision maker listed"}<Button variant="ghost" size="xs" disabled={dms.length <= 1} onClick={cycleDm}>{dms.length ? `${shownDmIndex + 1}/${dms.length}` : "0/0"}</Button></p></div><div className="console-lead-score"><span>Lead score</span><strong>{lead?.priority?.score ?? "-"}</strong></div></div>
             <dl className="console-lead-details">
-              <div><dt>Decision maker</dt><dd><span>{dm ? [dm.name, dm.role ? `(${dm.role})` : ""].filter(Boolean).join(" ") : "-"}</span><button type="button" disabled={dms.length <= 1} onClick={cycleDm}>{dms.length ? `${shownDmIndex + 1}/${dms.length}` : "0/0"}</button></dd></div>
-              <div><dt>Phone</dt><dd><span className="mono-value">{phoneOverride || phones[shownPhoneIndex]?.value || "-"}</span><button type="button" disabled={phones.length <= 1} onClick={cyclePhone}>{phones.length ? `${shownPhoneIndex + 1}/${phones.length}` : "0/0"}</button></dd></div>
-              <div><dt>Reviews</dt><dd>{reviewCount !== undefined ? `${reviewCount} review${Number(reviewCount) === 1 ? "" : "s"}` : "-"}</dd></div>
-              <div><dt>Rating</dt><dd>{rating !== undefined ? `${rating} rating` : "-"}</dd></div>
-              <div className="wide"><dt>Address</dt><dd>{lead?.address || "-"}</dd></div>
+              <div><dt>Phone</dt><dd><Phone aria-hidden="true" /><span className="mono-value">{phoneOverride || phones[shownPhoneIndex]?.value || "-"}</span><Button variant="ghost" size="xs" disabled={phones.length <= 1} onClick={cyclePhone}>{phones.length ? `${shownPhoneIndex + 1}/${phones.length}` : "0/0"}</Button></dd></div>
+              <div><dt>Local time</dt><dd><Clock3 aria-hidden="true" /><span>-<small>{lead?.city || "Location unavailable"}</small></span></dd></div>
+              <div><dt>Reviews</dt><dd>{reviewCount !== undefined ? `${reviewCount}` : "-"}</dd></div>
+              <div><dt>Rating</dt><dd><Star aria-hidden="true" />{rating !== undefined ? `${rating}` : "-"}</dd></div>
+              <div className="wide"><dt>Address</dt><dd><MapPin aria-hidden="true" /><span>{lead?.address || lead?.city || "-"}</span></dd></div>
+              <div className="console-context-links"><dt>Business</dt><dd>{lead?.website ? <a href={lead.website} target="_blank" rel="noreferrer"><Globe2 />Website<ExternalLink /></a> : <span>Website unavailable</span>}{lead?.googleMapsUrl ? <a href={lead.googleMapsUrl} target="_blank" rel="noreferrer"><MapPin />Maps<ExternalLink /></a> : null}<button type="button" onClick={() => setHistoryOpen(true)}><Clock3 />History</button></dd></div>
             </dl>
-            <div className="console-lead-links">{lead?.website ? <a href={lead.website} target="_blank" rel="noreferrer"><ExternalLink /> Website</a> : null}{lead?.googleMapsUrl ? <a href={lead.googleMapsUrl} target="_blank" rel="noreferrer"><MapPin /> Google Maps</a> : null}<button type="button" onClick={() => setHistoryOpen(true)}>More info</button></div>
-            <section className="console-lead-history-summary"><div><span>History</span><strong>{history.filter((log) => log.outcome !== "skipped").length} calls</strong></div><p><span>{latestHistory?.outcomeLabel || OUTCOME_LABELS[latestHistory?.outcome || ""] || "No prior attempts"}</span><span>{current.callbackAt ? `Callback ${formatDateTime(current.callbackAt)}` : "No callback set"}</span><span>{latestHistory?.createdAt ? `Last called ${formatDateTime(latestHistory.createdAt)}` : "Not called yet"}</span></p></section>
+            <section className="console-attempt-timeline"><header><span>Prior attempts</span><strong>{history.filter((log) => log.outcome !== "skipped").length} calls</strong></header><div>{history.length ? history.slice(0, 3).reverse().map((log, index) => <article key={log.id || `${log.createdAt}-${index}`}><i><Phone aria-hidden="true" /></i><p><strong>{log.outcomeLabel || OUTCOME_LABELS[log.outcome || ""] || "Call"}</strong><span>{formatDateTime(log.createdAt)}</span><small>{log.notes || "No notes"}</small></p></article>) : <p className="console-no-attempts">No prior attempts · {current.callbackAt ? `Callback ${formatDateTime(current.callbackAt)}` : "No callback set"}</p>}</div></section>
           </article>
 
           <section className="console-call-controls">
-            <div className="console-call-head"><span>Call controls</span><label><span>Platform</span><select aria-label="Calling platform" value={provider} onChange={(event) => setProvider(event.target.value)}><option value="zoom">Zoom Phone</option><option value="quo">Quo</option></select></label><div role="status">{status}</div></div>
+            <div className="console-call-head"><span>Call controls</span><div role="status">{status}</div></div>
             <div className="console-action-row">
-              <button className="secondary-btn" type="button" disabled={!lead || armed || recording || recordingSaving} onClick={() => { void armRecorder() }}><Square />{armed ? "Recorder Armed" : "Arm Recorder"}</button>
-              <button className="primary-btn" type="button" disabled={!lead || callActive || savingAttempt} onClick={() => launchCall()}><Phone />Call {provider === "quo" ? "Quo" : "Zoom"}</button>
+              <ConsoleSelect label="Provider" value={provider} onValueChange={setProvider} options={[{ value: "zoom", label: "Zoom Phone" }, { value: "quo", label: "Quo" }]} />
+              <Button variant="outline" disabled={!lead || armed || recording || recordingSaving} onClick={() => { void armRecorder() }}><Square />{armed ? "Recorder armed" : "Arm recorder"}</Button>
+              <Label className="console-auto-record"><Checkbox checked={autoRecord} onCheckedChange={(checked) => setAutoRecord(Boolean(checked))} /><span>Record 5 seconds after call</span></Label>
               <div className={`console-recorder-state ${recorderLabel.toLowerCase()}`}><span className="record-dot" />{recorderLabel}</div>
-              <button className="secondary-btn" type="button" disabled={!lead || (!callActive && !recording && !recordingScheduled)} onClick={() => { void endAttempt() }}>End Attempt</button>
-              <button className="primary-btn" type="button" disabled={!lead || savingAttempt} onClick={() => { void callNext() }}>Call Next Lead</button>
+              <Button className="console-call-primary" disabled={!lead || callActive || savingAttempt} onClick={() => launchCall()}><Phone />Call lead</Button>
+              <Button variant="outline" disabled={!lead || (!callActive && !recording && !recordingScheduled)} onClick={() => { void endAttempt() }}>End attempt</Button>
+              <Button variant="outline" disabled={!lead || savingAttempt} onClick={() => { void callNext() }}>Call next</Button>
             </div>
           </section>
 
           <section className="console-outcome-panel">
-            <div className="console-outcome-head"><div><span>Select outcome</span><strong>{selectedOutcome ? OUTCOME_LABELS[selectedOutcome] || selectedOutcome : "No outcome selected"}</strong></div><div>{outcomeDirty ? <button className="primary-btn compact-btn" type="button" disabled={savingAttempt || Boolean(failedUpload)} onClick={() => { void saveAttempt() }}>{savingAttempt ? "Saving…" : "Save attempt"}</button> : null}<button className="ghost-btn compact-btn" type="button" disabled={!selectedOutcome || savingAttempt} onClick={() => { setSelectedOutcome(""); setOutcomeDirty(false); setCallbackAt(""); setMeetingAt(""); setStatus("Outcome cleared. Notes were kept.") }}>Clear</button></div></div>
+            <div className="console-outcome-head"><div><span>Call journey</span><strong>{selectedOutcome ? OUTCOME_LABELS[selectedOutcome] : "Select stage, then exact outcome"}</strong></div><span>{journeyIndex + 1} / {JOURNEY_STAGES.length}</span></div>
             <div className="console-outcome-workflow">
-              <div className="console-outcome-picker"><div className="console-outcome-branches" aria-label="Outcome branch">{OUTCOME_GROUPS.map((group) => <button key={group.id} className={outcomeGroup === group.id ? "active" : ""} type="button" aria-pressed={outcomeGroup === group.id} onClick={() => { setOutcomeGroup(group.id); if (selectedOutcome && outcomeBranch(selectedOutcome) !== group.id) { setSelectedOutcome(""); setOutcomeDirty(false); setCallbackAt(""); setMeetingAt("") } }}>{group.label}</button>)}</div><div className="console-outcome-options"><span>{shownGroup.label}</span>{shownGroup.outcomes.map(([value, label]) => <button key={value} className={`${selectedOutcome === value ? "selected " : ""}${CALLBACK_OUTCOMES.has(value) ? "callback" : TERMINAL_OUTCOMES.has(value) ? "negative" : ""}`} type="button" disabled={!lead || savingAttempt} onClick={() => { void chooseOutcome(value) }}>{label}</button>)}</div></div>
-              <div className="console-notes-panel">
-                <label className="field"><span>Call notes</span><textarea className={largeNotes ? "large-note-text" : ""} rows={6} value={notes} placeholder="Objections, pains, next step" onChange={(event) => { setNotes(event.target.value); setNotesTouched(true) }} /></label>
-                <div className="console-notes-toolbar"><button type="button" className={largeNotes ? "active" : ""} onClick={() => setLargeNotes((value) => !value)}>Tt</button><button type="button" onClick={insertBullet}><List />List</button><button type="button" onClick={() => attachmentInputRef.current?.click()}><Paperclip />Attach</button><input ref={attachmentInputRef} className="sr-only" type="file" onChange={(event) => { attachReference(event.target.files?.[0]); event.target.value = "" }} /><strong>Saved with attempt</strong></div>
-                {attachmentName ? <div className="console-attachment">Attached reference: {attachmentName}</div> : null}
-                <div className={`console-recording-status${failedUpload ? " warning" : ""}`}><span>{recordingStatus}</span>{activeRecording?.recordingId ? <audio controls preload="metadata" src={`/api/recording-audio?recordingId=${encodeURIComponent(activeRecording.recordingId)}`} /> : null}</div>
-                {CALLBACK_OUTCOMES.has(selectedOutcome) || MEETING_OUTCOMES.has(selectedOutcome) ? <aside className="console-followup">
-                  <div><span>Follow-up</span><strong>{MEETING_OUTCOMES.has(selectedOutcome) ? "Log booked slot" : "Schedule next touch"}</strong></div>
-                  {CALLBACK_OUTCOMES.has(selectedOutcome) ? <><label className="field"><span>Callback date and time</span><input type="datetime-local" value={callbackAt} onChange={(event) => setCallbackAt(event.target.value)} /></label><label className="field"><span>Callback timezone</span><input value={callbackTimezone} onChange={(event) => setCallbackTimezone(event.target.value)} /></label><label className="field"><span>Callback reason</span><input value={callbackReason} placeholder="Manager unavailable, asked to call later…" onChange={(event) => setCallbackReason(event.target.value)} /></label></> : null}
-                  {MEETING_OUTCOMES.has(selectedOutcome) ? <><label className="field"><span>Meeting date and time</span><input type="datetime-local" value={meetingAt} onChange={(event) => setMeetingAt(event.target.value)} /></label><label className="field"><span>Meeting note</span><input value={meetingNote} placeholder="Decision maker, calendar owner, booking context…" onChange={(event) => setMeetingNote(event.target.value)} /></label></> : null}
-                  <button className="primary-btn" type="button" disabled={savingAttempt} onClick={() => { void saveFollowup() }}>{savingAttempt ? "Saving…" : MEETING_OUTCOMES.has(selectedOutcome) ? "Save meeting" : "Save follow-up"}</button>
-                </aside> : null}
-              </div>
+              <div className="console-outcome-picker"><div className="console-journey-steps" aria-label="Call journey stages">{JOURNEY_STAGES.map((stage, index) => <Button key={stage.id} variant="ghost" className={`${index < journeyIndex ? "complete " : ""}${stage.id === shownStage.id ? "current" : ""}`} aria-current={stage.id === shownStage.id ? "step" : undefined} onClick={() => { setOutcomeGroup(stage.id); if (selectedOutcome && outcomeBranch(selectedOutcome) !== stage.id) { setSelectedOutcome(""); setOutcomeDirty(false); setCallbackAt(""); setMeetingAt("") } }}><i>{index < journeyIndex ? <Check aria-hidden="true" /> : index + 1}</i><span>{stage.label}</span></Button>)}</div><div className="console-stage-head"><h3>{shownStage.label} outcomes</h3><p>{shownStage.prompt}</p></div><RadioGroup className="console-outcome-grid" aria-label={`${shownStage.label} outcomes`} value={selectedOutcome} onValueChange={(value) => { void chooseOutcome(String(value)) }}>{shownStage.outcomes.map(([value, label, description]) => <Label className="console-outcome-tile" key={value}><Radio value={value} disabled={!lead || savingAttempt} /><span><strong>{label}</strong><small>{description}</small></span></Label>)}</RadioGroup><footer className="console-journey-actions"><Button variant="outline" disabled={journeyIndex === 0} onClick={() => setOutcomeGroup(JOURNEY_STAGES[journeyIndex - 1].id)}>Back</Button><Button disabled={journeyIndex === JOURNEY_STAGES.length - 1} onClick={() => setOutcomeGroup(JOURNEY_STAGES[Math.min(JOURNEY_STAGES.length - 1, journeyIndex + 1)].id)}>Next: {JOURNEY_STAGES[Math.min(JOURNEY_STAGES.length - 1, journeyIndex + 1)].label}<ChevronRight /></Button></footer></div>
+              <section className="console-notes-panel"><Tabs value={notesTab} onValueChange={setNotesTab}><TabsList variant="underline"><TabsTab value="notes">Notes</TabsTab><TabsTab value="followup">Follow-up</TabsTab></TabsList><TabsPanel value="notes"><Field className="console-notes-field"><FieldLabel>Call notes</FieldLabel><Textarea className={largeNotes ? "large-note-text" : ""} rows={8} maxLength={500} value={notes} placeholder="Objections, pains, next step" onChange={(event) => { setNotes(event.target.value); setNotesTouched(true) }} /></Field><div className="console-notes-meta"><span>{notes.length} / 500</span><strong>{notesTouched ? "Draft kept locally" : current.lastOutcome ? "Saved" : "Not saved yet"}</strong></div><div className="console-notes-toolbar"><Button variant="ghost" size="xs" aria-pressed={largeNotes} onClick={() => setLargeNotes((value) => !value)}>Tt</Button><Button variant="ghost" size="xs" onClick={insertBullet}><List />List</Button><Button variant="ghost" size="xs" onClick={() => attachmentInputRef.current?.click()}><Paperclip />Attach</Button><input ref={attachmentInputRef} className="sr-only" type="file" onChange={(event) => { attachReference(event.target.files?.[0]); event.target.value = "" }} /></div>{attachmentName ? <div className="console-attachment">Attached reference: {attachmentName}</div> : null}</TabsPanel><TabsPanel value="followup"><div className="console-followup">{CALLBACK_OUTCOMES.has(selectedOutcome) || MEETING_OUTCOMES.has(selectedOutcome) ? <><div className="console-followup-title"><CalendarClock aria-hidden="true" /><span><strong>{MEETING_OUTCOMES.has(selectedOutcome) ? "Booked meeting" : "Scheduled callback"}</strong><small>Exact date, time, and reason are required.</small></span></div><div className="console-followup-grid"><Field className="console-field"><FieldLabel>Date</FieldLabel><input type="date" value={(MEETING_OUTCOMES.has(selectedOutcome) ? meetingAt : callbackAt).slice(0, 10)} onChange={(event) => setFollowupDate(event.target.value)} /></Field><Field className="console-field"><FieldLabel>Time</FieldLabel><input type="time" value={(MEETING_OUTCOMES.has(selectedOutcome) ? meetingAt : callbackAt).slice(11, 16)} onChange={(event) => setFollowupTime(event.target.value)} /></Field></div><Field className="console-field"><FieldLabel>Time zone</FieldLabel><input value={callbackTimezone} onChange={(event) => setCallbackTimezone(event.target.value)} /></Field><Field className="console-field"><FieldLabel>Reason</FieldLabel><input value={MEETING_OUTCOMES.has(selectedOutcome) ? meetingNote : callbackReason} placeholder="Why and what happens next" onChange={(event) => setFollowupReason(event.target.value)} /></Field><Field className="console-notes-field"><FieldLabel>Notes</FieldLabel><Textarea rows={4} maxLength={500} value={notes} onChange={(event) => { setNotes(event.target.value); setNotesTouched(true) }} /></Field>{!followupValid ? <p className="console-validation" role="alert">Choose exact date and time before saving.</p> : null}</> : <div className="console-followup-empty"><CalendarClock aria-hidden="true" /><strong>No follow-up required</strong><p>Select callback or booked outcome to schedule next touch.</p></div>}</div></TabsPanel></Tabs><div className={`console-recording-status${failedUpload ? " warning" : ""}`}><span>{recordingStatus}</span>{activeRecording?.recordingId ? <audio controls preload="metadata" src={`/api/recording-audio?recordingId=${encodeURIComponent(activeRecording.recordingId)}`} /> : null}</div><footer className="console-save-actions"><Button variant="ghost" disabled={!selectedOutcome || savingAttempt} onClick={() => { setSelectedOutcome(""); setOutcomeDirty(false); setCallbackAt(""); setMeetingAt(""); setStatus("Outcome cleared. Notes were kept.") }}>Cancel</Button><Button variant="outline" loading={savingAttempt} disabled={!lead || !followupValid || Boolean(failedUpload)} onClick={() => { void (current.lastOutcome && !outcomeDirty && (CALLBACK_OUTCOMES.has(selectedOutcome) || MEETING_OUTCOMES.has(selectedOutcome)) ? saveFollowup() : saveAttempt()) }}>Save attempt</Button><Button loading={savingAttempt} disabled={!lead || !followupValid || Boolean(failedUpload)} onClick={() => { void callNext() }}>Save & call next<ChevronRight /></Button></footer></section>
             </div>
           </section>
         </section>
 
         <aside className="console-performance-rail">
-          <div className="console-performance-head"><div><h2>Performance</h2><span>{performance.isPending ? "Loading period" : `${performanceStats[0][1]} calls logged`}</span></div><div><select aria-label="Stats period" value={statsRange} onChange={(event) => setStatsRange(event.target.value)}><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="this_week">This week</option><option value="last_week">Last week</option><option value="all">All time</option></select><button type="button" aria-label="Refresh performance" title="Refresh performance" disabled={performance.isFetching} onClick={() => { void performance.refetch() }}><RefreshCw aria-hidden="true" /></button></div></div>
+          <div className="console-performance-head"><div><h2>Live performance</h2><span>{performance.isPending ? "Loading period" : `${performanceStats[0][1]} calls logged`}</span></div><div><ConsoleSelect label="Period" value={statsRange} onValueChange={setStatsRange} options={[{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "this_week", label: "This week" }, { value: "last_week", label: "Last week" }, { value: "all", label: "All time" }]} /><Button variant="outline" size="icon" aria-label="Refresh performance" disabled={performance.isFetching} onClick={() => { void performance.refetch() }}><RefreshCw aria-hidden="true" /></Button></div></div>
           {performance.error ? <div className="console-rail-error" role="alert">{performance.error.message}</div> : null}
-          <div className="console-performance-grid">{performanceStats.map(([label, value, helper]) => <div className="console-stat" key={label}><span>{label}</span><strong>{value}</strong><small>{helper}</small></div>)}</div>
-          <section className="console-funnel"><div className="console-rail-section-head"><span>Funnel</span><a href="/kpis">Open KPIs</a></div>{funnel.map(([label, value, base]) => <div className="console-funnel-row" key={label}><span>{label}</span><strong>{value}</strong><div><i style={{ width: `${base ? Math.max(3, Math.min(100, (value / base) * 100)) : 0}%` }} /></div><small>{label === "Total calls" ? "100%" : percent(value, base)}</small></div>)}</section>
-          <section className="console-progress"><span>Session progress</span><strong>Goal: {target} calls</strong><div><i style={{ width: `${Math.min(100, ((Number(kpis.totalCalls) || 0) / Math.max(1, target)) * 100)}%` }} /></div><small>{Number(kpis.totalCalls) || 0} / {target}</small></section>
-          <section className="console-system-status"><span>System status</span><div><strong>Recording</strong><small>{recorderLabel}</small></div><div><strong>Transcription</strong><small>{activeRecording?.recordingId ? "Queued after save" : "Waiting for clip"}</small></div><div><strong>Console</strong><small>{error ? "Needs attention" : status}</small></div></section>
-          <section className="console-outcome-mix"><div className="console-rail-section-head"><span>Outcome mix</span><a href="/logs">Open logs</a></div>{outcomeMix.length ? outcomeMix.slice(0, 8).map((item) => <div key={item.name || item.label}><span>{item.label || item.name || "Unknown"}</span><strong>{Number(item.count) || 0}</strong></div>) : <p>No outcomes in this period.</p>}</section>
+          <div className="console-performance-grid">{performanceStats.map(([label, value]) => <div className="console-stat" key={label}><span>{label.replace("Total calls", "Calls").replace("DMs reached", "DM reached")}</span><strong>{value}</strong></div>)}</div>
+          <section className="console-funnel"><div className="console-rail-section-head"><span>Call funnel</span><a href="/kpis">Open KPIs</a></div>{funnel.map(([label, value, base]) => <div className="console-funnel-row" key={label}><span>{label.replace("Total calls", "Calls").replace("DMs reached", "DM reached")}</span><strong>{value}</strong><div><i style={{ width: `${base ? Math.max(value ? 3 : 0, Math.min(100, (value / base) * 100)) : 0}%` }} /></div><small>{label === "Total calls" ? "100%" : percent(value, base)}</small></div>)}</section>
+          <section className="console-progress"><div className="console-rail-section-head"><span>Session goal</span><Target aria-hidden="true" /></div><strong>{Number(kpis.totalCalls) || 0} / {target} calls</strong><div><i style={{ width: `${Math.min(100, ((Number(kpis.totalCalls) || 0) / Math.max(1, target)) * 100)}%` }} /></div><small>{percent(Number(kpis.totalCalls) || 0, target)} complete</small></section>
+          <section className="console-outcome-mix"><div className="console-rail-section-head"><span>Outcome mix</span><a href="/logs">Open logs</a></div>{outcomeSummary.map(([label, value]) => <div key={label}><span><i aria-hidden="true" />{label}</span><strong>{percent(value, totalOutcomes)} ({value})</strong></div>)}</section>
         </aside>
       </section>
 
