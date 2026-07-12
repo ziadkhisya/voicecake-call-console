@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { LockKeyholeIcon, UserRoundIcon } from "lucide-react"
+import { LockKeyholeIcon, MoonIcon, UserRoundIcon } from "lucide-react"
 import { Navigate, useNavigate } from "react-router-dom"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -8,12 +8,24 @@ import { Button } from "@/components/ui/button"
 import { Card, CardDescription, CardHeader, CardPanel, CardTitle } from "@/components/ui/card"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
+import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import { currentUserQueryKey, useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
 
 type LoginResponse = { ok: boolean }
+type Theme = "light" | "dark"
 
+const THEME_KEY = "voicecake.theme"
 const terminalPositions = ["top-left", "top-right", "bottom-left", "bottom-right"] as const
+
+function storedTheme(): Theme {
+  try {
+    return window.localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light"
+  } catch {
+    return "light"
+  }
+}
 
 function LoginCircuitBackdrop() {
   return (
@@ -45,8 +57,19 @@ export function LoginPage() {
   const currentUser = useCurrentUser()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const [theme, setTheme] = useState(storedTheme)
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    document.documentElement.dataset.vcTheme = theme
+    document.documentElement.classList.toggle("dark", theme === "dark")
+    try {
+      window.localStorage.setItem(THEME_KEY, theme)
+    } catch {
+      // Storage can be unavailable in locked-down browser contexts.
+    }
+  }, [theme])
 
   if (currentUser.data) return <Navigate to="/" replace />
 
@@ -74,6 +97,15 @@ export function LoginPage() {
   return (
     <main className="vc-login-body">
       <LoginCircuitBackdrop />
+      <Label className="vc-login-theme-toggle" htmlFor="loginThemeSwitch">
+        <MoonIcon aria-hidden="true" />
+        <span>Dark mode</span>
+        <Switch
+          id="loginThemeSwitch"
+          checked={theme === "dark"}
+          onCheckedChange={(checked) => setTheme(checked ? "dark" : "light")}
+        />
+      </Label>
       <Card className="vc-login-card" render={<section aria-labelledby="loginTitle" />}>
         <CardHeader className="vc-login-header">
           <div className="vc-login-signal-lockup" aria-hidden="true">
