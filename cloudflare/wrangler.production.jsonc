@@ -6,7 +6,7 @@
   "workers_dev": true,
   "preview_urls": true,
   "assets": {
-    "directory": "../VoiceCake Call Console/voicecake-call-console/static",
+    "directory": ".production-assets",
     "binding": "ASSETS",
     "html_handling": "none",
     "run_worker_first": ["/api/*", "/*.html", "/static/*.html"]
@@ -49,6 +49,7 @@
   },
   "vars": {
     "RELEASE": "b8.7-production",
+    "LOGIN_ASSET": "react/index.html",
     "R2_PREFIX": "production/",
     "CREDENTIAL_MODE": "hmac"
   },

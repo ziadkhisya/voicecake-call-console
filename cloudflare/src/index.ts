@@ -77,6 +77,7 @@ interface Env {
   TRANSCRIPTION_QUEUE: Queue<{ jobId: string }>;
   AI: AiBinding;
   RELEASE: string;
+  LOGIN_ASSET?: "react/index.html";
   R2_PREFIX?: string;
   CREDENTIAL_MODE?: "pbkdf2" | "hmac";
   CREDENTIAL_PEPPER?: string;
@@ -1509,7 +1510,8 @@ async function servePage(request: Request, env: Env, pagePath: string): Promise<
   if (pagePath === "/login") {
     const session = await currentUser(request, env);
     if (session.user) return new Response(null, { status: 303, headers: { Location: "/", "X-VoiceCake-Worker": "b8" } });
-    const response = await env.ASSETS.fetch(new Request(new URL("/login.html", request.url), request));
+    const loginAsset = env.LOGIN_ASSET === "react/index.html" ? env.LOGIN_ASSET : "login.html";
+    const response = await env.ASSETS.fetch(new Request(new URL(`/${loginAsset}`, request.url), request));
     const headers = new Headers(response.headers);
     headers.set("Cache-Control", "no-store");
     headers.set("X-VoiceCake-Worker", "b8");

@@ -6,7 +6,9 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "python ../tests/test_b8_worker.py",
-    "deploy": "wrangler deploy"
+    "assets:production": "node scripts/prepare-production-assets.mjs && pnpm --dir \"../VoiceCake Call Console/voicecake-call-console/frontend\" exec tsc -b && pnpm --dir \"../VoiceCake Call Console/voicecake-call-console/frontend\" exec vite build --base=/react/ --outDir ../../../cloudflare/.production-assets/react",
+    "deploy": "wrangler deploy",
+    "deploy:production": "pnpm run assets:production && wrangler deploy --config wrangler.production.jsonc"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
