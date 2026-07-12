@@ -1,16 +1,45 @@
 import { useState, type FormEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
+import { LockKeyholeIcon, UserRoundIcon } from "lucide-react"
 import { Navigate, useNavigate } from "react-router-dom"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardDescription, CardHeader, CardPanel, CardTitle } from "@/components/ui/card"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { currentUserQueryKey, useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
 
 type LoginResponse = { ok: boolean }
+
+const terminalPositions = ["top-left", "top-right", "bottom-left", "bottom-right"] as const
+
+function LoginCircuitBackdrop() {
+  return (
+    <div className="vc-login-circuit" aria-hidden="true">
+      <svg viewBox="0 0 1440 900" preserveAspectRatio="none">
+        <g className="vc-login-traces">
+          <path d="M0 139H48M0 151H48M0 163H48M174 151H196M214 151H360L458 249V340L532 414" />
+          <path d="M0 737H48M0 749H48M0 761H48M174 749H196M214 749H360L458 651V560L532 486" />
+          <path d="M1440 139H1392M1440 151H1392M1440 163H1392M1266 151H1244M1226 151H1080L982 249V340L908 414" />
+          <path d="M1440 737H1392M1440 749H1392M1440 761H1392M1266 749H1244M1226 749H1080L982 651V560L908 486" />
+        </g>
+        <g className="vc-login-nodes">
+          <rect x="196" y="141" width="18" height="20" rx="5" /><circle cx="205" cy="151" r="3" />
+          <rect x="196" y="739" width="18" height="20" rx="5" /><circle cx="205" cy="749" r="3" />
+          <rect x="1226" y="141" width="18" height="20" rx="5" /><circle cx="1235" cy="151" r="3" />
+          <rect x="1226" y="739" width="18" height="20" rx="5" /><circle cx="1235" cy="749" r="3" />
+        </g>
+      </svg>
+      {terminalPositions.map((position) => (
+        <span className={`vc-login-terminal vc-login-terminal--${position}`} key={position}>
+          <span className="vc-login-terminal-dots" />
+        </span>
+      ))}
+    </div>
+  )
+}
 
 export function LoginPage() {
   const currentUser = useCurrentUser()
@@ -44,47 +73,59 @@ export function LoginPage() {
 
   return (
     <main className="vc-login-body">
+      <LoginCircuitBackdrop />
       <Card className="vc-login-card" render={<section aria-labelledby="loginTitle" />}>
         <CardHeader className="vc-login-header">
-          <div className="vc-login-identity">
-            <div className="vc-login-mark" aria-hidden="true">VC</div>
-            <span className="vc-login-kicker">VoiceCake</span>
+          <div className="vc-login-signal-lockup" aria-hidden="true">
+            <span className="vc-login-signal-dots vc-login-signal-dots--left" />
+            <div className="vc-login-mark">VC</div>
+            <span className="vc-login-signal-dots vc-login-signal-dots--right" />
           </div>
           <CardTitle className="vc-login-title" render={<h1 id="loginTitle" />}>
-            Sign in
+            Welcome to VCC
           </CardTitle>
           <CardDescription className="vc-login-description">
-            Use internal VoiceCake account. Username only; no email needed.
+            Log in and start fucking dialing.
           </CardDescription>
         </CardHeader>
         <CardPanel className="vc-login-panel">
           <form className="vc-login-form" onSubmit={handleSubmit} aria-busy={submitting}>
             <Field name="username" invalid={Boolean(error)}>
-              <FieldLabel htmlFor="loginUsername">Username</FieldLabel>
-              <Input
-                id="loginUsername"
-                className="vc-login-input"
-                name="username"
-                type="text"
-                autoComplete="username"
-                autoCapitalize="none"
-                aria-describedby={error ? "loginError" : undefined}
-                aria-invalid={Boolean(error)}
-                required
-              />
+              <FieldLabel className="sr-only" htmlFor="loginUsername">Username</FieldLabel>
+              <InputGroup className="vc-login-input">
+                <InputGroupInput
+                  id="loginUsername"
+                  name="username"
+                  type="text"
+                  placeholder="Username"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  aria-describedby={error ? "loginError" : undefined}
+                  aria-invalid={error ? true : undefined}
+                  required
+                />
+                <InputGroupAddon align="inline-start">
+                  <UserRoundIcon aria-hidden="true" />
+                </InputGroupAddon>
+              </InputGroup>
             </Field>
             <Field name="password" invalid={Boolean(error)}>
-              <FieldLabel htmlFor="loginPassword">Password</FieldLabel>
-              <Input
-                id="loginPassword"
-                className="vc-login-input"
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                aria-describedby={error ? "loginError" : undefined}
-                aria-invalid={Boolean(error)}
-                required
-              />
+              <FieldLabel className="sr-only" htmlFor="loginPassword">Password</FieldLabel>
+              <InputGroup className="vc-login-input">
+                <InputGroupInput
+                  id="loginPassword"
+                  name="password"
+                  type="password"
+                  placeholder="Password"
+                  autoComplete="current-password"
+                  aria-describedby={error ? "loginError" : undefined}
+                  aria-invalid={error ? true : undefined}
+                  required
+                />
+                <InputGroupAddon align="inline-start">
+                  <LockKeyholeIcon aria-hidden="true" />
+                </InputGroupAddon>
+              </InputGroup>
             </Field>
             {error ? (
               <Alert id="loginError" className="vc-login-alert" variant="error">
@@ -92,7 +133,7 @@ export function LoginPage() {
               </Alert>
             ) : null}
             <Button className="vc-login-submit" type="submit" size="lg" loading={submitting}>
-              {submitting ? "Signing in…" : "Sign in"}
+              {submitting ? "Logging in…" : "Login"}
             </Button>
           </form>
         </CardPanel>
