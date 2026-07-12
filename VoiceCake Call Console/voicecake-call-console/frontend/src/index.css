@@ -618,6 +618,7 @@ html:not([data-vc-theme="dark"]) .vc-login-submit-icon { background: radial-grad
 .vc-main { min-width: 0; min-height: 100dvh; background: var(--bg); }
 .vc-mobile-shell-bar { display: flex; height: 48px; flex: 0 0 48px; align-items: center; gap: 8px; border-bottom: 1px solid var(--sidebar-border); background: var(--sidebar); color: var(--sidebar-foreground); padding: 0 10px; font-size: 13px; font-weight: 700; }
 .vc-mobile-shell-bar [data-slot="sidebar-trigger"] { transform: none; }
+@media (min-width: 768px) { .vc-mobile-shell-bar { display: none; } }
 .vc-body .topbar { display: flex; min-height: 88px; align-items: center; justify-content: space-between; gap: 18px; border: 1px solid #e3e7e1; border-radius: 8px; background: rgb(255 255 255 / 94%); padding: 18px 22px; box-shadow: 0 20px 44px rgb(31 42 36 / 6%); }
 .vc-body h1 { color: #111513; }
 .vc-body .brand p, .vc-body .brand-kicker { color: #68736e; }
