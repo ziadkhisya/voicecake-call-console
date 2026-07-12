@@ -471,6 +471,26 @@ button:disabled { cursor: not-allowed; filter: grayscale(.2); opacity: .46; }
   transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
 .vc-login-submit::before { border-radius: inherit; }
+.vc-login-submit-sheen {
+  position: absolute;
+  inset: 1px;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.vc-login-submit-sheen::after {
+  position: absolute;
+  top: -25%;
+  bottom: -25%;
+  left: -42%;
+  width: 30%;
+  background: linear-gradient(90deg,transparent,rgb(255 255 255 / 34%),transparent);
+  content: "";
+  filter: blur(3px);
+  opacity: 0;
+  transform: skewX(12deg);
+  transition: transform 700ms cubic-bezier(.16,1,.3,1), opacity 180ms ease;
+}
 .vc-login-submit-icon {
   position: absolute;
   left: 5px;
@@ -486,6 +506,7 @@ button:disabled { cursor: not-allowed; filter: grayscale(.2); opacity: .46; }
 }
 .vc-login-submit-icon svg { width: 18px; height: 18px; margin: 0; opacity: 1; }
 .vc-login-submit:hover { background: var(--accent-strong); box-shadow: inset 0 1px 0 rgb(255 255 255 / 15%), 0 1px 2px rgb(0 0 0 / 28%), 0 11px 24px rgb(31 90 66 / 22%); transform: none; }
+.vc-login-submit:hover .vc-login-submit-sheen::after { opacity: .7; transform: translateX(500%) skewX(12deg); }
 .vc-login-submit:hover .vc-login-submit-icon { transform: translateX(2px); }
 .vc-login-submit:active { box-shadow: inset 0 1px 2px rgb(0 0 0 / 22%); transform: none; }
 .vc-login-submit:active .vc-login-submit-icon { transform: translateX(1px) scale(.97); }
@@ -661,6 +682,8 @@ html[data-vc-theme="dark"] .vc-nav a{color:#b8c4bd}html[data-vc-theme="dark"] .v
 
 @media (prefers-reduced-motion: reduce) {
   .vc-login-submit { transition: none; }
+  .vc-login-submit-icon { transition: none; }
+  .vc-login-submit-sheen { display: none; }
 }
 
 /* Batch 3 parity layer: Leads CRM. */

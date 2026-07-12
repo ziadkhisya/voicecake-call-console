@@ -165,6 +165,7 @@ export function LoginPage() {
               </Alert>
             ) : null}
             <Button className="vc-login-submit" type="submit" size="lg" loading={submitting}>
+              <span className="vc-login-submit-sheen" aria-hidden="true" />
               <span className="vc-login-submit-icon" aria-hidden="true">
                 <ArrowRightIcon />
               </span>
