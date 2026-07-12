@@ -318,13 +318,104 @@ button:disabled { cursor: not-allowed; filter: grayscale(.2); opacity: .46; }
 .vc-route-status { display: grid; min-height: 100dvh; place-items: center; background: var(--bg); color: var(--ink-on-dark); }
 .vc-route-error { color: #ffae9d; }
 
-.vc-login-body { display: grid; min-height: 100vh; place-items: center; padding: 24px; color: var(--ink-on-dark); }
-.vc-login-shell { width: min(100%, 430px); }
-.vc-login-card, .vc-users-card { border: 1px solid var(--line-dark); border-radius: 8px; background: var(--dark-panel); box-shadow: var(--shadow-soft); padding: 26px; }
-.vc-login-card > p, .vc-users-status { color: var(--muted-on-dark); line-height: 1.55; }
-.vc-login-card h1 { color: var(--ink-on-dark); font-size: 24px; font-weight: 880; line-height: 1.05; }
-.vc-login-mark { display: grid; width: 48px; height: 48px; place-items: center; margin-bottom: 18px; border-radius: 8px; background: var(--accent); color: var(--ink-on-dark); font-family: var(--mono); font-weight: 900; }
-.vc-login-form { display: grid; gap: 14px; margin-top: 24px; }
+.vc-login-body {
+  --background: var(--bg);
+  --foreground: var(--ink-on-dark);
+  --card: var(--dark-panel);
+  --card-foreground: var(--ink-on-dark);
+  --muted-foreground: var(--muted-on-dark);
+  --primary: var(--accent);
+  --primary-foreground: #fff;
+  --border: rgb(247 241 228 / 13%);
+  --input: rgb(22 24 18 / 18%);
+  --ring: #76b99d;
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--ink-on-dark);
+}
+.vc-login-card {
+  width: min(100%, 410px);
+  overflow: hidden;
+  border-color: rgb(247 241 228 / 14%);
+  border-radius: 12px;
+  background: var(--dark-panel);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%), 0 2px 5px rgb(0 0 0 / 22%), 0 18px 42px rgb(0 0 0 / 22%);
+}
+.vc-login-card::before { border-radius: 11px; box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%); }
+.vc-login-header { gap: 0; padding: 24px 24px 20px; }
+.vc-login-identity { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+.vc-login-mark {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 11%);
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), 0 2px 5px rgb(0 0 0 / 20%);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 850;
+  letter-spacing: -.02em;
+}
+.vc-login-kicker {
+  color: #b9ef6f;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+.vc-login-title { color: var(--ink-on-dark); font-size: 25px; font-weight: 720; letter-spacing: -.035em; line-height: 1.1; }
+.vc-login-description { max-width: 36ch; margin-top: 7px; color: var(--muted-on-dark); font-size: 13px; line-height: 1.55; }
+.vc-login-panel { border-top: 1px solid rgb(247 241 228 / 9%); padding: 20px 24px 24px; }
+.vc-login-form { display: flex; flex-direction: column; gap: 16px; }
+.vc-login-form [data-slot="field"] { gap: 7px; }
+.vc-login-form [data-slot="field-label"] {
+  color: rgb(247 241 228 / 82%);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: .06em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+.vc-login-input {
+  border-color: rgb(22 24 18 / 18%);
+  background: var(--panel-2);
+  color: var(--ink);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 16%), 0 1px 3px rgb(0 0 0 / 22%);
+}
+.vc-login-input:hover:not(:has(input:disabled)):not(:has(input:focus-visible)) { border-color: rgb(22 24 18 / 34%); }
+.vc-login-input:has(input:focus-visible) { border-color: var(--ring); box-shadow: 0 0 0 3px rgb(118 185 157 / 18%); }
+.vc-login-input:has(input[aria-invalid="true"]) { border-color: color-mix(in srgb, var(--danger) 54%, var(--line)); }
+.vc-login-input:has(input[aria-invalid="true"]:focus-visible) { box-shadow: 0 0 0 3px rgb(168 82 67 / 18%); }
+.vc-login-input input:-webkit-autofill {
+  box-shadow: inset 0 0 0 1000px var(--panel-2);
+  -webkit-text-fill-color: var(--ink);
+  caret-color: var(--ink);
+}
+.vc-login-alert { border-radius: 8px; background: rgb(168 82 67 / 10%); color: #ffd7ce; }
+.vc-login-alert [data-slot="alert-description"] { color: inherit; font-size: 12px; line-height: 1.45; }
+.vc-login-submit {
+  width: 100%;
+  margin-top: 2px;
+  border-color: color-mix(in srgb, var(--accent-strong) 68%, #000);
+  border-radius: 8px;
+  font-weight: 720;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 17%), 0 1px 2px rgb(0 0 0 / 24%), 0 7px 15px rgb(31 90 66 / 20%);
+  transform: none;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+.vc-login-submit:hover { background: var(--accent-strong); box-shadow: inset 0 1px 0 rgb(255 255 255 / 15%), 0 1px 2px rgb(0 0 0 / 26%), 0 8px 18px rgb(31 90 66 / 24%); transform: none; }
+.vc-login-submit:active { box-shadow: inset 0 1px 2px rgb(0 0 0 / 22%); transform: none; }
+.vc-login-submit:disabled { filter: none; }
+.vc-users-card { border: 1px solid var(--line-dark); border-radius: 8px; background: var(--dark-panel); box-shadow: var(--shadow-soft); padding: 26px; }
+.vc-users-status { color: var(--muted-on-dark); line-height: 1.55; }
 
 .vc-body {
   --bg: #eef2ef; --bg-2: #e7ede9; --panel: #fff; --panel-2: #fbfcfb; --panel-3: #eef2ef;
@@ -435,7 +526,11 @@ html[data-vc-theme="dark"] .vc-side-brand strong,html[data-vc-theme="dark"] .vc-
 html[data-vc-theme="dark"] .vc-nav a{color:#b8c4bd}html[data-vc-theme="dark"] .vc-nav a:hover,html[data-vc-theme="dark"] .vc-nav a.active{background:#153a33;color:#8ee8d6}html[data-vc-theme="dark"] .vc-icon-btn,html[data-vc-theme="dark"] .vc-body .ghost-link,html[data-vc-theme="dark"] .vc-body .secondary-btn{border-color:#2d3933;background:#111612;color:#e7eee8}html[data-vc-theme="dark"] .vc-body .primary-btn{background:#159a85;color:#f8fffc}html[data-vc-theme="dark"].vc-nav-collapsed .vc-nav a::after{border-color:#2d3933;background:#151a17;color:#eef3ed}
 
 @media (max-width:1180px){.vc-sidebar{position:static;min-height:auto}.vc-nav>span,.vc-side-note{display:none}html.vc-nav-collapsed .vc-shell{grid-template-columns:1fr}html.vc-nav-collapsed .vc-sidebar{align-items:stretch}html.vc-nav-collapsed .vc-side-brand{justify-content:flex-start}html.vc-nav-collapsed .vc-sidebar-actions{width:100%;grid-template-columns:1fr 1fr}html.vc-nav-collapsed .vc-icon-btn{width:100%}html.vc-nav-collapsed .vc-nav{width:100%;grid-template-columns:repeat(7,minmax(44px,1fr))}html.vc-nav-collapsed .vc-nav a{width:auto}html.vc-nav-collapsed .vc-nav a::after{display:none}.vc-users-table .vc-col-label{display:none}}
-@media (max-width:760px){.vc-shell{width:min(100% - 20px,720px);padding:10px 0}.vc-login-body{padding:14px}.vc-login-card{padding:18px}.vc-body .topbar{display:grid}.vc-body .top-actions{display:grid;width:100%}.vc-body .top-actions>*{width:100%;justify-content:center}.vc-body .vc-users-topbar{min-height:0;padding:14px}.vc-users-topbar .brand h1{font-size:20px}.vc-users-toolbar{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px}.vc-users-search{grid-column:1/-1}.vc-body .vc-users-add{grid-column:1/-1}.vc-users-table .vc-col-username,.vc-users-table .vc-col-reports,.vc-users-table .vc-col-label{display:none}.vc-users-table th,.vc-users-table td{height:50px;padding:7px 8px}.vc-user-switch{display:none}.vc-dialog-fields{grid-template-columns:1fr}.vc-dialog-wide{grid-column:auto}.vc-password-block>div{grid-template-columns:1fr}}
+@media (max-width:760px){.vc-shell{width:min(100% - 20px,720px);padding:10px 0}.vc-login-body{padding:14px}.vc-login-header{padding:20px 18px 17px}.vc-login-identity{margin-bottom:18px}.vc-login-panel{padding:17px 18px 20px}.vc-body .topbar{display:grid}.vc-body .top-actions{display:grid;width:100%}.vc-body .top-actions>*{width:100%;justify-content:center}.vc-body .vc-users-topbar{min-height:0;padding:14px}.vc-users-topbar .brand h1{font-size:20px}.vc-users-toolbar{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px}.vc-users-search{grid-column:1/-1}.vc-body .vc-users-add{grid-column:1/-1}.vc-users-table .vc-col-username,.vc-users-table .vc-col-reports,.vc-users-table .vc-col-label{display:none}.vc-users-table th,.vc-users-table td{height:50px;padding:7px 8px}.vc-user-switch{display:none}.vc-dialog-fields{grid-template-columns:1fr}.vc-dialog-wide{grid-column:auto}.vc-password-block>div{grid-template-columns:1fr}}
+
+@media (prefers-reduced-motion: reduce) {
+  .vc-login-submit { transition: none; }
+}
 
 /* Batch 3 parity layer: Leads CRM. */
 .leads-shell{display:grid;min-width:0;align-content:start;gap:16px;width:100%}
