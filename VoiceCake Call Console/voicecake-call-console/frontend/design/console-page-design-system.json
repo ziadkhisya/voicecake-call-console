@@ -1,0 +1,457 @@
+{
+  "schema_version": "1.0.0",
+  "artifact": {
+    "name": "VoiceCake Console Page Design System",
+    "id": "voicecake-console-locked-v1",
+    "status": "implementation-ready-baseline",
+    "created": "2026-07-12",
+    "scope": "Console page only",
+    "authority": [
+      "This contract",
+      "Approved light reference",
+      "Approved dark reference",
+      "Existing application behavior and routes",
+      "Existing frontend foundation DESIGN.md"
+    ],
+    "lock_levels": {
+      "information_architecture": "locked",
+      "desktop_geometry": "locked",
+      "component_anatomy": "locked",
+      "interaction_priority": "locked",
+      "light_visual_language": "baseline-locked",
+      "dark_geometry": "locked",
+      "dark_palette": "provisional",
+      "responsive_behavior": "provisional"
+    }
+  },
+  "source_images": [
+    {
+      "id": "layout_grayscale",
+      "filename": "image-1.png",
+      "dimensions_px": [1536, 1024],
+      "sha256": "2F0144B47BBC8A13BB6FECE8B1304D8D764D7D6601DAFB0758B665249E46D46D",
+      "role": "layout and density origin",
+      "local_only": true,
+      "commit_policy": "do-not-copy-or-commit"
+    },
+    {
+      "id": "approved_light",
+      "filename": "exec-6f91abe0-895b-49b3-b958-3eb745174e49.png",
+      "dimensions_px": [1536, 1024],
+      "sha256": "DC9F9BE3E225DC4AA381C60BFADBFB3A54C38BBC6D1A2A814014EA7AC5FD1131",
+      "role": "light-theme visual source of truth",
+      "local_only": true,
+      "commit_policy": "do-not-copy-or-commit"
+    },
+    {
+      "id": "approved_dark",
+      "filename": "exec-98a49bc7-f072-4176-8a18-7ea676195607.png",
+      "dimensions_px": [1536, 1024],
+      "sha256": "4E5315DB6AD8B45C1334B1D5262EE2C51A941C7DF2094A3FB9B7D7267EF5DB58",
+      "role": "dark-theme geometry and semantic parity source",
+      "local_only": true,
+      "commit_policy": "do-not-copy-or-commit"
+    }
+  ],
+  "product_truth": {
+    "primary_routes": [
+      {"label": "Console", "path": "/", "visibility": "all authenticated users"},
+      {"label": "Campaigns", "path": "/campaigns", "visibility": "owner or manager"},
+      {"label": "KPIs", "path": "/kpis", "visibility": "authenticated users"},
+      {"label": "Leads", "path": "/leads", "visibility": "owner, director, or manager"},
+      {"label": "Logs", "path": "/logs", "visibility": "authenticated users"},
+      {"label": "Recordings", "path": "/recordings", "visibility": "authenticated users"},
+      {"label": "Users", "path": "/users", "visibility": "owner only"}
+    ],
+    "utility_routes": [
+      {"label": "Migration", "path": "/migration", "visibility": "not primary navigation"},
+      {"label": "Login", "path": "/login", "visibility": "unauthenticated"}
+    ],
+    "forbidden_hallucinated_navigation": ["Follow-up", "Analytics", "Playbooks", "Uploads", "Settings"],
+    "rule": "Reference-image labels never override implemented route truth. Use role-gated items without leaving empty navigation slots."
+  },
+  "screen_contract": {
+    "user": "Outbound caller working through a lead queue",
+    "primary_job": "Understand current lead, place or manage call, record exact call-stage outcome, save notes, and advance without losing context",
+    "primary_action": "Call lead or save and call next, depending on call state",
+    "supporting_actions": [
+      "Expand calling runway",
+      "Inspect lead details and prior attempts",
+      "Choose provider and recorder settings",
+      "Move through call journey stages",
+      "Select one outcome",
+      "Record notes and follow-up details",
+      "Inspect live performance and funnel"
+    ],
+    "persistent_regions": [
+      "Primary navigation",
+      "Collapsed calling-runway rail",
+      "Global header",
+      "Lead context",
+      "Call controls",
+      "Call journey",
+      "Notes and follow-up",
+      "Live analytics rail"
+    ],
+    "non_goals": [
+      "Monitoring transcription health",
+      "Displaying recorder diagnostics beyond armed state",
+      "Repeating session metrics in the global header",
+      "Showing decorative dashboard cards unrelated to the active call"
+    ]
+  },
+  "reference_viewport": {
+    "width_px": 1536,
+    "height_px": 1024,
+    "measurement_tolerance_px": 4,
+    "density": "desktop-compact",
+    "coordinate_note": "Reference coordinates describe screenshot evidence. Implementation uses CSS grid/flex, not absolute positioning."
+  },
+  "layout": {
+    "outer_inset_px": 5,
+    "gap_px": 8,
+    "tracks": {
+      "primary_nav_px": 70,
+      "queue_rail_px": 48,
+      "workspace_px": 1022,
+      "analytics_px": 363
+    },
+    "workspace_lower_tracks_px": [580, 434],
+    "regions": {
+      "primary_nav": {"x": 4, "y": 5, "w": 70, "h": 998},
+      "queue_header": {"x": 82, "y": 5, "w": 48, "h": 54},
+      "queue_rail": {"x": 82, "y": 65, "w": 48, "h": 939},
+      "global_header": {"x": 137, "y": 5, "w": 1394, "h": 54},
+      "lead_context": {"x": 137, "y": 65, "w": 1022, "h": 315},
+      "call_controls": {"x": 137, "y": 387, "w": 1022, "h": 85},
+      "call_journey": {"x": 137, "y": 479, "w": 580, "h": 525},
+      "notes_followup": {"x": 725, "y": 479, "w": 434, "h": 525},
+      "live_performance": {"x": 1168, "y": 65, "w": 363, "h": 359},
+      "call_funnel": {"x": 1168, "y": 431, "w": 363, "h": 302},
+      "session_outcomes": {"x": 1168, "y": 740, "w": 363, "h": 264}
+    },
+    "alignment_lines_px": {
+      "left_edges": [4, 82, 137, 725, 1168],
+      "right_edges": [74, 130, 717, 1159, 1531],
+      "top_edges": [5, 65, 387, 479, 740],
+      "rule": "Major panel edges must share these grid lines at reference width. No unused column remains after runway collapse."
+    },
+    "space_reallocation_rule": "Collapsed runway consumes 48px only. Every released pixel belongs to workspace or analytics. No blank spacer column is permitted between queue rail and lead context.",
+    "vertical_overflow": "At 1536x1024 primary workflow fits viewport without page-level vertical scrolling. Individual overflow areas may scroll only when content exceeds contract."
+  },
+  "tokens": {
+    "font_families": {
+      "sans": "Inter, ui-sans-serif, system-ui, sans-serif",
+      "mono": "Geist Mono, ui-monospace, monospace"
+    },
+    "typography": {
+      "page_title": {"size_px": 18, "line_height_px": 24, "weight": 650},
+      "lead_title": {"size_px": 20, "line_height_px": 26, "weight": 650},
+      "panel_title": {"size_px": 16, "line_height_px": 22, "weight": 650},
+      "section_title": {"size_px": 13, "line_height_px": 18, "weight": 650},
+      "body": {"size_px": 12, "line_height_px": 18, "weight": 450},
+      "body_strong": {"size_px": 12, "line_height_px": 18, "weight": 600},
+      "caption": {"size_px": 10, "line_height_px": 14, "weight": 500},
+      "metric": {"size_px": 16, "line_height_px": 20, "weight": 650},
+      "button": {"size_px": 12, "line_height_px": 16, "weight": 600},
+      "numeric": {"font_variant_numeric": "tabular-nums"}
+    },
+    "spacing_px": [4, 8, 12, 16, 24, 32],
+    "radii_px": {"control": 6, "tile": 8, "panel": 10, "round": 999},
+    "control_heights_px": {"compact": 28, "default": 36, "primary": 48, "call_primary": 60},
+    "borders": {"hairline_px": 1, "selected_px": 1, "focus_ring_px": 2},
+    "shadows": {
+      "panel": "0 1px 2px rgb(0 0 0 / 3%)",
+      "floating": "0 8px 24px rgb(0 0 0 / 10%)",
+      "call_primary": "0 8px 18px rgb(0 0 0 / 14%)"
+    },
+    "light": {
+      "canvas": "#EEF2EF",
+      "surface": "#FFFFFF",
+      "surface_soft": "#F8FAF8",
+      "surface_band": "#FBFCFB",
+      "surface_selected": "#EDF7F3",
+      "text_primary": "#141916",
+      "text_secondary": "#68736E",
+      "text_tertiary": "#77817C",
+      "border": "#DFE5E1",
+      "border_strong": "#C9D2CC",
+      "accent": "#0B8F7D",
+      "accent_strong": "#087765",
+      "accent_soft": "#DDF2EB",
+      "focus": "#0B8F7D",
+      "danger": "#B75D50",
+      "warning": "#B7791F",
+      "success": "#087765",
+      "disabled_opacity": 0.46
+    },
+    "dark": {
+      "status": "provisional-color-baseline",
+      "canvas": "#11130F",
+      "surface": "#191D17",
+      "surface_soft": "#21261D",
+      "surface_band": "#181B15",
+      "surface_selected": "#22372B",
+      "text_primary": "#F7F1E4",
+      "text_secondary": "#A9AD9D",
+      "text_tertiary": "#858B7D",
+      "border": "#343B2F",
+      "border_strong": "#485240",
+      "accent": "#2F7558",
+      "accent_strong": "#1F5A42",
+      "accent_highlight": "#B9EF6F",
+      "accent_soft": "#263A2F",
+      "focus": "#B9EF6F",
+      "danger": "#A85243",
+      "warning": "#C79A55",
+      "success": "#6FBF91",
+      "disabled_opacity": 0.44,
+      "revision_direction": "Reduce pervasive green cast by neutralizing canvas and surfaces while preserving login-page accent lineage."
+    }
+  },
+  "primitives": {
+    "button": {
+      "variants": {
+        "primary": "high-contrast filled; only one dominant action per local region",
+        "secondary": "surface fill with border",
+        "ghost": "transparent until hover",
+        "danger": "danger semantic, reserved for destructive actions",
+        "icon": "square control with accessible label and tooltip"
+      },
+      "states": ["default", "hover", "pressed", "focus-visible", "disabled", "loading"],
+      "rules": [
+        "Minimum target 36x36px on desktop",
+        "Focus ring never removed",
+        "Do not use gradient fills",
+        "Icon precedes label unless action is directional"
+      ]
+    },
+    "field": {
+      "height_px": 36,
+      "label_gap_px": 4,
+      "internal_padding_px": [8, 10],
+      "states": ["default", "hover", "focus", "filled", "disabled", "invalid"],
+      "rules": ["Persistent external label", "One border", "No shadow except focus ring", "Error text does not shift neighboring columns"]
+    },
+    "choice_tile": {
+      "minimum_height_px": 104,
+      "padding_px": 14,
+      "selection": "radio semantics plus full-tile click target",
+      "states": ["default", "hover", "focus-visible", "selected", "disabled"],
+      "selected_cues": ["filled radio", "strong border", "subtle semantic surface"],
+      "rule": "Selection must never rely on color alone."
+    },
+    "tab": {
+      "height_px": 36,
+      "active_cues": ["ink emphasis", "2px underline"],
+      "keyboard": "arrow navigation within tablist"
+    },
+    "tooltip": {
+      "delay_ms": 450,
+      "use": "Collapsed navigation and queue controls only when label is otherwise hidden",
+      "rule": "Never place required instructions only in tooltip."
+    },
+    "progress": {
+      "track_height_px": 6,
+      "radius_px": 999,
+      "rule": "Value also appears as text."
+    }
+  },
+  "components": {
+    "primary_navigation": {
+      "anatomy": ["VC mark", "route icons", "conditional Users route", "version/date footer"],
+      "width_px": 70,
+      "behavior": "persistent desktop rail",
+      "active_state": "soft accent surface, strong icon, visible label",
+      "requirements": ["Visible text labels", "role gating", "no fake routes", "scroll-safe footer"]
+    },
+    "collapsed_calling_runway": {
+      "anatomy": ["expand button", "queue total", "initial/status markers", "previous/next controls"],
+      "width_px": 48,
+      "purpose": "Preserve queue awareness while returning width to active-call workspace",
+      "expanded_state": "restores source, campaign, sheet/manual, sheet selector, queue mode, search, sort, order, decision-maker filter, and grouped lead queue",
+      "requirements": [
+        "No empty spacer after collapse",
+        "Expand control has tooltip and aria-label",
+        "Queue count remains visible",
+        "Status dots include non-color cue in expanded state"
+      ]
+    },
+    "global_header": {
+      "anatomy": ["VoiceCake wordmark", "divider", "Outbound Console title", "date/time", "profile menu"],
+      "height_px": 54,
+      "excluded": ["session goal", "calls", "responses", "booked", "callbacks due"],
+      "reason": "Performance metrics already exist in analytics rail; repetition adds noise."
+    },
+    "lead_context": {
+      "anatomy": ["company icon", "company and contact identity", "lead score", "phone", "local time", "reviews", "rating", "address", "website/maps/history", "prior attempts timeline"],
+      "height_px": 315,
+      "hierarchy": "company first, person/role second, immediate contact data third, history last",
+      "requirements": ["Phone remains copyable/actionable", "external links clearly marked", "rating has text equivalent", "prior attempts remain chronological"]
+    },
+    "call_control_shelf": {
+      "anatomy": ["provider select", "arm recorder checkbox", "record-after-call checkbox", "recorder status", "call lead", "end attempt", "call next"],
+      "height_px": 85,
+      "primary_action": "Call lead",
+      "requirements": ["Call action visually dominant", "armed state uses dot plus text", "End attempt is distinct without looking destructive before call starts", "Controls retain stable positions across call states"]
+    },
+    "call_journey": {
+      "stages": ["Connection", "Gatekeeper", "Decision maker", "Pitch", "Resonance", "Booking"],
+      "anatomy": ["panel title", "six-stage progress", "active-stage prompt", "outcome grid", "back action", "next-stage action"],
+      "active_example": "Gatekeeper",
+      "state_model": "Stages reflect call progression, not generic outcome categories. Selecting a stage reveals only that stage's outcomes.",
+      "requirements": ["Completed/current/future states differ by shape and text weight", "Connector indicates progress", "Stage labels never truncate at reference width"]
+    },
+    "gatekeeper_outcomes": {
+      "layout": "3 columns by 2 rows",
+      "items": [
+        "Blocked / no transfer",
+        "DM unavailable",
+        "Transferred / DM not reached",
+        "Callback time given",
+        "Email / send info",
+        "Message taken"
+      ],
+      "selected_example": "Callback time given",
+      "requirements": ["Single selection", "Outcome label and explanation", "Selection drives follow-up field requirements", "No save without valid required details"]
+    },
+    "notes_followup": {
+      "tabs": ["Notes", "Follow-up"],
+      "fields": ["date", "time", "time zone", "reason", "notes"],
+      "actions": ["Cancel", "Save attempt", "Save and call next"],
+      "requirements": ["Autosave status when applicable", "Character count", "Outcome-dependent required fields", "Save and call next remains dominant after valid selection"]
+    },
+    "live_performance": {
+      "metrics": ["Calls", "Responses", "DM reached", "Pitched", "Resonated", "Booked", "Callbacks", "Gatekeepers"],
+      "controls": ["period selector", "refresh"],
+      "requirements": ["Tabular numbers", "fixed label/value columns", "refresh announces completion", "no duplicate metrics elsewhere"]
+    },
+    "call_funnel": {
+      "stages": ["Calls", "Responses", "DM reached", "Pitched", "Resonated", "Booked"],
+      "encoding": "horizontal bars with count and percent",
+      "requirements": ["Descending progression", "count and percent visible", "semantic text survives monochrome", "bar width has minimum visible pixel for nonzero values"]
+    },
+    "session_outcomes": {
+      "anatomy": ["session goal value", "goal progress", "outcome mix legend", "donut chart"],
+      "outcomes": ["Booked", "Callbacks set", "Not interested", "No answer"],
+      "requirements": ["Legend supplies count and percentage", "chart is supplemental", "no 3D or gradient effects"]
+    }
+  },
+  "interaction_states": {
+    "idle": "Lead context loaded; call action enabled; journey selectable according to workflow rules.",
+    "calling": "Call timer/status replaces idle recorder emphasis without moving primary controls.",
+    "connected": "End attempt enabled; relevant journey stages unlock.",
+    "outcome_selected": "Selected tile and dependent fields visible; save enabled only when valid.",
+    "saving": "Buttons disabled; local spinner and status text; no full-page blocker.",
+    "saved": "Confirmation announced; queue advances only for save-and-call-next.",
+    "error": "Inline recovery near failing action; draft notes and selection preserved.",
+    "empty_queue": "Clear completion state in workspace; analytics remains accessible; no blank console.",
+    "loading": "Geometry-preserving skeletons; no cumulative layout shift.",
+    "permission_limited": "Hide unauthorized routes and actions; do not render disabled dead ends."
+  },
+  "responsive": {
+    "status": "provisional-until-separately-approved",
+    "breakpoints": [
+      {"min_px": 1440, "behavior": "locked four-track desktop layout"},
+      {"min_px": 1200, "max_px": 1439, "behavior": "64px nav, 48px queue, analytics minimum 320px, workspace flexes"},
+      {"min_px": 1024, "max_px": 1199, "behavior": "analytics becomes drawer or lower section; queue remains collapsed"},
+      {"min_px": 768, "max_px": 1023, "behavior": "compact navigation, analytics drawer, journey and notes stack"},
+      {"max_px": 767, "behavior": "separate mobile composition required; do not mechanically shrink desktop"}
+    ],
+    "minimums": {"workspace_px": 760, "analytics_px": 320, "outcome_tile_px": 150}
+  },
+  "accessibility": {
+    "contrast": {"normal_text": "4.5:1 minimum", "large_text": "3:1 minimum", "ui_components": "3:1 minimum"},
+    "keyboard_order": ["primary navigation", "queue rail", "header utilities", "lead actions", "call controls", "journey stages", "outcomes", "notes/follow-up", "analytics controls"],
+    "requirements": [
+      "Visible focus on every interactive element",
+      "All icon-only controls have accessible names",
+      "Radio outcomes use native or Base UI radio semantics",
+      "Tabs expose tablist/tab/tabpanel roles",
+      "Charts have adjacent text equivalents",
+      "Status never depends on color alone",
+      "Motion honors prefers-reduced-motion",
+      "Live refresh and save results use polite announcements"
+    ]
+  },
+  "implementation": {
+    "stack": ["React 19", "Tailwind CSS 4", "Coss UI", "Base UI", "Lucide icons", "ECharts"],
+    "dependency_policy": "Reuse installed libraries. Add no UI or chart dependency unless a proven missing primitive blocks implementation.",
+    "component_mapping": {
+      "buttons_inputs_selects_tabs_tooltips": "Coss UI components backed by Base UI",
+      "icons": "Lucide; one stroke family only",
+      "funnel_and_outcome_mix": "Existing ECharts engine or CSS bars where simpler",
+      "layout": "CSS Grid for shell and lower workspace; Flexbox inside components",
+      "theme": "semantic CSS custom properties mapped to light/dark tokens"
+    },
+    "file_strategy": "Extend existing product components and token layer. Avoid a parallel console-only component library."
+  },
+  "implementation_batches": [
+    {"id": 0, "name": "Contract and tokens", "deliverable": "semantic tokens, theme mapping, screenshot harness", "exit": "token audit and reference viewport render"},
+    {"id": 1, "name": "Shell and navigation", "deliverable": "header, real role-aware nav, collapsed runway, zero dead space", "exit": "geometry overlay passes"},
+    {"id": 2, "name": "Lead and call shelf", "deliverable": "lead context, history, stable call controls", "exit": "idle/calling/connected states pass"},
+    {"id": 3, "name": "Journey and outcomes", "deliverable": "stage flow and outcome selection", "exit": "keyboard and validation states pass"},
+    {"id": 4, "name": "Notes and follow-up", "deliverable": "tabs, fields, save flows", "exit": "draft preservation and error recovery pass"},
+    {"id": 5, "name": "Analytics rail", "deliverable": "performance, funnel, goal, outcome mix", "exit": "data and chart accessibility pass"},
+    {"id": 6, "name": "Parity and QA", "deliverable": "dark theme, responsive states, accessibility, visual polish", "exit": "light/dark screenshot and interaction acceptance pass"}
+  ],
+  "crop_manifest": [
+    {"id": "shell", "rect_px": [0, 0, 1536, 1024]},
+    {"id": "navigation_and_queue", "rect_px": [0, 0, 137, 1024]},
+    {"id": "header", "rect_px": [137, 0, 1399, 65]},
+    {"id": "lead_context", "rect_px": [137, 65, 1022, 315]},
+    {"id": "call_controls", "rect_px": [137, 387, 1022, 85]},
+    {"id": "journey", "rect_px": [137, 479, 580, 525]},
+    {"id": "notes_followup", "rect_px": [725, 479, 434, 525]},
+    {"id": "analytics", "rect_px": [1168, 65, 363, 939]}
+  ],
+  "visual_qa": {
+    "viewport_px": [1536, 1024],
+    "methods": ["same-size screenshot", "50-percent alpha overlay", "pixel difference image", "manual interaction-state review"],
+    "thresholds": {
+      "major_edge_error_px": 4,
+      "control_height_error_px": 2,
+      "baseline_error_px": 2,
+      "unexpected_empty_column_px": 0,
+      "horizontal_overflow_px": 0,
+      "unlabeled_icon_controls": 0,
+      "duplicate_header_metrics": 0,
+      "hallucinated_navigation_items": 0
+    },
+    "required_screenshots": ["light idle", "dark idle", "expanded runway", "active call", "selected outcome", "follow-up tab", "loading", "error", "empty queue"]
+  },
+  "prohibitions": [
+    "No empty column where expanded runway used to be",
+    "No duplicate session metrics in header",
+    "No fake navigation routes",
+    "No generic dashboard-card grid",
+    "No purple gradients or decorative glow",
+    "No excessive shadows, nested cards, or borders around every text group",
+    "No removal of source controls to make screenshot cleaner",
+    "No color-only states",
+    "No absolute-positioned desktop implementation",
+    "No committed generated screenshots or protected local data"
+  ],
+  "known_issues": [
+    {
+      "id": "dark-green-cast",
+      "severity": "visual-medium",
+      "status": "accepted-for-baseline-not-final",
+      "description": "Dark reference applies green tint too broadly and feels more sci-fi than the login-page palette.",
+      "locked": ["geometry", "component hierarchy", "state semantics"],
+      "open": ["neutral dark canvas", "surface chroma", "accent frequency", "highlight intensity"]
+    }
+  ],
+  "acceptance_criteria": [
+    "Reference desktop uses all width after runway collapse",
+    "All required calling controls remain present",
+    "Journey is a six-stage progression with stage-specific outcomes",
+    "Notes/follow-up and analytics remain visible without scrolling at reference viewport",
+    "Header contains brand, page identity, clock, and profile only",
+    "Sidebar matches real role-aware routes exactly",
+    "Light and dark themes preserve identical geometry and state meaning",
+    "Dark palette can be revised without structural refactor",
+    "Every visual chart has a textual equivalent",
+    "Implementation is delivered and verified batch by batch"
+  ]
+}
