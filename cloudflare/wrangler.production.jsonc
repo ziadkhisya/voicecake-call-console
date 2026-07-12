@@ -49,7 +49,7 @@
   },
   "vars": {
     "RELEASE": "b8.7-production",
-    "LOGIN_ASSET": "react/index.html",
+    "FRONTEND_ASSET": "react/index.html",
     "R2_PREFIX": "production/",
     "CREDENTIAL_MODE": "hmac"
   },

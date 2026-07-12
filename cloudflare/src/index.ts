@@ -77,7 +77,7 @@ interface Env {
   TRANSCRIPTION_QUEUE: Queue<{ jobId: string }>;
   AI: AiBinding;
   RELEASE: string;
-  LOGIN_ASSET?: "react/index.html";
+  FRONTEND_ASSET?: "react/index.html";
   R2_PREFIX?: string;
   CREDENTIAL_MODE?: "pbkdf2" | "hmac";
   CREDENTIAL_PEPPER?: string;
@@ -1507,10 +1507,11 @@ async function exports(env: Env, user: SessionUser, path: string): Promise<Respo
 }
 
 async function servePage(request: Request, env: Env, pagePath: string): Promise<Response> {
+  const frontendAsset = env.FRONTEND_ASSET === "react/index.html" ? env.FRONTEND_ASSET : null;
   if (pagePath === "/login") {
     const session = await currentUser(request, env);
     if (session.user) return new Response(null, { status: 303, headers: { Location: "/", "X-VoiceCake-Worker": "b8" } });
-    const loginAsset = env.LOGIN_ASSET === "react/index.html" ? env.LOGIN_ASSET : "login.html";
+    const loginAsset = frontendAsset ?? "login.html";
     const response = await env.ASSETS.fetch(new Request(new URL(`/${loginAsset}`, request.url), request));
     const headers = new Headers(response.headers);
     headers.set("Cache-Control", "no-store");
@@ -1528,7 +1529,7 @@ async function servePage(request: Request, env: Env, pagePath: string): Promise<
     }
     return auth.response as Response;
   }
-  const asset = pageAssets.get(pagePath) as string;
+  const asset = frontendAsset ?? (pageAssets.get(pagePath) as string);
   const response = await env.ASSETS.fetch(new Request(new URL(`/${asset}`, request.url), request));
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "no-store");

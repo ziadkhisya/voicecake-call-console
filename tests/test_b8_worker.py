@@ -397,6 +397,13 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
 
 
 class B8WorkerTests(unittest.TestCase):
+    def test_production_react_asset_serves_every_page(self) -> None:
+        source = (CLOUDFLARE / "src" / "index.ts").read_text(encoding="utf-8")
+        config = json.loads((CLOUDFLARE / "wrangler.production.jsonc").read_text(encoding="utf-8"))
+        self.assertEqual(config["vars"]["FRONTEND_ASSET"], "react/index.html")
+        self.assertIn('const loginAsset = frontendAsset ?? "login.html"', source)
+        self.assertIn("const asset = frontendAsset ?? (pageAssets.get(pagePath) as string)", source)
+
     def test_hosted_retention_keeps_long_gatekeeper_and_manager_calls(self) -> None:
         source = (CLOUDFLARE / "src" / "index.ts").read_text(encoding="utf-8")
         self.assertIn('duration > 120', source)
