@@ -366,7 +366,6 @@ button:disabled { cursor: not-allowed; filter: grayscale(.2); opacity: .46; }
   background-size: 12px 12px;
   mask-image: linear-gradient(105deg,transparent 0 9%,#000 22% 74%,transparent 92%);
 }
-.vc-login-terminal::after { position: absolute; top: 21px; left: 61px; width: 2px; height: 2px; border-radius: 999px; background: #b9ef6f; content: ""; }
 .vc-login-card {
   z-index: 1;
   width: min(calc(100vw - 96px), 560px);
