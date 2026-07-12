@@ -459,19 +459,38 @@ button:disabled { cursor: not-allowed; filter: grayscale(.2); opacity: .46; }
 .vc-login-alert [data-slot="alert-description"] { color: inherit; font-size: 12px; line-height: 1.45; }
 .vc-login-submit {
   width: 100%;
-  min-height: 52px;
+  min-height: 56px;
   margin-top: 4px;
   border-color: color-mix(in srgb, var(--accent-strong) 68%, #000);
-  border-radius: 10px;
+  border-radius: 999px;
+  padding: 5px 58px;
   font-size: 15px;
   font-weight: 700;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%), 0 1px 2px rgb(0 0 0 / 28%), 0 9px 20px rgb(31 90 66 / 18%);
   transform: none;
   transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
+.vc-login-submit::before { border-radius: inherit; }
+.vc-login-submit-icon {
+  position: absolute;
+  left: 5px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 999px;
+  background: radial-gradient(100% 100% at 50% 0%,#c8f58d 0%,#76b99d 54%,var(--accent-strong) 100%);
+  box-shadow: inset 0 0 0 2px rgb(255 255 255 / 46%), 0 7px 18px rgb(47 117 88 / 38%);
+  color: #fff;
+  transition: transform 150ms cubic-bezier(.16,1,.3,1), opacity 150ms ease;
+}
+.vc-login-submit-icon svg { width: 18px; height: 18px; margin: 0; opacity: 1; }
 .vc-login-submit:hover { background: var(--accent-strong); box-shadow: inset 0 1px 0 rgb(255 255 255 / 15%), 0 1px 2px rgb(0 0 0 / 28%), 0 11px 24px rgb(31 90 66 / 22%); transform: none; }
+.vc-login-submit:hover .vc-login-submit-icon { transform: translateX(2px); }
 .vc-login-submit:active { box-shadow: inset 0 1px 2px rgb(0 0 0 / 22%); transform: none; }
+.vc-login-submit:active .vc-login-submit-icon { transform: translateX(1px) scale(.97); }
 .vc-login-submit:disabled { filter: none; }
+.vc-login-submit[data-loading] .vc-login-submit-icon { opacity: 0; }
 html:not([data-vc-theme="dark"]) .vc-login-body {
   --background: #eef2ef;
   --foreground: #141916;
@@ -513,6 +532,7 @@ html:not([data-vc-theme="dark"]) .vc-login-input [data-slot="input-group-addon"]
 html:not([data-vc-theme="dark"]) .vc-login-input:hover:not(:has(input:disabled)):not(:has(input:focus-visible)) { border-color: rgb(11 143 125 / 34%); }
 html:not([data-vc-theme="dark"]) .vc-login-input input:-webkit-autofill { box-shadow: inset 0 0 0 1000px #fff; -webkit-text-fill-color: #141916; caret-color: #141916; }
 html:not([data-vc-theme="dark"]) .vc-login-alert { color: #914236; }
+html:not([data-vc-theme="dark"]) .vc-login-submit-icon { background: radial-gradient(100% 100% at 50% 0%,#62deca 0%,#0b8f7d 58%,#087765 100%); box-shadow: inset 0 0 0 2px rgb(255 255 255 / 58%), 0 7px 18px rgb(11 143 125 / 28%); }
 .vc-users-card { border: 1px solid var(--line-dark); border-radius: 8px; background: var(--dark-panel); box-shadow: var(--shadow-soft); padding: 26px; }
 .vc-users-status { color: var(--muted-on-dark); line-height: 1.55; }
 

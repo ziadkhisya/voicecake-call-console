@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { LockKeyholeIcon, MoonIcon, UserRoundIcon } from "lucide-react"
+import { ArrowRightIcon, LockKeyholeIcon, MoonIcon, UserRoundIcon } from "lucide-react"
 import { Navigate, useNavigate } from "react-router-dom"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -165,7 +165,10 @@ export function LoginPage() {
               </Alert>
             ) : null}
             <Button className="vc-login-submit" type="submit" size="lg" loading={submitting}>
-              {submitting ? "Logging in…" : "Login"}
+              <span className="vc-login-submit-icon" aria-hidden="true">
+                <ArrowRightIcon />
+              </span>
+              <span>{submitting ? "Logging in…" : "Login"}</span>
             </Button>
           </form>
         </CardPanel>
