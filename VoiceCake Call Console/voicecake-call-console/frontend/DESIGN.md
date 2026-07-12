@@ -47,6 +47,7 @@ Library roles:
 - ECharts: existing chart engine. Tremor may inform dashboard composition but does not add a second chart runtime by default.
 - Tremor Raw: installed chart/component source toolkit; ECharts remains production chart engine until a page contract explicitly changes it.
 - Basecn: installed fallback Base UI registry; use when Coss lacks a suitable primitive.
+- BE UI: installed fallback motion registry; use only when Coss and existing components lack the required interaction, then adapt it to Coss tokens and the page effect budget.
 
 # Colors
 
@@ -121,7 +122,7 @@ Do:
 
 Don't:
 
-- Mix Coss, Kibo, ReUI, Tremor, Basecn, and shadcn default styling on one screen.
+- Mix Coss, Kibo, ReUI, Tremor, Basecn, BE UI, and shadcn default styling on one screen.
 - Replace stable primitives wholesale during a page redesign.
 - add dependencies for components that can be built from installed primitives.
 - redesign from component demos alone; use product references and VoiceCake workflows.

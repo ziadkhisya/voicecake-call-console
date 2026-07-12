@@ -24,6 +24,7 @@
   "registries": {
     "@coss": "https://coss.com/ui/r/{name}.json",
     "@reui": "https://reui.io/r/{style}/{name}.json",
-    "@basecn": "https://basecn.dev/r/{name}.json"
+    "@basecn": "https://basecn.dev/r/{name}.json",
+    "@beui": "https://beui.dev/r/{name}.json"
   }
 }
