@@ -2,17 +2,17 @@ import { useEffect, useState } from "react"
 import type { CSSProperties } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
-  AudioLines,
-  ChartNoAxesCombined,
-  Contact,
-  LogOut,
-  Megaphone,
-  Moon,
-  PhoneCall,
-  ScrollText,
-  Sun,
-  UserCog,
-} from "lucide-react"
+  RiContactsLine,
+  RiFileList3Line,
+  RiLineChartLine,
+  RiLogoutBoxRLine,
+  RiMegaphoneLine,
+  RiMoonClearLine,
+  RiPhoneLine,
+  RiSunLine,
+  RiUserSettingsLine,
+  RiVoiceprintLine,
+} from "@remixicon/react"
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom"
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -43,23 +43,23 @@ const navGroups = [
   {
     label: "Calling",
     items: [
-      { label: "Console", href: "/", icon: PhoneCall, roles: ["owner", "director", "manager", "setter"] },
-      { label: "Leads", href: "/leads", icon: Contact, roles: ["owner", "director", "manager"] },
-      { label: "Campaigns", href: "/campaigns", icon: Megaphone, roles: ["owner", "manager"] },
+      { label: "Console", href: "/", icon: RiPhoneLine, roles: ["owner", "director", "manager", "setter"] },
+      { label: "Leads", href: "/leads", icon: RiContactsLine, roles: ["owner", "director", "manager"] },
+      { label: "Campaigns", href: "/campaigns", icon: RiMegaphoneLine, roles: ["owner", "manager"] },
     ],
   },
   {
     label: "Review",
     items: [
-      { label: "KPIs", href: "/kpis", icon: ChartNoAxesCombined, roles: ["owner", "director", "manager", "setter"] },
-      { label: "Recordings", href: "/recordings", icon: AudioLines, roles: ["owner", "director", "manager", "setter"] },
-      { label: "Logs", href: "/logs", icon: ScrollText, roles: ["owner", "director", "manager", "setter"] },
+      { label: "KPIs", href: "/kpis", icon: RiLineChartLine, roles: ["owner", "director", "manager", "setter"] },
+      { label: "Recordings", href: "/recordings", icon: RiVoiceprintLine, roles: ["owner", "director", "manager", "setter"] },
+      { label: "Logs", href: "/logs", icon: RiFileList3Line, roles: ["owner", "director", "manager", "setter"] },
     ],
   },
   {
     label: "Administration",
     items: [
-      { label: "Users", href: "/users", icon: UserCog, roles: ["owner"] },
+      { label: "Users", href: "/users", icon: RiUserSettingsLine, roles: ["owner"] },
     ],
   },
 ] as const
@@ -122,7 +122,7 @@ function AppNavigation({ role }: { role: string }) {
                 )}
                 tooltip={label}
               >
-                <Icon aria-hidden="true" className="size-[19px]!" strokeWidth={1.8} />
+                <Icon aria-hidden="true" className="size-[19px]!" />
                 <span>{label}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -203,7 +203,7 @@ export function AppShell() {
                     tooltip={theme === "dark" ? "Use light mode" : "Use dark mode"}
                     type="button"
                   >
-                    {theme === "dark" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+                    {theme === "dark" ? <RiSunLine aria-hidden="true" /> : <RiMoonClearLine aria-hidden="true" />}
                     <span>Appearance</span>
                     <small>{theme === "dark" ? "Dark" : "Light"}</small>
                   </SidebarMenuButton>
@@ -216,7 +216,7 @@ export function AppShell() {
                     tooltip="Sign out"
                     type="button"
                   >
-                    <LogOut aria-hidden="true" />
+                    <RiLogoutBoxRLine aria-hidden="true" />
                     <span>Sign out</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
