@@ -96,14 +96,13 @@ const OUTCOME_LABELS = Object.fromEntries(JOURNEY_STAGES.flatMap((stage) => stag
 
 type SelectOption = { label: string; value: string }
 
-function ConsoleSelect({ label, value, options, disabled, onValueChange }: { label: string; value: string; options: SelectOption[]; disabled?: boolean; onValueChange: (value: string) => void }) {
-  const selected = options.find((option) => option.value === value) || null
+function ConsoleSelect({ label, value, options, disabled, popupClassName, alignItemWithTrigger = true, onValueChange }: { label: string; value: string; options: SelectOption[]; disabled?: boolean; popupClassName?: string; alignItemWithTrigger?: boolean; onValueChange: (value: string) => void }) {
   return (
     <Field className="console-field">
       <FieldLabel>{label}</FieldLabel>
-      <Select items={options} value={selected} disabled={disabled} itemToStringValue={(option) => option.value} onValueChange={(next) => onValueChange((next as SelectOption | null)?.value || "")}>
+      <Select items={options} value={value} disabled={disabled} onValueChange={(next) => onValueChange(String(next || ""))}>
         <SelectTrigger><SelectValue /></SelectTrigger>
-        <SelectPopup>{options.map((option) => <SelectItem key={option.value} value={option}>{option.label}</SelectItem>)}</SelectPopup>
+        <SelectPopup className={popupClassName} alignItemWithTrigger={alignItemWithTrigger}>{options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectPopup>
       </Select>
     </Field>
   )
@@ -1003,13 +1002,17 @@ export function ConsolePage() {
           </section>
         </section>
 
-        <aside className="console-performance-rail">
-          <div className="console-performance-head"><div><h2>Live performance</h2><span>{performance.isPending ? "Loading period" : `${performanceStats[0][1]} calls logged`}</span></div><div><ConsoleSelect label="Period" value={statsRange} onValueChange={setStatsRange} options={[{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "this_week", label: "This week" }, { value: "last_week", label: "Last week" }, { value: "all", label: "All time" }]} /><Button variant="outline" size="icon" aria-label="Refresh performance" disabled={performance.isFetching} onClick={() => { void performance.refetch() }}><RefreshCw aria-hidden="true" /></Button></div></div>
-          {performance.error ? <div className="console-rail-error" role="alert">{performance.error.message}</div> : null}
-          <div className="console-performance-grid">{performanceStats.map(([label, value]) => <div className="console-stat" key={label}><span>{label.replace("Total calls", "Calls").replace("DMs reached", "DM reached")}</span><strong>{value}</strong></div>)}</div>
-          <section className="console-funnel"><div className="console-rail-section-head"><span>Call funnel</span><a href="/kpis">Open KPIs</a></div>{funnel.map(([label, value, base]) => <div className="console-funnel-row" key={label}><span>{label.replace("Total calls", "Calls").replace("DMs reached", "DM reached")}</span><strong>{value}</strong><div><i style={{ width: `${base ? Math.max(value ? 3 : 0, Math.min(100, (value / base) * 100)) : 0}%` }} /></div><small>{label === "Total calls" ? "100%" : percent(value, base)}</small></div>)}</section>
-          <section className="console-progress"><div className="console-rail-section-head"><span>Session goal</span><Target aria-hidden="true" /></div><strong>{Number(kpis.totalCalls) || 0} / {target} calls</strong><div><i style={{ width: `${Math.min(100, ((Number(kpis.totalCalls) || 0) / Math.max(1, target)) * 100)}%` }} /></div><small>{percent(Number(kpis.totalCalls) || 0, target)} complete</small></section>
-          <section className="console-outcome-mix"><div className="console-rail-section-head"><span>Outcome mix</span><a href="/logs">Open logs</a></div>{outcomeSummary.map(([label, value]) => <div key={label}><span><i aria-hidden="true" />{label}</span><strong>{percent(value, totalOutcomes)} ({value})</strong></div>)}</section>
+        <aside className="console-performance-rail" aria-label="Console analytics">
+          <section className="console-rail-card console-performance-card" aria-labelledby="console-live-performance-title">
+            <div className="console-performance-head"><div><h2 id="console-live-performance-title">Live performance</h2><span>{performance.isPending ? "Loading period" : `${performanceStats[0][1]} calls logged`}</span></div><div><ConsoleSelect label="Period" value={statsRange} popupClassName="console-period-popup" alignItemWithTrigger={false} onValueChange={setStatsRange} options={[{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "this_week", label: "This week" }, { value: "last_week", label: "Last week" }, { value: "all", label: "All time" }]} /><Button variant="outline" size="icon" aria-label="Refresh performance" loading={performance.isFetching} onClick={() => { void performance.refetch() }}><RefreshCw aria-hidden="true" /></Button></div></div>
+            {performance.error ? <div className="console-rail-error" role="alert">{performance.error.message}</div> : null}
+            <div className="console-performance-grid">{performanceStats.map(([label, value]) => <div className="console-stat" key={label}><span>{label.replace("Total calls", "Calls").replace("DMs reached", "DM reached")}</span><strong>{value}</strong></div>)}</div>
+          </section>
+          <section className="console-rail-card console-funnel" aria-labelledby="console-call-funnel-title"><div className="console-rail-section-head"><h3 id="console-call-funnel-title">Call funnel</h3><a href="/kpis">Open KPIs</a></div>{funnel.map(([label, value, base]) => <div className="console-funnel-row" key={label}><span>{label.replace("Total calls", "Calls").replace("DMs reached", "DM reached")}</span><strong>{value}</strong><div><i style={{ width: `${base ? Math.max(value ? 3 : 0, Math.min(100, (value / base) * 100)) : 0}%` }} /></div><small>{label === "Total calls" ? "100%" : percent(value, base)}</small></div>)}</section>
+          <section className="console-rail-card console-goal-card" aria-label="Session goal and outcome mix">
+            <div className="console-progress"><div className="console-rail-section-head"><h3>Session goal</h3><Target aria-hidden="true" /></div><strong>{Number(kpis.totalCalls) || 0} / {target} calls</strong><div><i style={{ width: `${Math.min(100, ((Number(kpis.totalCalls) || 0) / Math.max(1, target)) * 100)}%` }} /></div><small>{percent(Number(kpis.totalCalls) || 0, target)} complete</small></div>
+            <div className="console-outcome-mix"><div className="console-rail-section-head"><h3>Outcome mix</h3><a href="/logs">Open logs</a></div>{outcomeSummary.map(([label, value]) => <div key={label}><span><i aria-hidden="true" />{label}</span><strong>{percent(value, totalOutcomes)} ({value})</strong></div>)}</div>
+          </section>
         </aside>
       </section>
 
