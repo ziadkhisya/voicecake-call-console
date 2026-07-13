@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Building2, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock3, ExternalLink, Filter, Globe2, List, MapPin, Paperclip, Phone, RefreshCw, RotateCcw, Search, Square, Star, Target, UserRound } from "lucide-react"
+import { useSearchParams } from "react-router-dom"
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -8,6 +9,7 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Label } from "@/components/ui/label"
 import { Radio, RadioGroup } from "@/components/ui/radio-group"
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Sheet, SheetDescription, SheetHeader, SheetPanel, SheetPopup, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
@@ -219,7 +221,7 @@ export function ConsolePage() {
   const user = useCurrentUser().data!
   const isSetter = user.role === "setter"
   const prefs = useMemo(storedPreferences, [])
-  const params = useMemo(() => new URLSearchParams(window.location.search), [])
+  const [params, setParams] = useSearchParams()
   const linkedLeadId = params.get("leadId") || ""
   const linkedSheet = linkedLeadId.includes("::") ? linkedLeadId.split("::")[0] : ""
   const [sheet, setSheet] = useState(linkedSheet || prefs.sheet || "")
@@ -866,6 +868,14 @@ export function ConsolePage() {
     return <section className="console-sync-section"><div className="console-sync-summary"><strong>{label}</strong><span>{sync?.ready ? "Ready" : sync?.configured ? "Credentials needed" : "Setup needed"}</span><small>{sync?.lastSyncAt ? `Last sync ${formatDateTime(sync.lastSyncAt)}` : "Never synced"}{typeof sync?.pendingRows === "number" ? ` - ${sync.pendingRows} pending` : ""}</small></div>{user.role === "owner" ? <><label className="field"><span>Spreadsheet ID</span><input value={sheetId} autoComplete="off" onChange={(event) => isKpi ? setKpiSheetId(event.target.value) : setTranscriptSheetId(event.target.value)} /></label><label className="field"><span>Auto sync</span><select value={interval} onChange={(event) => isKpi ? setKpiSheetInterval(event.target.value) : setTranscriptSheetInterval(event.target.value)}><option value="0">Off</option><option value="10">Every 10 minutes</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour</option></select></label><label className="console-toggle"><input type="checkbox" checked={enabled} onChange={(event) => isKpi ? setKpiSheetEnabled(event.target.checked) : setTranscriptSheetEnabled(event.target.checked)} /><span>Run while VoiceCake is open</span></label></> : null}<div className="console-sync-actions">{user.role === "owner" ? <button type="button" disabled={sheetBusy} onClick={() => { void saveSheetSettings(kind) }}>Save</button> : null}<button type="button" disabled={sheetBusy} onClick={() => { void runSheetSync(kind) }}>Sync now</button>{isKpi ? <button type="button" disabled={sheetBusy} onClick={() => { void runSheetSync(kind, true) }}>Sync all history</button> : null}</div></section>
   }
 
+  function closeTool() {
+    setParams((currentParams) => {
+      const next = new URLSearchParams(currentParams)
+      next.delete("tool")
+      return next
+    }, { replace: true })
+  }
+
   // oxlint-disable react-hooks/exhaustive-deps -- Deep-link autocall is intentionally one-shot.
   useEffect(() => {
     if (params.get("autocall") !== "1" || autoCallHandled || !lead || (linkedLeadId && lead.id !== linkedLeadId) || !activePhone) return
@@ -874,7 +884,7 @@ export function ConsolePage() {
   }, [activePhone, autoCallHandled, lead, linkedLeadId, params])
   // oxlint-enable react-hooks/exhaustive-deps
 
-  if (config.isPending || campaigns.isPending) return <div className="console-state-shell" aria-label="Loading Console"><Skeleton className="console-state-header" /><div className="console-state-grid"><Skeleton /><Skeleton /><Skeleton /></div></div>
+  if (config.isPending || campaigns.isPending) return <div className="console-state-shell" aria-label="Loading Console"><div className="console-state-grid"><Skeleton /><Skeleton /><Skeleton /></div></div>
   if (config.error || campaigns.error) return <div className="console-state-shell console-state-error" role="alert"><strong>Console couldn’t load</strong><p>{(config.error || campaigns.error)?.message}</p><Button variant="outline" onClick={() => { void Promise.all([config.refetch(), campaigns.refetch()]) }}><RotateCcw />Retry</Button></div>
 
   const progress = activeCampaign?.progress || {}
@@ -922,7 +932,6 @@ export function ConsolePage() {
     ["Not interested", mixCount((name) => name.includes("not interested"))],
     ["No answer", mixCount((name) => name.includes("no answer"))],
   ] as const
-  const todayLabel = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date())
   const renderQueueLead = (item: Lead) => {
     const itemState = queue.data?.leadState[item.id] || {}
     return (
@@ -935,15 +944,6 @@ export function ConsolePage() {
 
   return (
     <div className="console-shell">
-      <header className="console-topbar">
-        <div className="console-command-left"><div className="console-title-block"><h1>Outbound Console</h1><p>{activeCampaign?.name || sheet || "Calling workspace"}</p></div></div>
-        <div className="console-command-actions">
-          <span className="console-date">{todayLabel}</span>
-          {canManageSheets ? <details className="console-command-menu"><summary>Sheets</summary><div className="console-command-popover" aria-label="Google Sheets sync options">{syncPanel("kpi", "Performance sheet", kpiSheets.data)}{syncPanel("transcript", "Transcript sheet", transcriptSheets.data)}{sheetMessage ? <p className="console-sync-message" role="status">{sheetMessage}</p> : null}</div></details> : null}
-          {canManageSheets ? <details className="console-command-menu"><summary>Export</summary><form className="console-command-popover console-export-form" method="get" action="/api/export/console"><label className="field"><span>Data</span><select name="type" value={exportType} onChange={(event) => { setExportType(event.target.value); if (["everything"].includes(event.target.value) && exportFormat === "csv") setExportFormat("xlsx") }}><option value="performance">Performance</option><option value="logs">Logs</option><option value="transcriptions">Transcriptions</option><option value="analysis_pack">Call analysis pack</option><option value="everything">Everything</option></select></label><label className="field"><span>Format</span><select name="format" value={exportFormat} onChange={(event) => setExportFormat(event.target.value)}><option value="xlsx">Excel</option>{exportType !== "everything" ? <option value="csv">CSV</option> : null}<option value="json">JSON</option></select></label><label className="field"><span>Period</span><select name="range" value={exportRange} onChange={(event) => setExportRange(event.target.value)}><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="this_week">This week</option><option value="last_week">Last week</option><option value="all_time">All time</option><option value="custom">Custom</option></select></label>{exportRange === "custom" ? <div className="console-export-dates"><label className="field"><span>From</span><input name="from" type="date" required /></label><label className="field"><span>To</span><input name="to" type="date" required /></label></div> : null}<button className="primary-btn" type="submit">Download</button></form></details> : null}
-        </div>
-      </header>
-
       <section className={`console-workspace${queueCollapsed ? " queue-collapsed" : ""}`}>
         <aside className="console-queue-panel" aria-label="Calling runway">
           <div className="console-runway-head"><Button variant="outline" size="icon" aria-label={queueCollapsed ? "Expand calling runway" : "Collapse calling runway"} aria-expanded={!queueCollapsed} onClick={toggleQueue}>{queueCollapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}</Button>{!queueCollapsed ? <div><span>Calling runway</span><strong>{filtered.length} leads</strong></div> : null}</div>
@@ -977,7 +977,6 @@ export function ConsolePage() {
               <div className="wide"><dt>Address</dt><dd><MapPin aria-hidden="true" /><span>{lead?.address || lead?.city || "-"}</span></dd></div>
               <div className="console-context-links"><dt>Business</dt><dd>{lead?.website ? <a href={lead.website} target="_blank" rel="noreferrer"><Globe2 />Website<ExternalLink /></a> : <span>Website unavailable</span>}{lead?.googleMapsUrl ? <a href={lead.googleMapsUrl} target="_blank" rel="noreferrer"><MapPin />Maps<ExternalLink /></a> : null}<button type="button" onClick={() => setHistoryOpen(true)}><Clock3 />History</button></dd></div>
             </dl>
-            <section className="console-attempt-timeline"><header><span>Prior attempts</span><strong>{history.filter((log) => log.outcome !== "skipped").length} calls</strong></header><div>{history.length ? history.slice(0, 3).reverse().map((log, index) => <article key={log.id || `${log.createdAt}-${index}`}><i><Phone aria-hidden="true" /></i><p><strong>{log.outcomeLabel || OUTCOME_LABELS[log.outcome || ""] || "Call"}</strong><span>{formatDateTime(log.createdAt)}</span><small>{log.notes || "No notes"}</small></p></article>) : <p className="console-no-attempts">No prior attempts · {current.callbackAt ? `Callback ${formatDateTime(current.callbackAt)}` : "No callback set"}</p>}</div></section>
           </article>
 
           <section className="console-call-controls">
@@ -1015,6 +1014,18 @@ export function ConsolePage() {
           </section>
         </aside>
       </section>
+
+      <Sheet open={canManageSheets && ["sync", "export"].includes(params.get("tool") || "")} onOpenChange={(open) => { if (!open) closeTool() }}>
+        <SheetPopup side="left">
+          <SheetHeader>
+            <SheetTitle>{params.get("tool") === "sync" ? "Sync" : "Export"}</SheetTitle>
+            <SheetDescription>{params.get("tool") === "sync" ? "Manage Google Sheets connections and run syncs." : "Download Console data for the selected period."}</SheetDescription>
+          </SheetHeader>
+          <SheetPanel className="console-tool-panel">
+            {params.get("tool") === "sync" ? <>{syncPanel("kpi", "Performance sheet", kpiSheets.data)}{syncPanel("transcript", "Transcript sheet", transcriptSheets.data)}{sheetMessage ? <p className="console-sync-message" role="status">{sheetMessage}</p> : null}</> : <form className="console-export-form" method="get" action="/api/export/console"><label className="field"><span>Data</span><select name="type" value={exportType} onChange={(event) => { setExportType(event.target.value); if (event.target.value === "everything" && exportFormat === "csv") setExportFormat("xlsx") }}><option value="performance">Performance</option><option value="logs">Logs</option><option value="transcriptions">Transcriptions</option><option value="analysis_pack">Call analysis pack</option><option value="everything">Everything</option></select></label><label className="field"><span>Format</span><select name="format" value={exportFormat} onChange={(event) => setExportFormat(event.target.value)}><option value="xlsx">Excel</option>{exportType !== "everything" ? <option value="csv">CSV</option> : null}<option value="json">JSON</option></select></label><label className="field"><span>Period</span><select name="range" value={exportRange} onChange={(event) => setExportRange(event.target.value)}><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="this_week">This week</option><option value="last_week">Last week</option><option value="all_time">All time</option><option value="custom">Custom</option></select></label>{exportRange === "custom" ? <div className="console-export-dates"><label className="field"><span>From</span><input name="from" type="date" required /></label><label className="field"><span>To</span><input name="to" type="date" required /></label></div> : null}<button className="primary-btn" type="submit">Download</button></form>}
+          </SheetPanel>
+        </SheetPopup>
+      </Sheet>
 
       {historyOpen ? <div className="console-history-modal" role="dialog" aria-modal="true" aria-labelledby="console-history-title"><button className="console-history-backdrop" type="button" aria-label="Close history" onClick={() => setHistoryOpen(false)} /><section><header><div><span>Lead activity</span><h2 id="console-history-title">{lead?.businessName || "Lead history"}</h2><p>{lead ? `${lead.sheetName || "-"} · Row ${lead.rowNumber || "-"}` : "No lead selected"}</p></div><button className="secondary-btn compact-btn" type="button" onClick={() => setHistoryOpen(false)}>Close</button></header><div className="console-history-metrics"><div><span>Attempts</span><strong>{history.filter((log) => log.outcome !== "skipped").length}</strong></div><div><span>Latest outcome</span><strong>{latestHistory?.outcomeLabel || OUTCOME_LABELS[latestHistory?.outcome || ""] || "-"}</strong></div><div><span>Callback</span><strong>{current.callbackAt ? formatDateTime(current.callbackAt) : "Not set"}</strong></div></div><div className="console-history-list">{!history.length ? <div className="console-history-empty">No previous attempts for this lead.</div> : history.map((log, index) => <article key={log.id || `${log.createdAt}-${index}`}><div><strong>Attempt {history.length - index}</strong><span>{log.outcomeLabel || OUTCOME_LABELS[log.outcome || ""] || log.outcome || "-"}</span></div><dl><div><dt>Time</dt><dd>{formatDateTime(log.createdAt)}</dd></div><div><dt>Duration</dt><dd>{formatTimer(Number(log.durationSec) || 0)}</dd></div></dl><p>{log.notes || "No notes."}</p>{log.callbackAt || log.meetingAt ? <small>{[log.callbackAt ? `Callback: ${formatDateTime(log.callbackAt)}` : "", log.meetingAt ? `Meeting: ${formatDateTime(log.meetingAt)}` : ""].filter(Boolean).join(" · ")}</small> : null}{log.recordingId ? <a href={`/api/recording-audio?recordingId=${encodeURIComponent(log.recordingId)}`} target="_blank" rel="noreferrer">Open recording</a> : null}</article>)}</div></section></div> : null}
     </div>

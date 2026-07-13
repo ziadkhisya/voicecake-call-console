@@ -3,12 +3,14 @@ import type { CSSProperties } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   RiContactsLine,
+  RiDownload2Line,
   RiFileList3Line,
   RiLineChartLine,
   RiLogoutBoxRLine,
   RiMegaphoneLine,
   RiMoonClearLine,
   RiPhoneLine,
+  RiRefreshLine,
   RiSunLine,
   RiUserSettingsLine,
   RiVoiceprintLine,
@@ -54,6 +56,13 @@ const navGroups = [
       { label: "KPIs", href: "/kpis", icon: RiLineChartLine, roles: ["owner", "director", "manager", "setter"] },
       { label: "Recordings", href: "/recordings", icon: RiVoiceprintLine, roles: ["owner", "director", "manager", "setter"] },
       { label: "Logs", href: "/logs", icon: RiFileList3Line, roles: ["owner", "director", "manager", "setter"] },
+    ],
+  },
+  {
+    label: "Tools",
+    items: [
+      { label: "Sync", href: "/?tool=sync", icon: RiRefreshLine, roles: ["owner", "manager"] },
+      { label: "Export", href: "/?tool=export", icon: RiDownload2Line, roles: ["owner", "manager"] },
     ],
   },
   {
@@ -107,11 +116,15 @@ function AppNavigation({ role }: { role: string }) {
       <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
       <SidebarGroupContent>
         <SidebarMenu>
-          {group.items.map(({ label, href, icon: Icon }) => (
-            <SidebarMenuItem key={href}>
+          {group.items.map(({ label, href, icon: Icon }) => {
+            const isTool = href.includes("?tool=")
+            const isActive = isTool
+              ? `${location.pathname}${location.search}` === href
+              : location.pathname === href && !(href === "/" && location.search.startsWith("?tool="))
+            return <SidebarMenuItem key={href}>
               <SidebarMenuButton
                 className="vc-app-nav-item"
-                isActive={location.pathname === href}
+                isActive={isActive}
                 render={(
                   <NavLink
                     aria-label={label}
@@ -126,7 +139,7 @@ function AppNavigation({ role }: { role: string }) {
                 <span>{label}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
-          ))}
+          })}
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
