@@ -224,7 +224,8 @@ class B4NativeSessionTests(unittest.TestCase):
         self.assertIn("HttpOnly", cookie)
         self.assertIn("Secure", cookie)
         self.assertIn("SameSite=Strict", cookie)
-        self.assertIn("Max-Age=43200", cookie)
+        # Browser-session cookie: login ends when the browser closes.
+        self.assertNotIn("Max-Age", cookie)
         return cookie.split(";", 1)[0]
 
     def test_missing_and_unknown_users_are_denied(self):

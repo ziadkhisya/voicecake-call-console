@@ -137,6 +137,12 @@ MANAGER_ROLES = frozenset({ROLE_OWNER, ROLE_MANAGER})
 OWNER_ROLES = frozenset({ROLE_OWNER})
 SESSION_COOKIE_NAME = "voicecake_session"
 SESSION_MAX_AGE_SECONDS = 12 * 60 * 60
+# Sign out after this much inactivity (VOICECAKE_SESSION_IDLE_MINUTES, default 60; 0 disables).
+try:
+    SESSION_IDLE_SECONDS = max(0, int(os.environ.get("VOICECAKE_SESSION_IDLE_MINUTES", "60"))) * 60
+except ValueError:
+    SESSION_IDLE_SECONDS = 60 * 60
+SESSION_TOUCH_INTERVAL_SECONDS = 60
 LOGIN_MAX_FAILURES = 5
 LOGIN_SOURCE_MAX_FAILURES = 20
 LOGIN_WINDOW_SECONDS = 15 * 60
@@ -2050,23 +2056,31 @@ def authenticate_internal_user(username: str, password: Any) -> tuple[dict[str, 
 def native_session_user(token: str) -> dict[str, str] | None:
     if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token):
         return None
-    now = utc_now()
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat(timespec="seconds")
+    token_hash = session_token_hash(token)
     with db_connect() as conn:
         conn.execute("DELETE FROM user_sessions WHERE expires_at <= ?", (now,))
+        if SESSION_IDLE_SECONDS:
+            idle_cutoff = (now_dt - timedelta(seconds=SESSION_IDLE_SECONDS)).isoformat(timespec="seconds")
+            conn.execute("DELETE FROM user_sessions WHERE last_seen_at <= ?", (idle_cutoff,))
         row = conn.execute(
             """
-            SELECT users.*
+            SELECT users.*, user_sessions.last_seen_at AS session_last_seen_at
             FROM user_sessions
             JOIN users ON users.id = user_sessions.user_id
             WHERE user_sessions.token_hash = ? AND user_sessions.expires_at > ?
             """,
-            (session_token_hash(token), now),
+            (token_hash, now),
         ).fetchone()
         if not row or row["status"] != "active":
             if row:
                 revoke_user_sessions(conn, row["id"])
             conn.commit()
             return None
+        touch_cutoff = (now_dt - timedelta(seconds=SESSION_TOUCH_INTERVAL_SECONDS)).isoformat(timespec="seconds")
+        if str(row["session_last_seen_at"] or "") <= touch_cutoff:
+            conn.execute("UPDATE user_sessions SET last_seen_at = ? WHERE token_hash = ?", (now, token_hash))
         conn.commit()
     return user_to_api(row)
 
@@ -7522,7 +7536,9 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
 
     def login_rate_keys(self, username: str) -> tuple[str, str]:
         source = str(self.client_address[0] or "").strip()
-        forwarded = str(self.headers.get("X-Forwarded-For") or "").split(",", 1)[0].strip()
+        forwarded = str(
+            self.headers.get("CF-Connecting-IP") or self.headers.get("X-Forwarded-For") or ""
+        ).split(",", 1)[0].strip()
         if not local_development_request(self) and is_loopback_host(source) and forwarded:
             try:
                 source = str(ipaddress.ip_address(forwarded))
@@ -7538,7 +7554,9 @@ class VoiceCakeHandler(SimpleHTTPRequestHandler):
         morsel["httponly"] = True
         morsel["secure"] = True
         morsel["samesite"] = "Strict"
-        morsel["max-age"] = SESSION_MAX_AGE_SECONDS if token else 0
+        # No max-age on a real token: the browser drops the login when it closes.
+        if not token:
+            morsel["max-age"] = 0
         self._pending_cookies = [*getattr(self, "_pending_cookies", []), morsel.OutputString()]
 
     def redirect_to_login(self) -> None:
