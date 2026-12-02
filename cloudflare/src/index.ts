@@ -13,6 +13,7 @@ interface D1PreparedStatement {
   first<T = Record<string, unknown>>(column?: string): Promise<T | null>;
   all<T = Record<string, unknown>>(): Promise<D1Result<T>>;
   run<T = Record<string, unknown>>(): Promise<D1Result<T>>;
+  raw<T = unknown[]>(): Promise<T[]>;
 }
 
 interface D1Database {
@@ -180,6 +181,8 @@ const IMPLEMENTED_PROTECTED_ROUTES = new Set([
   "GET /api/leads-dashboard",
   "GET /api/logs",
   "GET /api/state",
+  "POST /api/import-leads",
+  "POST /api/delete-lead-list",
   "POST /api/campaign-assignment",
   "POST /api/campaign-preview",
   "POST /api/campaign-status",
@@ -605,6 +608,7 @@ function configPayload(user: SessionUser) {
     transcriptsDir: "",
     ffmpeg: "",
     openpyxl: false,
+    leadImportMode: "rows",
     stage: "B8.3",
   };
 }
@@ -846,6 +850,33 @@ function statusPayload(row: WorkflowRow | null) {
   };
 }
 
+function nullableNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+/** Extra columns that only exist on the imported lead pool (`leads` table). */
+function poolFieldsPayload(row: WorkflowRow) {
+  if (!("category" in row) && !("phones_json" in row)) return {};
+  return {
+    category: text(row.category),
+    address: text(row.address),
+    city: text(row.city),
+    region: text(row.region),
+    country: text(row.country),
+    website: text(row.website),
+    googleRating: text(row.google_rating),
+    ratingNumber: nullableNumber(row.rating_number),
+    reviewCount: nullableNumber(row.review_count),
+    googleMapsUrl: text(row.google_maps_url),
+    note: text(row.note),
+    hasImportedNote: Boolean(text(row.note)),
+    phoneNumbers: jsonArray(row.phones_json),
+    rawFields: jsonArray(row.raw_json),
+  };
+}
+
 function leadPayload(row: WorkflowRow) {
   const status = statusPayload(row);
   const annotation = {
@@ -861,12 +892,13 @@ function leadPayload(row: WorkflowRow) {
     rowNumber: count(row.row_number),
     businessName: text(row.business_name),
     phone: text(row.phone),
-    phoneDial: text(row.phone),
+    phoneDial: text(row.phone_dial) || text(row.phone),
     decisionMakerName: text(row.decision_maker_name),
     decisionMakerRole: text(row.decision_maker_role),
     decisionMakers: jsonArray(row.decision_makers_json),
     phoneType: text(row.phone_type),
     priorityScore: count(row.priority_score),
+    ...poolFieldsPayload(row),
     ...status,
     ...annotation,
   };
@@ -979,9 +1011,14 @@ async function accessibleLead(
       .bind(leadId, campaignId).first<WorkflowRow & { campaign_id: string }>();
   }
   const campaignIds = await visibleCampaignIds(env, user);
-  if (!campaignIds.length) return null;
-  return env.DB.prepare(`SELECT * FROM campaign_leads WHERE lead_id = ? AND campaign_id IN (${campaignIds.map(() => "?").join(",")}) LIMIT 1`)
-    .bind(leadId, ...campaignIds).first<WorkflowRow & { campaign_id: string }>();
+  const inCampaign = campaignIds.length
+    ? await env.DB.prepare(`SELECT * FROM campaign_leads WHERE lead_id = ? AND campaign_id IN (${campaignIds.map(() => "?").join(",")}) LIMIT 1`)
+      .bind(leadId, ...campaignIds).first<WorkflowRow & { campaign_id: string }>()
+    : null;
+  if (inCampaign || user.role === "setter") return inCampaign;
+  // Owners, directors and managers manage the whole imported lead pool.
+  const pooled = await env.DB.prepare("SELECT * FROM leads WHERE lead_id = ?").bind(leadId).first<WorkflowRow>();
+  return pooled ? { ...pooled, campaign_id: "" } : null;
 }
 
 async function listCampaigns(env: Env, user: SessionUser): Promise<WorkflowRow[]> {
@@ -1010,8 +1047,9 @@ async function campaignLeadRows(env: Env, campaignId: string): Promise<WorkflowR
   const result = await env.DB.prepare(
     `SELECT cl.*, ls.attempts, ls.last_outcome, ls.last_outcome_label, ls.last_called_at, ls.callback_at,
             ls.callback_timezone, ls.meeting_at, ls.notes, ls.terminal, la.tags_json, la.priority,
-            la.next_action, la.next_action_at, la.notes AS annotation_notes
+            la.next_action, la.next_action_at, la.notes AS annotation_notes, ${POOL_EXTRA_COLUMNS}
      FROM campaign_leads cl
+     LEFT JOIN leads l ON l.lead_id = cl.lead_id
      LEFT JOIN lead_status ls ON ls.lead_id = cl.lead_id
      LEFT JOIN lead_annotations la ON la.lead_id = cl.lead_id
      WHERE cl.campaign_id = ? ORDER BY cl.position, cl.lead_id`,
@@ -1194,12 +1232,348 @@ async function handleFollowup(request: Request, env: Env, user: SessionUser): Pr
   return jsonResponse({ ok: true, lead: { ...leadPayload(lead), ...statusPayload(status) }, state: await logsPayload(env, user) });
 }
 
+// ---------------------------------------------------------------- lead pool
+// Spreadsheets are parsed in the browser (frontend/src/lib/lead-import.ts) and
+// arrive here as JSON batches. SQLite does the heavy lifting (json_each,
+// json_object) so the Worker stays inside its per-request CPU budget.
+
+const MAX_IMPORT_ROWS_PER_REQUEST = 250;
+const MAX_CAMPAIGN_CANDIDATES = 20_000;
+const MAX_CAMPAIGN_LEADS = 5_000;
+const CALLBACK_OUTCOMES = new Set(["callback", "dm_reached_busy_callback", "gatekeeper_callback_time_given", "gatekeeper_email_given"]);
+const POOL_EXTRA_COLUMNS = `l.phone_dial, l.phones_json, l.category, l.address, l.city, l.region, l.country, l.website,
+  l.google_rating, l.rating_number, l.review_count, l.google_maps_url, l.note`;
+
+function cleanSheetTitle(value: unknown, fallback = "Imported Leads"): string {
+  const title = String(value ?? "").replace(/[[\]:*?/\\]+/g, " ").replace(/\s+/g, " ").trim();
+  return (title || fallback).slice(0, 31).trim();
+}
+
+function uniqueSheetTitle(value: string, used: Set<string>): string {
+  const lowered = new Set([...used].map((name) => name.toLowerCase()));
+  if (!lowered.has(value.toLowerCase())) return value;
+  for (let index = 2; index < 1000; index += 1) {
+    const suffix = ` ${index}`;
+    const candidate = `${value.slice(0, 31 - suffix.length).trim()}${suffix}`;
+    if (!lowered.has(candidate.toLowerCase())) return candidate;
+  }
+  return `${value.slice(0, 22)} ${crypto.randomUUID().slice(0, 8)}`;
+}
+
+function cleanList(value: unknown, maxItems: number, fields: Record<string, number>): Record<string, unknown>[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, maxItems).filter((item) => item && typeof item === "object").map((item) => {
+    const source = item as Record<string, unknown>;
+    const result: Record<string, unknown> = {};
+    for (const [key, max] of Object.entries(fields)) {
+      if (max === 0) result[key] = Boolean(source[key]);
+      else result[key] = text(source[key], max);
+    }
+    return result;
+  });
+}
+
+function cleanRawFields(value: unknown): Record<string, unknown>[] {
+  const fields = cleanList(value, 80, { label: 120, value: 1000 });
+  let budget = 12_000;
+  return fields.filter((field) => {
+    budget -= String(field.label).length + String(field.value).length + 30;
+    return budget > 0;
+  });
+}
+
+function importLeadRecord(sheetName: string, source: unknown): Record<string, unknown> | null {
+  if (!source || typeof source !== "object") return null;
+  const lead = source as Record<string, unknown>;
+  const rowNumber = Math.trunc(count(lead.rowNumber));
+  if (rowNumber < 1 || rowNumber > 2_000_000) return null;
+  const rating = nullableNumber(lead.ratingNumber);
+  const reviews = nullableNumber(lead.reviewCount);
+  return {
+    leadId: `${sheetName}::${rowNumber}`,
+    rowNumber,
+    businessName: text(lead.businessName, 300),
+    phone: text(lead.phone, 80),
+    phoneDial: text(lead.phoneDial, 40).replace(/[^\d+]/g, ""),
+    phoneType: text(lead.phoneType, 40),
+    phones: JSON.stringify(cleanList(lead.phones, 20, { label: 120, type: 40, value: 80, dial: 40, primary: 0 })),
+    decisionMakerName: text(lead.decisionMakerName, 200),
+    decisionMakerRole: text(lead.decisionMakerRole, 200),
+    decisionMakers: JSON.stringify(cleanList(lead.decisionMakers, 10, { name: 200, role: 200 })),
+    category: text(lead.category, 200),
+    address: text(lead.address, 400),
+    city: text(lead.city, 120),
+    region: text(lead.region, 120),
+    country: text(lead.country, 120),
+    website: text(lead.website, 500),
+    googleRating: text(lead.googleRating, 40),
+    ratingNumber: rating,
+    reviewCount: reviews === null ? null : Math.trunc(reviews),
+    googleMapsUrl: text(lead.googleMapsUrl, 1000),
+    note: text(lead.note, 4000),
+    raw: JSON.stringify(cleanRawFields(lead.rawFields)),
+  };
+}
+
+async function poolSheetNames(env: Env): Promise<Set<string>> {
+  const result = await env.DB.prepare("SELECT DISTINCT sheet_name FROM leads").all<WorkflowRow>();
+  return new Set((result.results || []).map((row) => text(row.sheet_name)));
+}
+
+async function handleImportLeads(request: Request, env: Env, actor: SessionUser): Promise<Response> {
+  const payload = await readJson(request);
+  const action = text(payload?.action, 20);
+  if (!payload || !action) {
+    return jsonResponse({ error: "This version imports spreadsheets in the browser. Reload the page and try again.", code: "invalid_request" }, 400);
+  }
+  if (action === "begin") {
+    const sources = Array.isArray(payload.sheets) ? payload.sheets.slice(0, 50) : [];
+    if (!sources.length) return jsonResponse({ error: "The spreadsheet has no lead lists to import.", code: "invalid_request" }, 400);
+    const used = await poolSheetNames(env);
+    const sheets = sources.map((source) => {
+      const sourceName = text(jsonObject(source).sourceName, 200);
+      const sheetName = uniqueSheetTitle(cleanSheetTitle(sourceName), used);
+      used.add(sheetName);
+      return { sourceName, sheetName };
+    });
+    return jsonResponse({ ok: true, sheets });
+  }
+  if (action === "rows") {
+    const sheetName = cleanSheetTitle(payload.sheetName, "");
+    const leads = Array.isArray(payload.leads) ? payload.leads : [];
+    if (!sheetName || sheetName !== text(payload.sheetName, 31)) return jsonResponse({ error: "A valid lead list name is required.", code: "invalid_request" }, 400);
+    if (leads.length > MAX_IMPORT_ROWS_PER_REQUEST) return jsonResponse({ error: "Too many rows in one upload batch.", code: "invalid_request" }, 400);
+    const records = leads.map((lead) => importLeadRecord(sheetName, lead)).filter(Boolean);
+    if (records.length) {
+      await env.DB.prepare(
+        `INSERT OR REPLACE INTO leads (lead_id, sheet_name, row_number, business_name, phone, phone_dial, phone_type, phones_json,
+           decision_maker_name, decision_maker_role, decision_makers_json, category, address, city, region, country, website,
+           google_rating, rating_number, review_count, google_maps_url, note, raw_json, created_at)
+         SELECT j.value ->> '$.leadId', ?1, j.value ->> '$.rowNumber', j.value ->> '$.businessName', j.value ->> '$.phone',
+           j.value ->> '$.phoneDial', j.value ->> '$.phoneType', j.value ->> '$.phones', j.value ->> '$.decisionMakerName',
+           j.value ->> '$.decisionMakerRole', j.value ->> '$.decisionMakers', j.value ->> '$.category', j.value ->> '$.address',
+           j.value ->> '$.city', j.value ->> '$.region', j.value ->> '$.country', j.value ->> '$.website', j.value ->> '$.googleRating',
+           j.value ->> '$.ratingNumber', j.value ->> '$.reviewCount', j.value ->> '$.googleMapsUrl', j.value ->> '$.note',
+           j.value ->> '$.raw', ?2
+         FROM json_each(?3) j`,
+      ).bind(sheetName, new Date().toISOString(), JSON.stringify(records)).run();
+    }
+    return jsonResponse({ ok: true, sheetName, received: leads.length, stored: records.length });
+  }
+  if (action === "finish") {
+    const names = (Array.isArray(payload.importedSheets) ? payload.importedSheets : [])
+      .map((item) => cleanSheetTitle(jsonObject(item).sheetName, "")).filter(Boolean).slice(0, 50);
+    const counts = names.length
+      ? (await env.DB.prepare(`SELECT sheet_name, COUNT(*) AS count FROM leads WHERE sheet_name IN (${names.map(() => "?").join(",")}) GROUP BY sheet_name`)
+        .bind(...names).all<WorkflowRow>()).results || []
+      : [];
+    const importedSheets = names.map((sheetName) => ({
+      sheetName, leadRows: count(counts.find((row) => text(row.sheet_name) === sheetName)?.count),
+    }));
+    await audit(env, actor.id, "leads_imported", "lead_list", names.join(", ").slice(0, 200), { fileName: text(payload.fileName, 200), importedSheets });
+    return jsonResponse({ ok: true, importedSheets });
+  }
+  return jsonResponse({ error: "Unknown import step.", code: "invalid_request" }, 400);
+}
+
+async function handleDeleteLeadList(request: Request, env: Env, actor: SessionUser): Promise<Response> {
+  const payload = await readJson(request);
+  const sheetName = text(payload?.sheetName, 31);
+  const existing = sheetName ? await env.DB.prepare("SELECT COUNT(*) AS count FROM leads WHERE sheet_name = ?").bind(sheetName).first<WorkflowRow>() : null;
+  if (!existing || !count(existing.count)) return jsonResponse({ error: "Lead list was not found.", code: "not_found" }, 404);
+  const ids = "SELECT lead_id FROM leads WHERE sheet_name = ?";
+  // Call logs, recordings and their transcripts are kept: they are history, not the list.
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM lead_status WHERE lead_id IN (${ids})`).bind(sheetName),
+    env.DB.prepare(`DELETE FROM lead_annotations WHERE lead_id IN (${ids})`).bind(sheetName),
+    env.DB.prepare(`DELETE FROM campaign_leads WHERE lead_id IN (${ids})`).bind(sheetName),
+    env.DB.prepare("DELETE FROM leads WHERE sheet_name = ?").bind(sheetName),
+  ]);
+  await audit(env, actor.id, "lead_list_deleted", "lead_list", sheetName, { leads: count(existing.count) });
+  return jsonResponse({ ok: true, deletedSheet: sheetName, deletedLeads: count(existing.count) });
+}
+
+async function poolLeadRow(env: Env, leadId: string): Promise<WorkflowRow | null> {
+  return env.DB.prepare(
+    `SELECT l.*, ls.attempts, ls.last_outcome, ls.last_outcome_label, ls.last_called_at, ls.callback_at, ls.callback_timezone,
+            ls.meeting_at, ls.notes, ls.terminal, la.tags_json, la.priority, la.next_action, la.next_action_at, la.notes AS annotation_notes
+     FROM leads l LEFT JOIN lead_status ls ON ls.lead_id = l.lead_id LEFT JOIN lead_annotations la ON la.lead_id = l.lead_id
+     WHERE l.lead_id = ?`,
+  ).bind(leadId).first<WorkflowRow>();
+}
+
+/**
+ * Lead list payload for the Leads page and the console's sheet browser. SQLite
+ * renders each lead as JSON so the Worker only joins strings.
+ */
+async function poolLeadsJson(env: Env, sheetName = ""): Promise<{ name: string; json: string[] }[]> {
+  const result = await env.DB.prepare(
+    `SELECT l.sheet_name, json_object(
+       'id', l.lead_id, 'sheetName', l.sheet_name, 'rowNumber', l.row_number, 'businessName', l.business_name,
+       'phone', l.phone, 'phoneDial', l.phone_dial, 'phoneType', l.phone_type, 'phoneNumbers', json(l.phones_json),
+       'decisionMakerName', l.decision_maker_name, 'decisionMakerRole', l.decision_maker_role,
+       'decisionMakers', json(l.decision_makers_json), 'category', l.category, 'address', l.address, 'city', l.city,
+       'region', l.region, 'country', l.country, 'website', l.website, 'googleRating', l.google_rating,
+       'ratingNumber', l.rating_number, 'reviewCount', l.review_count, 'googleMapsUrl', l.google_maps_url,
+       'hasImportedNote', json(CASE WHEN l.note <> '' THEN 'true' ELSE 'false' END),
+       'attempts', COALESCE(ls.attempts, 0), 'lastOutcome', COALESCE(ls.last_outcome, ''),
+       'lastOutcomeLabel', COALESCE(ls.last_outcome_label, ''), 'lastCalledAt', COALESCE(ls.last_called_at, ''),
+       'callbackAt', COALESCE(ls.callback_at, ''), 'callbackTimezone', COALESCE(ls.callback_timezone, ''),
+       'meetingAt', COALESCE(ls.meeting_at, ''), 'terminal', json(CASE WHEN ls.terminal = 1 THEN 'true' ELSE 'false' END),
+       'tags', json(COALESCE(NULLIF(la.tags_json, ''), '[]')),
+       'callable', json(CASE WHEN l.phone_dial <> '' THEN 'true' ELSE 'false' END),
+       'nextAction', json(${NEXT_ACTION_SQL})
+     ) AS lead_json
+     FROM leads l LEFT JOIN lead_status ls ON ls.lead_id = l.lead_id LEFT JOIN lead_annotations la ON la.lead_id = l.lead_id
+     ${sheetName ? "WHERE l.sheet_name = ?" : ""}
+     ORDER BY l.sheet_name, l.row_number`,
+  ).bind(...(sheetName ? [sheetName] : [])).raw<[string, string]>();
+  const sheets: { name: string; json: string[] }[] = [];
+  for (const [name, json] of result) {
+    if (sheets[sheets.length - 1]?.name !== name) sheets.push({ name, json: [] });
+    sheets[sheets.length - 1].json.push(json);
+  }
+  return sheets;
+}
+
+// Port of the desktop computed_next_action (app.py) for pool leads.
+const NEXT_ACTION_SQL = `CASE
+  WHEN COALESCE(la.next_action, '') <> '' THEN json_object('key', la.next_action, 'label', la.next_action, 'tone', 'manual')
+  WHEN COALESCE(ls.meeting_at, '') <> '' OR ls.last_outcome IN ('booked', 'demo_discovery_booked') THEN '{"key":"booked","label":"Booked","tone":"positive"}'
+  WHEN ls.terminal = 1 THEN '{"key":"closed","label":"Closed","tone":"negative"}'
+  WHEN COALESCE(ls.callback_at, '') <> '' OR ls.last_outcome IN ('callback', 'dm_reached_busy_callback', 'gatekeeper_callback_time_given', 'gatekeeper_email_given')
+    THEN '{"key":"callback","label":"Callback","tone":"warm"}'
+  WHEN l.phone_dial = '' THEN '{"key":"missing_phone","label":"Needs phone","tone":"negative"}'
+  WHEN ls.last_outcome IN ('resonated_not_booked', 'interested', 'dm_reached_wants_email_info', 'dm_reached_internal_review')
+    THEN '{"key":"send_proof","label":"Send proof","tone":"positive"}'
+  WHEN ls.last_outcome = 'dm_reached_no_pitch' THEN '{"key":"dm_followup","label":"Reconnect with DM","tone":"warm"}'
+  WHEN ls.last_outcome LIKE 'gatekeeper\\_%' ESCAPE '\\' THEN '{"key":"gatekeeper_retry","label":"Try around GK","tone":"warm"}'
+  WHEN ls.last_outcome IN ('not_called', 'no_answer', 'voicemail', 'busy', 'hung_up_disconnected', 'connection_issue_call_failed')
+    THEN '{"key":"retry","label":"Retry","tone":"neutral"}'
+  WHEN COALESCE(ls.attempts, 0) <= 0 THEN '{"key":"call_now","label":"Call now","tone":"positive"}'
+  ELSE '{"key":"review","label":"Review lead","tone":"neutral"}'
+END`;
+
+function rawJsonResponse(body: string): Response {
+  return new Response(body, { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
+async function handleLeadsList(env: Env, url: URL, dashboard: boolean): Promise<Response> {
+  if (dashboard) {
+    const sheets = await poolLeadsJson(env);
+    const body = sheets.map((sheet) => `{"name":${JSON.stringify(sheet.name)},"leadCount":${sheet.json.length},"leads":[${sheet.json.join(",")}]}`);
+    return rawJsonResponse(`{"sheets":[${body.join(",")}],"outcomes":{}}`);
+  }
+  const sheetName = text(url.searchParams.get("sheet"), 31);
+  const sheets = sheetName ? await poolLeadsJson(env, sheetName) : [];
+  return rawJsonResponse(`{"sheetName":${JSON.stringify(sheetName)},"leads":[${sheets.flatMap((sheet) => sheet.json).join(",")}],"state":{"leadState":{}}}`);
+}
+
+type CampaignFilters = {
+  sheets: string[]; categories: string[]; phoneTypes: string[]; leadTypes: string[];
+  excludeClosed: boolean; minRating: number | null; minReviews: number | null; maxReviews: number | null;
+};
+
+function stringList(value: unknown, maxItems: number, maxLength: number): string[] {
+  return Array.isArray(value) ? [...new Set(value.map((item) => text(item, maxLength)).filter(Boolean))].slice(0, maxItems) : [];
+}
+
+function campaignFilters(value: unknown): CampaignFilters {
+  const filters = jsonObject(value);
+  return {
+    sheets: stringList(filters.sheets, 40, 31),
+    categories: stringList(filters.categories, 40, 200),
+    phoneTypes: stringList(filters.phoneTypes, 10, 40),
+    leadTypes: Array.isArray(filters.leadTypes) ? stringList(filters.leadTypes, 10, 20) : ["fresh", "callbacks", "retry"],
+    excludeClosed: filters.excludeClosed !== false,
+    minRating: nullableNumber(filters.minRating),
+    minReviews: nullableNumber(filters.minReviews),
+    maxReviews: nullableNumber(filters.maxReviews),
+  };
+}
+
+function campaignDays(startDate: string, endDate: string): number {
+  const start = Date.parse(`${startDate}T00:00:00Z`);
+  const end = Date.parse(`${endDate}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 1;
+  return Math.min(366, Math.round((end - start) / 86_400_000) + 1);
+}
+
+function campaignPlan(payload: Record<string, unknown>) {
+  const startDate = /^\d{4}-\d{2}-\d{2}$/.test(text(payload.startDate, 20)) ? text(payload.startDate, 20) : day();
+  const endDate = /^\d{4}-\d{2}-\d{2}$/.test(text(payload.endDate, 20)) ? text(payload.endDate, 20) : startDate;
+  const days = campaignDays(startDate, endDate);
+  const dailyTarget = Math.max(0, Math.trunc(count(payload.dailyTarget)));
+  let totalTarget = Math.max(0, Math.trunc(count(payload.totalTarget)));
+  if (!totalTarget) totalTarget = dailyTarget * days;
+  return { name: text(payload.name, 120), startDate, endDate, days, dailyTarget, totalTarget, filters: campaignFilters(payload.filters) };
+}
+
+type Candidate = { id: string; sheetName: string; rowNumber: number; phone: string; phoneType: string; score: number; attempts: number };
+
+/** Port of the desktop lead_matches_campaign_filters + campaign_sort_key. */
+async function campaignCandidates(env: Env, filters: CampaignFilters): Promise<Candidate[]> {
+  const where: string[] = [];
+  const binds: unknown[] = [];
+  if (filters.sheets.length) { where.push(`l.sheet_name IN (${filters.sheets.map(() => "?").join(",")})`); binds.push(...filters.sheets); }
+  if (filters.categories.length) { where.push(`l.category IN (${filters.categories.map(() => "?").join(",")})`); binds.push(...filters.categories); }
+  if (filters.minRating !== null) { where.push("COALESCE(l.rating_number, 0) >= ?"); binds.push(filters.minRating); }
+  if (filters.minReviews !== null) { where.push("COALESCE(l.review_count, 0) >= ?"); binds.push(filters.minReviews); }
+  if (filters.maxReviews !== null) { where.push("COALESCE(l.review_count, 0) <= ?"); binds.push(filters.maxReviews); }
+  if (filters.excludeClosed) where.push("COALESCE(ls.terminal, 0) = 0");
+  const rows = await env.DB.prepare(
+    `SELECT l.lead_id, l.sheet_name, l.row_number, l.phone, l.phone_dial, l.phones_json,
+            COALESCE(ls.attempts, 0) AS attempts, COALESCE(ls.last_outcome, '') AS last_outcome, COALESCE(ls.terminal, 0) AS terminal
+     FROM leads l LEFT JOIN lead_status ls ON ls.lead_id = l.lead_id
+     ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+     ORDER BY l.sheet_name, l.row_number LIMIT ${MAX_CAMPAIGN_CANDIDATES}`,
+  ).bind(...binds).raw<[string, string, number, string, string, string, number, string, number]>();
+  const phoneTypes = new Set(filters.phoneTypes);
+  const leadTypes = new Set(filters.leadTypes);
+  const candidates: Candidate[] = [];
+  for (const [id, sheetName, rowNumber, phone, phoneDial, phonesJson, attempts, lastOutcome, terminal] of rows) {
+    const isCallback = CALLBACK_OUTCOMES.has(lastOutcome) && !terminal;
+    const isRetry = attempts > 0 && !terminal && !isCallback;
+    if (leadTypes.size) {
+      const matches = (leadTypes.has("fresh") && attempts === 0) || (leadTypes.has("callbacks") && isCallback)
+        || (leadTypes.has("retry") && isRetry) || (leadTypes.has("attempted") && attempts > 0);
+      if (!matches) continue;
+    }
+    let chosenPhone = phoneDial || phone;
+    let chosenType = "";
+    if (phonesJson && phonesJson !== "[]") {
+      const phones = jsonArray(phonesJson) as { dial?: string; value?: string; type?: string }[];
+      const match = phoneTypes.size ? phones.find((item) => phoneTypes.has(text(item.type))) : phones[0];
+      if (phoneTypes.size && !match) continue;
+      if (match) { chosenPhone = text(match.dial) || text(match.value); chosenType = text(match.type); }
+    } else if (phoneTypes.size) continue;
+    const score = isCallback ? 500 : isRetry ? 300 : attempts === 0 ? 220 : 0;
+    candidates.push({ id, sheetName, rowNumber, phone: chosenPhone, phoneType: chosenType, score, attempts });
+  }
+  candidates.sort((a, b) => b.score - a.score || a.attempts - b.attempts || a.sheetName.localeCompare(b.sheetName) || a.rowNumber - b.rowNumber);
+  return candidates;
+}
+
+async function poolRowsByIds(env: Env, ids: string[]): Promise<WorkflowRow[]> {
+  if (!ids.length) return [];
+  const rows = (await env.DB.prepare(
+    `SELECT l.*, ls.attempts, ls.last_outcome, ls.last_outcome_label, ls.last_called_at, ls.callback_at, ls.terminal
+     FROM json_each(?) j JOIN leads l ON l.lead_id = j.value LEFT JOIN lead_status ls ON ls.lead_id = l.lead_id ORDER BY j.key`,
+  ).bind(JSON.stringify(ids)).all<WorkflowRow>()).results || [];
+  return rows.map((row) => ({ ...row, raw_json: "[]" }));
+}
+
 async function campaignOptions(env: Env, user: SessionUser): Promise<Response> {
   const rows = await env.DB.prepare(
-    `SELECT sheet_name, COUNT(*) AS count FROM campaign_leads WHERE sheet_name <> '' GROUP BY sheet_name ORDER BY sheet_name LIMIT 200`,
+    `SELECT sheet_name, COUNT(*) AS count FROM leads GROUP BY sheet_name ORDER BY sheet_name LIMIT 200`,
+  ).all<WorkflowRow>();
+  const categories = await env.DB.prepare(
+    `SELECT category AS name, COUNT(*) AS count FROM leads WHERE category <> '' GROUP BY category ORDER BY count DESC, category LIMIT 200`,
   ).all<WorkflowRow>();
   const phoneTypes = await env.DB.prepare(
-    `SELECT phone_type AS name, COUNT(*) AS count FROM campaign_leads WHERE phone_type <> '' GROUP BY phone_type ORDER BY phone_type LIMIT 100`,
+    `SELECT json_extract(p.value, '$.type') AS name, COUNT(DISTINCT l.lead_id) AS count
+     FROM leads l, json_each(l.phones_json) p
+     WHERE COALESCE(json_extract(p.value, '$.type'), '') <> '' GROUP BY name ORDER BY name LIMIT 100`,
   ).all<WorkflowRow>();
   const managerIds = await managerIdsForActor(env, user);
   const managers = managerIds.length
@@ -1208,7 +1582,7 @@ async function campaignOptions(env: Env, user: SessionUser): Promise<Response> {
     : { results: [] };
   return jsonResponse({
     sheets: (rows.results || []).map((row) => ({ name: text(row.sheet_name), count: count(row.count) })),
-    categories: [],
+    categories: (categories.results || []).map((row) => ({ name: text(row.name), count: count(row.count) })),
     phoneTypes: (phoneTypes.results || []).map((row) => ({ name: text(row.name), count: count(row.count) })),
     leadTypes: [],
     managers: (managers.results || []).map((row) => ({ id: text(row.id, 100), displayName: text(row.display_name, 80) })),
@@ -1271,21 +1645,17 @@ async function handleCampaignStatus(request: Request, env: Env, actor: SessionUs
 async function handleCampaignPreview(request: Request, env: Env): Promise<Response> {
   const payload = await readJson(request);
   if (!payload) return jsonResponse({ error: "Campaign payload is required.", code: "invalid_request" }, 400);
-  const filters = jsonObject(payload.filters);
-  const sheets = Array.isArray(filters.sheets) ? filters.sheets.map((item) => text(item, 160)).filter(Boolean).slice(0, 20) : [];
-  const statement = sheets.length
-    ? env.DB.prepare(`SELECT * FROM campaign_leads WHERE sheet_name IN (${sheets.map(() => "?").join(",")}) ORDER BY priority_score DESC, position LIMIT 50`).bind(...sheets)
-    : env.DB.prepare("SELECT * FROM campaign_leads ORDER BY priority_score DESC, position LIMIT 50");
-  const rows = (await statement.all<WorkflowRow>()).results || [];
-  const dailyTarget = Math.max(0, count(payload.dailyTarget));
-  const totalTarget = Math.max(0, count(payload.totalTarget));
+  const plan = campaignPlan(payload);
+  const candidates = await campaignCandidates(env, plan.filters);
+  const selected = plan.totalTarget ? candidates.slice(0, plan.totalTarget) : candidates;
+  const sample = await poolRowsByIds(env, selected.slice(0, 10).map((item) => item.id));
   return jsonResponse({
-    campaign: { name: text(payload.name, 120), dailyTarget, totalTarget, days: 1, filters },
-    availableCount: rows.length,
-    selectedCount: totalTarget ? Math.min(totalTarget, rows.length) : rows.length,
-    inLimit: !totalTarget || rows.length >= totalTarget,
-    shortfall: Math.max(0, totalTarget - rows.length),
-    sample: rows.slice(0, 10).map(leadPayload),
+    campaign: plan,
+    availableCount: candidates.length,
+    selectedCount: Math.min(selected.length, MAX_CAMPAIGN_LEADS),
+    inLimit: !plan.totalTarget || candidates.length >= plan.totalTarget,
+    shortfall: Math.max(0, plan.totalTarget - candidates.length),
+    sample: sample.map(leadPayload),
   });
 }
 
@@ -1297,23 +1667,23 @@ async function handleCampaignCreate(request: Request, env: Env, actor: SessionUs
   const id = crypto.randomUUID();
   const managerUserId = await campaignManagerUserId(env, actor, payload.managerUserId);
   if (!managerUserId) return jsonResponse({ error: "Choose a manager who is within your scope.", code: "invalid_request" }, 400);
-  const leadIds = Array.isArray(payload.leadIds) ? payload.leadIds.map((item) => text(item, 100)).filter(Boolean).slice(0, 1000) : [];
-  await env.DB.prepare(
-    `INSERT INTO campaigns (id, name, status, start_date, end_date, daily_target, total_target, filters_json, selected_count, created_at, updated_at, manager_user_id)
-     VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(id, name, text(payload.startDate, 20) || day(now), text(payload.endDate, 20) || day(now), Math.max(0, count(payload.dailyTarget)),
-    Math.max(0, count(payload.totalTarget)), JSON.stringify(jsonObject(payload.filters)), leadIds.length, now, now, managerUserId).run();
-  if (leadIds.length) {
-    const source = await env.DB.prepare(`SELECT * FROM campaign_leads WHERE lead_id IN (${leadIds.map(() => "?").join(",")}) LIMIT 1000`).bind(...leadIds).all<WorkflowRow>();
-    const statements = (source.results || []).map((lead, position) => env.DB.prepare(
+  const plan = campaignPlan(payload);
+  const candidates = await campaignCandidates(env, plan.filters);
+  const selected = (plan.totalTarget ? candidates.slice(0, plan.totalTarget) : candidates).slice(0, MAX_CAMPAIGN_LEADS);
+  const queue = selected.map((item, index) => ({ id: item.id, phone: item.phone, phoneType: item.phoneType, score: item.score, position: index + 1 }));
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO campaigns (id, name, status, start_date, end_date, daily_target, total_target, filters_json, selected_count, created_at, updated_at, manager_user_id)
+       VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, name, plan.startDate, plan.endDate, plan.dailyTarget, plan.totalTarget, JSON.stringify(plan.filters), selected.length, now, now, managerUserId),
+    env.DB.prepare(
       `INSERT OR IGNORE INTO campaign_leads (campaign_id, lead_id, sheet_name, row_number, business_name, phone, decision_maker_name,
-       decision_maker_role, decision_makers_json, phone_type, priority_score, position, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, text(lead.lead_id), text(lead.sheet_name), count(lead.row_number), text(lead.business_name), text(lead.phone),
-      text(lead.decision_maker_name), text(lead.decision_maker_role), text(lead.decision_makers_json) || "[]", text(lead.phone_type),
-      count(lead.priority_score), position, now));
-    if (statements.length) await env.DB.batch(statements);
-  }
+         decision_maker_role, decision_makers_json, phone_type, priority_score, position, created_at)
+       SELECT ?1, l.lead_id, l.sheet_name, l.row_number, l.business_name, j.value ->> '$.phone', l.decision_maker_name,
+         l.decision_maker_role, l.decision_makers_json, j.value ->> '$.phoneType', j.value ->> '$.score', j.value ->> '$.position', ?2
+       FROM json_each(?3) j JOIN leads l ON l.lead_id = j.value ->> '$.id'`,
+    ).bind(id, now, JSON.stringify(queue)),
+  ]);
   await env.DB.prepare(
     `INSERT INTO audit_events (id, actor_user_id, event_type, target_type, target_id, detail_json, created_at)
      VALUES (?, ?, 'campaign_created', 'campaign', ?, '{}', ?)`,
@@ -2405,22 +2775,21 @@ async function handleProtectedApi(request: Request, env: Env, url: URL): Promise
   if (routeKey === "GET /api/export/console" || routeKey === "GET /api/export/leads.csv" || routeKey === "GET /api/export/logs.csv" || routeKey === "GET /api/export/updated.xlsx") {
     return exports(env, auth.user, path);
   }
+  if (routeKey === "POST /api/import-leads") return handleImportLeads(request, env, auth.user);
+  if (routeKey === "POST /api/delete-lead-list") return handleDeleteLeadList(request, env, auth.user);
   if (routeKey === "GET /api/leads" || routeKey === "GET /api/leads-dashboard") {
-    const campaigns = await listCampaigns(env, auth.user);
-    const rows = (await Promise.all(campaigns.map((campaign) => campaignLeadRows(env, text(campaign.id))))).flat();
-    const leads = rows.map(leadPayload);
-    if (routeKey === "GET /api/leads-dashboard") return jsonResponse({ sheets: [{ name: "Cloud", leads }] });
-    return jsonResponse({ leads, state: { leadState: Object.fromEntries(leads.map((lead) => [lead.id, lead])) } });
+    return handleLeadsList(env, url, routeKey === "GET /api/leads-dashboard");
   }
   if (routeKey === "GET /api/lead-detail" || routeKey === "GET /api/lead-history") {
     const leadId = text(url.searchParams.get("leadId"), 100);
     const lead = await accessibleLead(env, auth.user, leadId, text(url.searchParams.get("campaignId"), 100));
     if (!lead) return auth.user.role === "setter" ? forbidden() : jsonResponse({ error: "Lead was not found.", code: "not_found" }, 404);
+    const full = { ...lead, ...((await poolLeadRow(env, leadId)) || {}) };
     if (routeKey === "GET /api/lead-history") {
       const result = await env.DB.prepare("SELECT * FROM call_logs WHERE lead_id = ? ORDER BY created_at DESC LIMIT 500").bind(leadId).all<WorkflowRow>();
-      return jsonResponse({ lead: leadPayload(lead), logs: (result.results || []).map(logPayload) });
+      return jsonResponse({ lead: leadPayload(full), logs: (result.results || []).map(logPayload) });
     }
-    return jsonResponse({ lead: leadPayload(lead), outcomes: {} });
+    return jsonResponse({ lead: leadPayload(full), outcomes: {} });
   }
   return notImplemented();
 }

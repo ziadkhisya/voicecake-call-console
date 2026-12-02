@@ -50,6 +50,9 @@ B8_5_ROUTES = {
 }
 
 
+LEAD_POOL_ROUTES = {"POST /api/import-leads", "POST /api/delete-lead-list"}
+
+
 class Client:
     def __init__(self, base_url: str):
         parsed = urlparse(base_url)
@@ -117,6 +120,85 @@ class Client:
         status = response.status
         connection.close()
         return status, decoded, headers_list, raw, elapsed_ms
+
+
+def lead_pool_checks(client: Client, expect: Any, owner_cookie: str, setter_cookie: str) -> None:
+    def lead(row: int, name: str, phones: list[tuple[str, str]], **extra: Any) -> dict[str, Any]:
+        return {
+            "rowNumber": row, "businessName": name, "phone": phones[0][1] if phones else "",
+            "phoneDial": phones[0][1] if phones else "", "phoneType": phones[0][0] if phones else "",
+            "phones": [{"label": kind, "type": kind, "value": dial, "dial": dial, "primary": index == 0} for index, (kind, dial) in enumerate(phones)],
+            "decisionMakerName": "Pat Owner", "decisionMakerRole": "Owner",
+            "decisionMakers": [{"name": "Pat Owner", "role": "Owner"}],
+            "rawFields": [{"label": "Business Name", "value": name}], **extra,
+        }
+
+    status, setter_denied, _, _, _ = client.request("POST", "/api/import-leads", {"action": "begin", "sheets": [{"sourceName": "x"}]}, setter_cookie)
+    expect(status == 403 and setter_denied["code"] == "forbidden", "setter could import leads")
+    status, begin, _, _, _ = client.request(
+        "POST", "/api/import-leads", {"action": "begin", "fileName": "pool.xlsx", "sheets": [{"sourceName": "Pool: List?"}, {"sourceName": "Pool List"}]}, owner_cookie,
+    )
+    names = [sheet["sheetName"] for sheet in begin.get("sheets", [])]
+    expect(status == 200 and names == ["Pool List", "Pool List 2"], f"import begin names wrong: {status} {begin}")
+    first = [
+        lead(2, "Alpha HVAC", [("Mobile", "+447700900001"), ("Fixed", "02079460001")], category="HVAC", city="London", ratingNumber=4.6, reviewCount=40, googleRating="4.6"),
+        lead(3, "Beta Plumbing", [("Fixed", "02079460002")], category="Plumbing", ratingNumber=3.9, reviewCount=5),
+        lead(4, "Gamma Heating", [("Mobile", "+447700900003")], category="HVAC", ratingNumber=4.9, reviewCount=200),
+        {"rowNumber": 0, "businessName": "Bad row"},
+    ]
+    status, stored, _, _, _ = client.request("POST", "/api/import-leads", {"action": "rows", "sheetName": names[0], "leads": first}, owner_cookie)
+    expect(status == 200 and stored["stored"] == 3, f"import rows failed: {status} {stored}")
+    status, _, _, _, _ = client.request("POST", "/api/import-leads", {"action": "rows", "sheetName": names[1], "leads": [lead(2, "Delta Roofing", [("Mobile", "+447700900004")])]}, owner_cookie)
+    expect(status == 200, "second sheet rows failed")
+    status, _, _, _, _ = client.request("POST", "/api/import-leads", {"action": "rows", "sheetName": names[0], "leads": [lead(9, "x", [])] * 251}, owner_cookie)
+    expect(status == 400, "oversized import batch accepted")
+    status, _, _, _, _ = client.request("POST", "/api/import-leads", {"action": "rows", "sheetName": "a/b", "leads": []}, owner_cookie)
+    expect(status == 400, "unsafe sheet name accepted")
+    status, finished, _, _, _ = client.request("POST", "/api/import-leads", {"action": "finish", "fileName": "pool.xlsx", "importedSheets": [{"sheetName": name} for name in names]}, owner_cookie)
+    expect(status == 200 and [item["leadRows"] for item in finished["importedSheets"]] == [3, 1], f"import finish counts wrong: {finished}")
+
+    status, dashboard, _, _, _ = client.request("GET", "/api/leads-dashboard", cookie=owner_cookie)
+    sheets = {sheet["name"]: sheet for sheet in dashboard.get("sheets", [])}
+    alpha = next((item for item in sheets.get("Pool List", {}).get("leads", []) if item["businessName"] == "Alpha HVAC"), {})
+    expect(status == 200 and sheets.get("Pool List", {}).get("leadCount") == 3, f"dashboard missing pool sheet: {list(sheets)}")
+    expect(alpha.get("id") == "Pool List::2" and alpha.get("category") == "HVAC" and len(alpha.get("phoneNumbers", [])) == 2 and alpha.get("ratingNumber") == 4.6, f"dashboard lead shape wrong: {alpha}")
+    status, sheet_leads, _, _, _ = client.request("GET", "/api/leads?sheet=Pool%20List%202", cookie=owner_cookie)
+    expect(status == 200 and [item["businessName"] for item in sheet_leads["leads"]] == ["Delta Roofing"], "sheet lead list failed")
+    status, options, _, _, _ = client.request("GET", "/api/campaign-options", cookie=owner_cookie)
+    expect(status == 200 and {"name": "HVAC", "count": 2} in options["categories"] and any(item["name"] == "Mobile" for item in options["phoneTypes"]), f"campaign options missing pool data: {options}")
+
+    status, detail, _, _, _ = client.request("GET", "/api/lead-detail?leadId=Pool%20List%3A%3A3", cookie=owner_cookie)
+    expect(status == 200 and detail["lead"]["businessName"] == "Beta Plumbing" and detail["lead"]["rawFields"], f"pool lead detail failed: {status} {detail}")
+    status, _, _, _, _ = client.request("GET", "/api/lead-detail?leadId=Pool%20List%3A%3A3", cookie=setter_cookie)
+    expect(status == 403, "setter read pool lead outside campaign")
+    status, _, _, _, _ = client.request("POST", "/api/lead-annotation", {"leadId": "Pool List::3", "tags": ["warm"], "priority": "high"}, owner_cookie)
+    expect(status == 200, "annotation on pool lead failed")
+
+    campaign_body = {
+        "name": "Pool HVAC Mobile", "managerUserId": "fixture-manager", "startDate": "2026-12-01", "endDate": "2026-12-02", "dailyTarget": 5,
+        "filters": {"sheets": ["Pool List"], "categories": ["HVAC"], "phoneTypes": ["Mobile"], "leadTypes": ["fresh"], "excludeClosed": True, "minRating": 4.5},
+    }
+    status, preview, _, _, _ = client.request("POST", "/api/campaign-preview", {**campaign_body, "dailyTarget": 1}, owner_cookie)
+    expect(status == 200 and preview["availableCount"] == 2 and preview["selectedCount"] == 2 and preview["campaign"]["totalTarget"] == 2, f"campaign preview wrong: {preview}")
+    expect(preview["sample"][0].get("category") == "HVAC", "preview sample missing pool fields")
+    status, preview, _, _, _ = client.request("POST", "/api/campaign-preview", {**campaign_body, "filters": {**campaign_body["filters"], "minReviews": 100}}, owner_cookie)
+    expect(status == 200 and preview["availableCount"] == 1 and preview["sample"][0]["businessName"] == "Gamma Heating", f"review filter wrong: {preview}")
+    status, created, _, _, _ = client.request("POST", "/api/campaigns", campaign_body, owner_cookie)
+    campaign_id = created.get("campaign", {}).get("id", "")
+    expect(status == 200 and created["campaign"]["selectedCount"] == 2, f"campaign create from pool failed: {status} {created}")
+    status, campaign_detail, _, _, _ = client.request("GET", f"/api/campaign-detail?campaignId={campaign_id}", cookie=owner_cookie)
+    queue = campaign_detail.get("leads", [])
+    expect(status == 200 and [item["businessName"] for item in queue] == ["Alpha HVAC", "Gamma Heating"], f"campaign queue wrong: {[item.get('businessName') for item in queue]}")
+    expect(queue[0]["phone"] == "+447700900001" and queue[0]["phoneType"] == "Mobile" and queue[0]["city"] == "London", f"campaign lead phone choice wrong: {queue[0]}")
+
+    status, deleted, _, _, _ = client.request("POST", "/api/delete-lead-list", {"sheetName": "Pool List", "deleteHistory": True}, owner_cookie)
+    expect(status == 200 and deleted["deletedSheet"] == "Pool List" and deleted["deletedLeads"] == 3, f"delete list failed: {deleted}")
+    status, _, _, _, _ = client.request("POST", "/api/delete-lead-list", {"sheetName": "Pool List"}, owner_cookie)
+    expect(status == 404, "deleted list still present")
+    status, campaign_detail, _, _, _ = client.request("GET", f"/api/campaign-detail?campaignId={campaign_id}", cookie=owner_cookie)
+    expect(status == 200 and not campaign_detail["leads"], "deleted list left campaign leads behind")
+    status, dashboard, _, _, _ = client.request("GET", "/api/leads-dashboard", cookie=owner_cookie)
+    expect([sheet["name"] for sheet in dashboard["sheets"]] == ["Pool List 2"], f"dashboard after delete wrong: {dashboard['sheets']}")
 
 
 def acceptance(client: Client, package: dict[str, Any], include_load: bool = True) -> dict[str, Any]:
@@ -204,7 +286,7 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
                 status, payload, _, _, _ = client.request(method, path, {} if method == "POST" else None, cookie)
                 expect(status == 403 and payload["code"] == "forbidden", f"role route failed: {role} {method} {path}")
         route_key = f"{method} {path}"
-        if route_key in B8_5_ROUTES:
+        if route_key in B8_5_ROUTES or route_key in LEAD_POOL_ROUTES:
             role = roles[0]
             status, _, _, _, _ = client.request(method, path, {} if method == "POST" else None, cookies[role])
             expect(status != 501, f"B8.4/B8.5 route remained unimplemented: {route_key}")
@@ -382,6 +464,8 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
     expect(status == 200 and recording_id in rendered_media and "object_key" not in rendered_media and "recordingPath" not in rendered_media, "recordings leaked storage details")
     status, media_denied, _, _, _ = client.request("POST", "/api/recording-retention-cleanup", {}, cookie=setter_cookie)
     expect(status == 403 and media_denied["code"] == "forbidden", "unauthorized B8.4 route did not fail closed")
+
+    lead_pool_checks(client, expect, owner_cookie, setter_cookie)
 
     status, _, _, _, _ = client.request("POST", "/api/logout", cookie=manager_cookie)
     expect(status == 200, "logout failed")
