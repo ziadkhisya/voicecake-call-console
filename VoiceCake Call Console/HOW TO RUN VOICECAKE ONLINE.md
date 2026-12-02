@@ -51,7 +51,7 @@ To turn it off: double-click **`Stop VoiceCake Online.bat`**. The link stops wor
 
 1. Open the link in **Chrome or Edge** and bookmark it.
 2. Log in with the username and password you were given.
-   - You'll need to log in again each time the browser is closed, or after 60 minutes of no activity.
+   - You'll need to log in again every time you close the tab (or the browser), and after 30 minutes with no mouse or keyboard activity. A call that is being recorded or uploaded is never cut off.
 3. To make calls: install the **Zoom Phone** desktop app on the laptop and sign in to it.
    The call button in VoiceCake opens the number in Zoom Phone.
 4. To record calls: at the start of a call block, click **Arm Recorder**, choose **Entire screen**,

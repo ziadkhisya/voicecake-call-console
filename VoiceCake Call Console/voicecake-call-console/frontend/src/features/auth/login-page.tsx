@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { ArrowRightIcon, LockKeyholeIcon, MoonIcon, UserRoundIcon } from "lucide-react"
-import { Navigate, useNavigate } from "react-router-dom"
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -10,6 +10,7 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
+import { hasTabSession, markTabSignedIn } from "@/features/auth/tab-session"
 import { currentUserQueryKey, useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
 
@@ -57,6 +58,8 @@ export function LoginPage() {
   const currentUser = useCurrentUser()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const signedOutIdle = searchParams.get("reason") === "idle"
   const [theme, setTheme] = useState(storedTheme)
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
@@ -71,7 +74,7 @@ export function LoginPage() {
     }
   }, [theme])
 
-  if (currentUser.data) return <Navigate to="/" replace />
+  if (currentUser.data && hasTabSession()) return <Navigate to="/" replace />
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -85,6 +88,7 @@ export function LoginPage() {
         body: JSON.stringify({ username: form.get("username"), password: form.get("password") }),
       })
       formElement.reset()
+      markTabSignedIn()
       await queryClient.invalidateQueries({ queryKey: currentUserQueryKey })
       navigate("/", { replace: true })
     } catch (requestError) {
@@ -162,6 +166,10 @@ export function LoginPage() {
             {error ? (
               <Alert id="loginError" className="vc-login-alert" variant="error">
                 <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : signedOutIdle ? (
+              <Alert className="vc-login-alert" variant="info">
+                <AlertDescription>Signed out after 30 minutes of inactivity.</AlertDescription>
               </Alert>
             ) : null}
             <Button className="vc-login-submit" type="submit" size="lg" loading={submitting}>

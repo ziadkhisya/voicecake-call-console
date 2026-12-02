@@ -1,5 +1,7 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom"
 
+import { hasTabSession } from "@/features/auth/tab-session"
+import { IdleSignOut, TabSessionReset } from "@/features/auth/tab-session-guard"
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { ApiError, type Role } from "@/lib/api"
 
@@ -14,7 +16,13 @@ export function ProtectedRoute() {
   if (currentUser.isError || !currentUser.data) {
     return <div className="vc-route-status vc-route-error">{currentUser.error?.message || "Unable to load account."}</div>
   }
-  return <Outlet />
+  if (!hasTabSession()) return <TabSessionReset />
+  return (
+    <>
+      <IdleSignOut />
+      <Outlet />
+    </>
+  )
 }
 
 export function RequireRole({ roles }: { roles: Role[] }) {

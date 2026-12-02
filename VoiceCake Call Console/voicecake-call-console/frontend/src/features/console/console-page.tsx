@@ -13,6 +13,7 @@ import { Sheet, SheetDescription, SheetHeader, SheetPanel, SheetPopup, SheetTitl
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
+import { useHoldSession } from "@/features/auth/tab-session"
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
 
@@ -246,6 +247,8 @@ export function ConsolePage() {
   const [recording, setRecording] = useState(false)
   const [recordingScheduled, setRecordingScheduled] = useState(false)
   const [recordingSaving, setRecordingSaving] = useState(false)
+  // Never idle-sign-out while a call is being recorded or its audio is uploading.
+  useHoldSession(recording || recordingSaving)
   const [activeRecording, setActiveRecording] = useState<Recording | null>(null)
   const [failedUpload, setFailedUpload] = useState<FailedUpload | null>(null)
   const [callActive, setCallActive] = useState(false)

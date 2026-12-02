@@ -36,6 +36,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import { clearTabSession } from "@/features/auth/tab-session"
 import { currentUserQueryKey, useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
 
@@ -165,6 +166,7 @@ export function AppShell() {
   }, [theme])
 
   async function logout() {
+    clearTabSession()
     try {
       await apiRequest<{ ok: boolean }>("/api/logout", { method: "POST" })
     } finally {

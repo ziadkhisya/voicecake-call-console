@@ -142,6 +142,9 @@ const pageAssets = new Map([
 const encoder = new TextEncoder();
 const SESSION_COOKIE = "voicecake_session";
 const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60;
+// Server-side backstop for the app's 30-minute inactivity sign-out.
+const SESSION_IDLE_MS = 30 * 60 * 1000;
+const SESSION_TOUCH_MS = 60 * 1000;
 const LOGIN_WINDOW_SECONDS = 15 * 60;
 const LOGIN_LOCKOUT_SECONDS = 15 * 60;
 const LOGIN_MAX_FAILURES = 5;
@@ -427,8 +430,10 @@ function cookieToken(request: Request): string {
   return "";
 }
 
+// No Max-Age: the browser drops the login when it closes. The React app also
+// ends the login when its tab closes or after SESSION_IDLE_MS without input.
 function sessionCookie(token: string): string {
-  return `${SESSION_COOKIE}=${token}; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}; HttpOnly; Secure; SameSite=Lax`;
+  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax`;
 }
 
 function clearSessionCookie(): string {
@@ -448,11 +453,12 @@ async function currentUser(request: Request, env: Env): Promise<{ user: SessionU
   )
     .bind(tokenHash, now)
     .first<UserRow & { last_seen_at: string }>();
-  if (!row || row.status !== "active") {
+  const idleMs = row ? Date.now() - Date.parse(row.last_seen_at) : 0;
+  if (!row || row.status !== "active" || idleMs > SESSION_IDLE_MS) {
     await env.DB.prepare("DELETE FROM user_sessions WHERE token_hash = ?").bind(tokenHash).run();
     return { user: null, clearCookie: true };
   }
-  if (Date.now() - Date.parse(row.last_seen_at) > 5 * 60 * 1000) {
+  if (idleMs > SESSION_TOUCH_MS) {
     await env.DB.prepare("UPDATE user_sessions SET last_seen_at = ? WHERE token_hash = ?").bind(now, tokenHash).run();
   }
   return { user: sessionUser(row), clearCookie: false };

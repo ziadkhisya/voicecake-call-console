@@ -137,11 +137,11 @@ MANAGER_ROLES = frozenset({ROLE_OWNER, ROLE_MANAGER})
 OWNER_ROLES = frozenset({ROLE_OWNER})
 SESSION_COOKIE_NAME = "voicecake_session"
 SESSION_MAX_AGE_SECONDS = 12 * 60 * 60
-# Sign out after this much inactivity (VOICECAKE_SESSION_IDLE_MINUTES, default 60; 0 disables).
+# Sign out after this much inactivity (VOICECAKE_SESSION_IDLE_MINUTES, default 30; 0 disables).
 try:
-    SESSION_IDLE_SECONDS = max(0, int(os.environ.get("VOICECAKE_SESSION_IDLE_MINUTES", "60"))) * 60
+    SESSION_IDLE_SECONDS = max(0, int(os.environ.get("VOICECAKE_SESSION_IDLE_MINUTES", "30"))) * 60
 except ValueError:
-    SESSION_IDLE_SECONDS = 60 * 60
+    SESSION_IDLE_SECONDS = 30 * 60
 SESSION_TOUCH_INTERVAL_SECONDS = 60
 LOGIN_MAX_FAILURES = 5
 LOGIN_SOURCE_MAX_FAILURES = 20

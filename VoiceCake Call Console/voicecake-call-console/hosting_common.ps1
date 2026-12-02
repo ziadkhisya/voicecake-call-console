@@ -22,7 +22,7 @@ $env:VOICECAKE_HOST = "127.0.0.1"
 $env:VOICECAKE_PORT = "$Port"
 $env:VOICECAKE_LOCAL_DEV = "0"
 $env:VOICECAKE_FRONTEND = "react"
-if (-not $env:VOICECAKE_SESSION_IDLE_MINUTES) { $env:VOICECAKE_SESSION_IDLE_MINUTES = "60" }
+if (-not $env:VOICECAKE_SESSION_IDLE_MINUTES) { $env:VOICECAKE_SESSION_IDLE_MINUTES = "30" }
 
 New-Item -ItemType Directory -Force -Path $DataRoot, $RuntimeDir | Out-Null
 
