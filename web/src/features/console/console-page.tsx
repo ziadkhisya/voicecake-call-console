@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Building2, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock3, ExternalLink, Filter, Globe2, List, MapPin, Paperclip, Phone, RotateCcw, Search, Square, Star, UserRound } from "lucide-react"
 import { useSearchParams } from "react-router-dom"
 
@@ -25,7 +25,8 @@ import type { Campaign, Lead, LeadState, Log, Recording } from "./types"
 type CampaignsPayload = { campaigns?: Campaign[]; activeCampaignId?: string }
 type QueuePayload = { leads?: Lead[]; state?: { leadState?: Record<string, LeadState> }; campaign?: Campaign }
 type LogsPayload = { logs?: Log[]; leadState?: Record<string, LeadState> }
-type SaveLogPayload = { state?: LogsPayload; log?: Log }
+type SaveLogPayload = { state?: LogsPayload; log?: Log; campaignProgress?: Record<string, number> }
+type QueueData = { leads: Lead[]; campaign?: Campaign; leadState: Record<string, LeadState>; logs: Log[] }
 type FailedUpload = { blob: Blob; headers: Record<string, string>; message: string }
 type Preferences = {
   campaignId?: string; queueMode?: string; search?: string; queueSortBy?: string; queueSortDir?: string
@@ -105,6 +106,7 @@ export function ConsolePage() {
   const callTimerRef = useRef<number | null>(null)
   const attachmentInputRef = useRef<HTMLInputElement | null>(null)
 
+  const queryClient = useQueryClient()
   const campaigns = useQuery({ queryKey: ["console-campaigns"], queryFn: () => apiRequest<CampaignsPayload>("/api/campaigns") })
 
   useEffect(() => {
@@ -119,12 +121,30 @@ export function ConsolePage() {
   const queue = useQuery({
     queryKey: ["console-queue", campaignId],
     enabled: Boolean(campaignId),
-    queryFn: async () => {
+    queryFn: async (): Promise<QueueData> => {
       const path = `/api/campaign-leads?campaignId=${encodeURIComponent(campaignId)}`
       const [work, logs] = await Promise.all([apiRequest<QueuePayload>(path), apiRequest<LogsPayload>("/api/logs")])
-      return { leads: work.leads || [], campaign: work.campaign, leadState: logs.leadState || work.state?.leadState || {}, logs: logs.logs || [] }
+      return { leads: work.leads || [], campaign: work.campaign, leadState: work.state?.leadState || {}, logs: logs.logs || [] }
     },
   })
+
+  // After a save, patch in only what changed instead of reloading the whole queue.
+  // Teammates' changes still arrive on the next regular refresh (returning to the tab, reload).
+  function applySaved(result: SaveLogPayload) {
+    const progress = result.campaignProgress && Object.keys(result.campaignProgress).length ? result.campaignProgress : undefined
+    queryClient.setQueryData<QueueData>(["console-queue", campaignId], (old) => old && {
+      ...old,
+      leadState: { ...old.leadState, ...result.state?.leadState },
+      logs: result.log ? [result.log, ...old.logs].slice(0, 500) : old.logs,
+      campaign: old.campaign && progress ? { ...old.campaign, progress } : old.campaign,
+    })
+    if (progress) {
+      queryClient.setQueryData<CampaignsPayload>(["console-campaigns"], (old) => old && {
+        ...old,
+        campaigns: old.campaigns?.map((campaign) => campaign.id === campaignId ? { ...campaign, progress } : campaign),
+      })
+    }
+  }
 
   const queueLeads = useMemo(() => queue.data?.leads || [], [queue.data?.leads])
 
@@ -149,7 +169,8 @@ export function ConsolePage() {
       if (queueMode !== "all" && !cleanPhone(lead.phoneDial || lead.phone)) return false
       const phoneMatches = calledPhones.get(cleanPhone(lead.phoneDial || lead.phone))
       const businessMatches = calledBusinesses.get(normalizedBusiness(lead.businessName))
-      const duplicate = (phoneMatches && (phoneMatches.size > 1 || !phoneMatches.has(lead.id))) || (businessMatches && (businessMatches.size > 1 || !businessMatches.has(lead.id)))
+      // Server flag covers the whole call history; the local check adds calls saved since the last load.
+      const duplicate = lead.duplicate || (phoneMatches && (phoneMatches.size > 1 || !phoneMatches.has(lead.id))) || (businessMatches && (businessMatches.size > 1 || !businessMatches.has(lead.id)))
       if (queueMode !== "all" && queueMode !== "callbacks" && duplicate) return false
       if (queueMode === "fresh") return !current.lastOutcome && !lead.hasImportedNote && !String(lead.importedNote || lead.note || "").trim()
       if (queueMode === "callbacks") return CALLBACK_OUTCOMES.has(current.lastOutcome || "")
@@ -541,7 +562,7 @@ export function ConsolePage() {
       setCallActive(false)
       callStartedAtRef.current = null
       setStatus(`Saved: ${OUTCOME_LABELS[selectedOutcome] || selectedOutcome}.`)
-      await Promise.all([queue.refetch(), campaigns.refetch()])
+      applySaved(result)
       return true
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Outcome was not saved.")
@@ -558,9 +579,9 @@ export function ConsolePage() {
     setSavingAttempt(true)
     setError("")
     try {
-      await apiRequest("/api/lead-followup", { method: "POST", body: JSON.stringify({ leadId: lead?.id, campaignId, callbackAt: callbackIso(callbackAt, callbackTimezone), callbackTimezone, meetingAt, notes: buildNotes(), updateNotes: true }) })
+      const result = await apiRequest<SaveLogPayload>("/api/lead-followup", { method: "POST", body: JSON.stringify({ leadId: lead?.id, campaignId, callbackAt: callbackIso(callbackAt, callbackTimezone), callbackTimezone, meetingAt, notes: buildNotes(), updateNotes: true }) })
       setStatus("Follow-up details saved.")
-      await queue.refetch()
+      applySaved({ state: result.state })
     } catch (saveError) { setError(saveError instanceof Error ? saveError.message : "Follow-up was not saved."); setStatus("Follow-up details remain here for retry.") }
     finally { setSavingAttempt(false) }
   }

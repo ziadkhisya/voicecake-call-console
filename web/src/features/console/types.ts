@@ -8,6 +8,8 @@ export type Lead = {
   hasImportedNote?: boolean; reviewCount?: number | string; ratingNumber?: number | string; googleRating?: number | string
   averageRating?: number | string; yelpRating?: number | string; website?: string; googleMapsUrl?: string
   priority?: { score?: number; label?: string }
+  /** Set by the Worker when this phone or business was already called as another lead. */
+  duplicate?: boolean
 }
 export type LeadState = {
   attempts?: number; lastOutcome?: string; lastOutcomeLabel?: string; terminal?: boolean; notes?: string

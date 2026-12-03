@@ -14,7 +14,7 @@ import {
   text,
 } from "./util";
 import { managerIdsForActor, visibleSetterRows } from "./users";
-import { CALLBACK_OUTCOMES, POOL_EXTRA_COLUMNS, leadPayload } from "./leads";
+import { CALLBACK_OUTCOMES, POOL_EXTRA_COLUMNS, leadPayload, statusPayload } from "./leads";
 
 function campaignPayload(row: WorkflowRow, progress: Record<string, number>) {
   return {
@@ -104,7 +104,7 @@ export async function campaignListPayload(env: Env, user: SessionUser) {
 
 export async function campaignLeadRows(env: Env, campaignId: string): Promise<WorkflowRow[]> {
   const result = await env.DB.prepare(
-    `SELECT cl.*, ls.attempts, ls.last_outcome, ls.last_outcome_label, ls.last_called_at, ls.callback_at,
+    `SELECT cl.*, ls.lead_id AS status_lead_id, ls.attempts, ls.last_outcome, ls.last_outcome_label, ls.last_called_at, ls.callback_at,
             ls.callback_timezone, ls.meeting_at, ls.notes, ls.terminal, la.tags_json, la.priority,
             la.next_action, la.next_action_at, la.notes AS annotation_notes, ${POOL_EXTRA_COLUMNS}
      FROM campaign_leads cl
@@ -120,9 +120,62 @@ export async function campaignDetail(env: Env, user: SessionUser, campaignId: st
   const campaign = await accessibleCampaign(env, user, campaignId);
   if (!campaign) return user.role === "setter" ? forbidden() : jsonResponse({ error: "Campaign was not found.", code: "not_found" }, 404);
   const detail = campaignPayload(campaign, await campaignProgress(env, campaign));
-  const leads = (await campaignLeadRows(env, campaignId)).map(leadPayload);
-  // Each lead already carries its status fields; no second per-lead copy is sent.
-  return jsonResponse({ campaign: detail, leads });
+  const rows = await campaignLeadRows(env, campaignId);
+  const duplicates = await duplicateLeadIds(env, user, rows);
+  const leads = rows.map((row) => {
+    const lead = leadPayload(row);
+    return duplicates.has(lead.id) ? { ...lead, duplicate: true } : lead;
+  });
+  // Saved call state for every lead in this campaign that has one (no cap).
+  const leadState = Object.fromEntries(rows.filter((row) => row.status_lead_id).map((row) => [text(row.lead_id), statusPayload(row)]));
+  return jsonResponse({ campaign: detail, leads, state: { leadState } });
+}
+
+/** Same normalisation as the Console's cleanPhone / normalizedBusiness. */
+function cleanPhone(value: unknown): string {
+  const raw = String(value ?? "").trim();
+  const digits = raw.replace(/\D/g, "");
+  return digits ? `${raw.startsWith("+") ? "+" : ""}${digits}` : "";
+}
+
+function normalizedBusiness(value: unknown): string {
+  return String(value ?? "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/**
+ * Leads whose phone or business name was already called as a different lead, across the
+ * whole call history this user can see (not just the newest 500 logs).
+ */
+async function duplicateLeadIds(env: Env, user: SessionUser, rows: WorkflowRow[]): Promise<Set<string>> {
+  if (!rows.length) return new Set();
+  const sql = "SELECT DISTINCT lead_id, phone, business_name FROM call_logs WHERE outcome <> 'skipped'";
+  const result = user.role === "owner"
+    ? await env.DB.prepare(sql).all<WorkflowRow>()
+    : user.role === "setter"
+      ? await env.DB.prepare(`${sql} AND setter_user_id = ?`).bind(user.id).all<WorkflowRow>()
+      : await (async () => {
+        const campaignIds = await visibleCampaignIds(env, user);
+        return campaignIds.length
+          ? env.DB.prepare(`${sql} AND campaign_id IN (${campaignIds.map(() => "?").join(",")})`).bind(...campaignIds).all<WorkflowRow>()
+          : { results: [] };
+      })();
+  const byPhone = new Map<string, Set<string>>();
+  const byBusiness = new Map<string, Set<string>>();
+  for (const log of result.results || []) {
+    const phone = cleanPhone(log.phone);
+    const business = normalizedBusiness(log.business_name);
+    const leadId = text(log.lead_id);
+    if (phone) byPhone.set(phone, (byPhone.get(phone) || new Set()).add(leadId));
+    if (business) byBusiness.set(business, (byBusiness.get(business) || new Set()).add(leadId));
+  }
+  const calledByOthers = (ids: Set<string> | undefined, leadId: string) => Boolean(ids && (ids.size > 1 || !ids.has(leadId)));
+  const duplicates = new Set<string>();
+  for (const row of rows) {
+    const leadId = text(row.lead_id);
+    const phone = cleanPhone(text(row.phone_dial) || text(row.phone));
+    if (calledByOthers(byPhone.get(phone), leadId) || calledByOthers(byBusiness.get(normalizedBusiness(row.business_name)), leadId)) duplicates.add(leadId);
+  }
+  return duplicates;
 }
 
 const MAX_CAMPAIGN_CANDIDATES = 20_000;

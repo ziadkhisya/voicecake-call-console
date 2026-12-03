@@ -179,6 +179,15 @@ def lead_pool_checks(client: Client, expect: Any, owner_cookie: str, setter_cook
     queue = campaign_detail.get("leads", [])
     expect(status == 200 and [item["businessName"] for item in queue] == ["Alpha HVAC", "Gamma Heating"], f"campaign queue wrong: {[item.get('businessName') for item in queue]}")
     expect(queue[0]["phone"] == "+447700900001" and queue[0]["phoneType"] == "Mobile" and queue[0]["city"] == "London", f"campaign lead phone choice wrong: {queue[0]}")
+    # Leads page bulk DNC sends no campaignId: a campaign lead resolves to its campaign, a pool-only lead to none.
+    status, dnc, _, _, _ = client.request("POST", "/api/logs", {"leadId": queue[0]["id"], "outcome": "dnc", "durationSec": 0}, owner_cookie)
+    expect(status == 200 and dnc["log"]["campaignId"] == campaign_id, f"bulk DNC on campaign lead failed: {status} {dnc}")
+    status, dnc, _, _, _ = client.request("POST", "/api/logs", {"leadId": "Pool List::3", "outcome": "dnc", "durationSec": 0}, owner_cookie)
+    expect(status == 200 and dnc["log"]["campaignId"] == "", f"bulk DNC on pool lead failed: {status} {dnc}")
+    status, campaign_detail, _, _, _ = client.request("GET", f"/api/campaign-leads?campaignId={campaign_id}", cookie=owner_cookie)
+    lead_state = campaign_detail.get("state", {}).get("leadState", {})
+    expect(status == 200 and lead_state.get(queue[0]["id"], {}).get("lastOutcome") == "dnc" and queue[1]["id"] not in lead_state, f"campaign lead state wrong: {lead_state}")
+    expect(not any(item.get("duplicate") for item in campaign_detail["leads"]), "lead flagged as duplicate of itself")
 
     status, deleted, _, _, _ = client.request("POST", "/api/delete-lead-list", {"sheetName": "Pool List", "deleteHistory": True}, owner_cookie)
     expect(status == 200 and deleted["deletedSheet"] == "Pool List" and deleted["deletedLeads"] == 3, f"delete list failed: {deleted}")

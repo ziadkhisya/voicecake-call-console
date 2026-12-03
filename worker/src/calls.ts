@@ -86,7 +86,8 @@ export async function leadStatePayload(env: Env, user: SessionUser): Promise<Rec
 
 export async function logsPayload(env: Env, user: SessionUser) {
   const logs = (await listLogs(env, user)).map(logPayload);
-  return { logs, leadState: await leadStatePayload(env, user), leadAnnotations: {}, outcomes: {} };
+  // Lead state now comes with each campaign's leads (/api/campaign-leads), without the old 1,000-row cap.
+  return { logs, leadAnnotations: {}, outcomes: {} };
 }
 
 function outcomeStats(outcome: string) {
@@ -108,12 +109,15 @@ function isTerminal(outcome: string): number {
 
 export async function handleLogCreate(request: Request, env: Env, user: SessionUser): Promise<Response> {
   const payload = await readJson(request);
-  const campaignId = text(payload?.campaignId, 100);
+  const requestedCampaignId = text(payload?.campaignId, 100);
   const leadId = text(payload?.leadId, 100);
   const outcome = text(payload?.outcome, 80).toLowerCase();
-  if (!payload || !campaignId || !leadId || !outcome) return jsonResponse({ error: "campaignId, leadId, and outcome are required.", code: "invalid_request" }, 400);
-  const lead = await accessibleLead(env, user, leadId, campaignId);
+  if (!payload || !leadId || !outcome) return jsonResponse({ error: "leadId and outcome are required.", code: "invalid_request" }, 400);
+  const lead = await accessibleLead(env, user, leadId, requestedCampaignId);
   if (!lead) return forbidden();
+  // Without a campaignId (Leads page bulk DNC) the log goes to the lead's visible campaign,
+  // or to no campaign for a lead that is only in the imported pool.
+  const campaignId = requestedCampaignId || text(lead.campaign_id);
   const recordingId = text(payload.recordingId, 100);
   const recording = recordingId ? await recordingRow(env, user, recordingId) : null;
   if (recordingId && (!recording || text(recording.campaign_id) !== campaignId || text(recording.upload_lead_id) !== leadId || text(recording.log_id))) {
