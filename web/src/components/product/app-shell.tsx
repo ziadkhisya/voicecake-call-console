@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 import type { CSSProperties } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
@@ -245,7 +245,9 @@ export function AppShell() {
               <SidebarToggle />
               <span>VoiceCake</span>
             </div>
-            <Outlet />
+            <Suspense fallback={null}>
+              <Outlet />
+            </Suspense>
           </SidebarInset>
         </TooltipProvider>
       </SidebarProvider>
