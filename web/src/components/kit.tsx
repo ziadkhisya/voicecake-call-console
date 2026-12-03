@@ -1,0 +1,44 @@
+// Shared page building blocks. Styles live in the "Kit" section of index.css.
+import { useEffect, useRef, type ReactNode } from "react"
+
+export function PageHead({ eyebrow, title, sub, children }: { eyebrow: string; title: string; sub?: ReactNode; children?: ReactNode }) {
+  return <header className="panel page-head"><div><span className="eyebrow">{eyebrow}</span><h1>{title}</h1>{sub ? <p>{sub}</p> : null}</div>{children ? <div className="row">{children}</div> : null}</header>
+}
+
+export function Stats({ items }: { items: [string, ReactNode][] }) {
+  return <section className="stats">{items.map(([label, value]) => <div className="stat" key={label}><span className="eyebrow">{label}</span><strong>{value}</strong></div>)}</section>
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="field"><span>{label}</span>{children}</label>
+}
+
+export type Option = string | readonly [value: string, label: string]
+
+export function Select({ label, value, onChange, options, all }: { label: string; value: string; onChange: (value: string) => void; options: readonly Option[]; all?: string }) {
+  return <Field label={label}><select value={value} onChange={(event) => onChange(event.target.value)}>
+    {all ? <option value="">{all}</option> : null}
+    {options.map((option) => { const [key, text] = typeof option === "string" ? [option, option] : option; return <option key={key} value={key}>{text}</option> })}
+  </select></Field>
+}
+
+export type Column<T> = readonly [header: string, cell: (row: T) => ReactNode]
+
+export function Table<T extends { id: string }>({ columns, rows, empty, selected, onSelect }: { columns: readonly Column<T>[]; rows: T[]; empty: ReactNode; selected?: string; onSelect?: (row: T) => void }) {
+  return <div className="table-wrap"><table className={onSelect ? "table pick" : "table"}>
+    <thead><tr>{columns.map(([header]) => <th key={header}>{header}</th>)}</tr></thead>
+    <tbody>{rows.length ? rows.map((row) => <tr key={row.id} className={row.id === selected ? "selected" : undefined} onClick={onSelect && (() => onSelect(row))}>
+      {columns.map(([header, cell]) => <td key={header}>{cell(row)}</td>)}
+    </tr>) : <tr><td className="empty" colSpan={columns.length}>{empty}</td></tr>}</tbody>
+  </table></div>
+}
+
+// Native modal dialog: Escape and the close button both call onClose.
+export function Modal({ open, onClose, title, sub, children }: { open: boolean; onClose: () => void; title: string; sub?: ReactNode; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => { const dialog = ref.current; if (open && !dialog?.open) dialog?.showModal(); if (!open && dialog?.open) dialog.close() }, [open])
+  return <dialog ref={ref} className="panel modal" onClose={onClose}>
+    <header className="row"><div><h2>{title}</h2>{sub ? <p className="muted">{sub}</p> : null}</div><button className="btn small push" type="button" aria-label="Close" onClick={onClose}>✕</button></header>
+    {open ? children : null}
+  </dialog>
+}

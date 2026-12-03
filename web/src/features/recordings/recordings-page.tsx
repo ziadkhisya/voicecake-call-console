@@ -1,95 +1,155 @@
-import { useMemo, useRef, useState } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useRef, useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import type { Recording } from "@shared/api"
 
+import { Field, PageHead, Select, Stats } from "@/components/kit"
 import { confirmAction } from "@/components/product/confirm-action"
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
-import type { Recording, Transcription } from "@shared/api"
+import { optionsFrom, useFilters } from "@/lib/filters"
+import { dateTime, localDay, personLabel, plural, toDate } from "@/lib/format"
 
-type RecordingsPayload = { recordings?: Recording[] }
-type Filters = { search: string; outcome: string; sheet: string; from: string; to: string; source: string; review: string; transcript: string }
-const emptyFilters: Filters = { search: "", outcome: "", sheet: "", from: "", to: "", source: "", review: "", transcript: "" }
-const noRecordings: Recording[] = []
+const TRANSCRIPT = [["done", "Transcribed"], ["queued", "Queued"], ["processing", "Transcribing"], ["deferred", "Waiting (daily limit)"], ["failed", "Failed"], ["pending_log", "Waiting for call log"]] as const
+const REVIEW = [["reviewed", "Reviewed"], ["good_call", "Good call"], ["needs_coaching", "Needs coaching"], ["bad_audio", "Bad audio"]] as const
+const EMPTY = { search: "", outcome: "", sheet: "", from: "", to: "", source: "", review: "", transcript: "" }
+const label = (pairs: readonly (readonly [string, string])[], key: string) => pairs.find(([value]) => value === key)?.[1] || key
+const transcriptLabel = (recording: Recording) => label(TRANSCRIPT, recording.transcription.status) || "Not queued"
+const totalSize = (rows: Recording[]) => bytes(rows.reduce((sum, row) => sum + row.sizeBytes, 0))
+const post = <T,>(path: string, body: object) => apiRequest<T>(path, { method: "POST", body: JSON.stringify(body) })
 
-function parseDate(value?: string) { const date = value ? new Date(value) : null; return date && !Number.isNaN(date.getTime()) ? date : null }
-function formatDateTime(value?: string) { const date = parseDate(value); return date ? new Intl.DateTimeFormat(undefined, { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(date) : "-" }
-function formatBytes(bytes?: number) { const value = Number(bytes) || 0; if (value < 1024) return `${value} B`; if (value < 1024 ** 2) return `${(value / 1024).toFixed(1)} KB`; if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(1)} MB`; return `${(value / 1024 ** 3).toFixed(1)} GB` }
-function decisionMakerLabel(recording: Recording) { const dm = recording.decisionMakers[0]; return dm ? [dm.name, dm.role].filter(Boolean).join(" / ") : "-" }
-const TRANSCRIPT_LABELS: Record<string, string> = { none: "Not queued", pending_log: "Waiting for call log", queued: "Queued", processing: "Transcribing", deferred: "Waiting (daily limit)", done: "Transcribed", failed: "Failed" }
-function transcriptBadge(recording: Recording) { return TRANSCRIPT_LABELS[recording.transcription.status] || recording.transcription.status }
+function bytes(value = 0) {
+  const units = ["B", "KB", "MB", "GB"]
+  const power = Math.min(3, Math.floor(Math.log(Math.max(1, value)) / Math.log(1024)))
+  return power ? `${(value / 1024 ** power).toFixed(1)} ${units[power]}` : `${value} B`
+}
+
+function matches(row: Recording, f: typeof EMPTY) {
+  const term = f.search.trim().toLowerCase()
+  const day = localDay(row.createdAt)
+  return (!term || [row.businessName, personLabel(row), row.phone, row.notes, row.outcomeLabel, row.sheetName].join(" ").toLowerCase().includes(term))
+    && (!f.outcome || row.outcome === f.outcome) && (!f.sheet || row.sheetName === f.sheet)
+    && (!f.source || (f.source === "missing" ? !row.exists : row.source === f.source))
+    && (!f.review || (f.review === "unreviewed" ? !row.reviewStatus : row.reviewStatus === f.review))
+    && (!f.transcript || row.transcription.status === f.transcript)
+    && (!f.from || day >= f.from) && (!f.to || day <= f.to)
+}
 
 export function RecordingsPage() {
   const user = useCurrentUser().data!
-  const queryClient = useQueryClient()
-  const audioRef = useRef<HTMLAudioElement>(null)
   const isOwner = user.role === "owner"
   const isSetter = user.role === "setter"
-  const canManageQa = Boolean(user.capabilities.reviewAllSetters || isOwner || user.role === "manager")
-  const [filters, setFilters] = useState(emptyFilters)
+  const canQa = Boolean(user.capabilities.reviewAllSetters || isOwner || user.role === "manager")
+  const queryClient = useQueryClient()
+  const audio = useRef<HTMLAudioElement>(null)
+  const [filters, set, reset] = useFilters(EMPTY)
   const [selectedId, setSelectedId] = useState("")
-  const [cleanupIds, setCleanupIds] = useState<Set<string>>(new Set())
+  const [checked, setChecked] = useState<Set<string>>(new Set())
+  const [draft, setDraft] = useState({ id: "", status: "", notes: "" })
   const [status, setStatus] = useState("")
-  const [retentionStatus, setRetentionStatus] = useState("Review due audio before any retention cleanup.")
-  const [cleanupReport, setCleanupReport] = useState<{ count: number; bytes: number } | null>(null)
+  const [due, setDue] = useState<{ count: number; bytes: number } | null>(null)
+  const [busy, setBusy] = useState(false)
   const query = useQuery({
     queryKey: ["recordings"],
-    queryFn: () => apiRequest<RecordingsPayload>("/api/recordings"),
-    refetchInterval: (current) => (current.state.data?.recordings || []).some((recording) => ["queued", "processing"].includes(recording.transcription.status)) ? 6000 : false,
+    queryFn: () => apiRequest<{ recordings: Recording[] }>("/api/recordings"),
+    refetchInterval: (current) => current.state.data?.recordings.some((row) => ["queued", "processing"].includes(row.transcription.status)) ? 6000 : false,
   })
-  const recordings = query.data?.recordings || noRecordings
-  const update = (key: keyof Filters, value: string) => setFilters((current) => ({ ...current, [key]: value }))
-  const filtered = useMemo(() => recordings.filter((recording) => {
-    const term = filters.search.trim().toLowerCase()
-    if (term && ![recording.businessName, ...recording.decisionMakers.map((dm) => `${dm.name} ${dm.role}`), recording.phone, recording.notes, recording.outcomeLabel, recording.sheetName].join(" ").toLowerCase().includes(term)) return false
-    if (filters.outcome && recording.outcome !== filters.outcome) return false
-    if (filters.sheet && recording.sheetName !== filters.sheet) return false
-    if (filters.source === "log" && recording.source !== "log") return false
-    if (filters.source === "upload" && recording.source !== "upload") return false
-    if (filters.source === "missing" && recording.exists) return false
-    if (filters.review === "unreviewed" && recording.reviewStatus) return false
-    if (filters.review && filters.review !== "unreviewed" && recording.reviewStatus !== filters.review) return false
-    if (filters.transcript && recording.transcription.status !== filters.transcript) return false
-    const date = parseDate(recording.createdAt)
-    if (filters.from && (!date || date < new Date(`${filters.from}T00:00:00`))) return false
-    if (filters.to) { const end = new Date(`${filters.to}T00:00:00`); end.setDate(end.getDate() + 1); if (!date || date >= end) return false }
-    return true
-  }).sort((a, b) => (parseDate(b.createdAt)?.getTime() || 0) - (parseDate(a.createdAt)?.getTime() || 0)), [filters, recordings])
-  const activeId = filtered.some((item) => item.id === selectedId) ? selectedId : filtered[0]?.id || ""
-  const selected = recordings.find((recording) => recording.id === activeId) || null
-  const selectedCleanup = recordings.filter((recording) => cleanupIds.has(recording.id))
-  const outcomes = [...new Map(recordings.filter((item) => item.outcome).map((item) => [item.outcome, item.outcomeLabel || item.outcome])).entries()].sort((a, b) => a[1].localeCompare(b[1]))
-  const sheets = [...new Set(recordings.map((item) => item.sheetName).filter(Boolean))].sort()
+  const recordings = query.data?.recordings || []
+  const rows = recordings.filter((row) => matches(row, filters)).sort((a, b) => (toDate(b.createdAt)?.getTime() || 0) - (toDate(a.createdAt)?.getTime() || 0))
+  const selected = rows.find((row) => row.id === selectedId) || rows[0]
+  const marked = recordings.filter((row) => checked.has(row.id) && row.exists)
+  const review = draft.id === selected?.id ? draft : { id: selected?.id || "", status: selected?.reviewStatus || "", notes: selected?.reviewNotes || "" }
+  const transcript = selected?.transcription
+  const playable = Boolean(selected?.exists && selected.audioUrl)
 
-  async function refresh(message?: string) { await queryClient.invalidateQueries({ queryKey: ["recordings"] }); if (message) setStatus(message) }
-  const reviewMutation = useMutation({ mutationFn: (body: object) => apiRequest<{ review: { reviewStatus: string; reviewNotes: string } }>("/api/recording-review", { method: "POST", body: JSON.stringify(body) }) })
-  const transcriptMutation = useMutation({ mutationFn: (body: object) => apiRequest("/api/transcription-job", { method: "POST", body: JSON.stringify(body) }) })
-  const [reviewStatus, setReviewStatus] = useState("")
-  const [reviewNotes, setReviewNotes] = useState("")
-  const shownReviewStatus = selectedId === activeId ? reviewStatus : selected?.reviewStatus || ""
-  const shownReviewNotes = selectedId === activeId ? reviewNotes : selected?.reviewNotes || ""
-
-  function chooseRecording(recording: Recording) { setSelectedId(recording.id); setReviewStatus(recording.reviewStatus || ""); setReviewNotes(recording.reviewNotes || "") }
-  function toggleCleanup(id: string, checked: boolean) { setCleanupIds((current) => { const next = new Set(current); if (checked) next.add(id); else next.delete(id); return next }) }
-  function skipAudio(seconds: number) { if (audioRef.current?.src) audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime + seconds) }
-  async function queueTranscript() { if (!selected || !canManageQa) return; setStatus("Queuing transcription..."); await transcriptMutation.mutateAsync({ recordingId: selected.id, force: true }); await refresh("Transcription queued.") }
-  async function saveReview() { if (!selected || !canManageQa) return; await reviewMutation.mutateAsync({ recordingKey: selected.id, reviewStatus: shownReviewStatus, reviewNotes: shownReviewNotes.trim() }); await refresh("Recording review saved.") }
-  async function keepAudio() { if (!selected || !canManageQa) return; await apiRequest("/api/recording-retention-keep", { method: "POST", body: JSON.stringify({ recordingId: selected.id }) }); await refresh("Audio retention set to keep.") }
-  async function deleteSelected() {
-    const rows = selectedCleanup.filter((recording) => recording.exists)
-    const bytes = rows.reduce((sum, recording) => sum + (Number(recording.sizeBytes) || 0), 0)
-    if (!rows.length || !confirmAction(`Permanently delete ${rows.length} audio file(s)?\n\nTranscript text stays available. This frees about ${formatBytes(bytes)}.`)) return
-    const payload = await apiRequest<{ deletedCount?: number; bytesFreed?: number; skippedCount?: number }>("/api/recording-delete", { method: "POST", body: JSON.stringify({ confirm: true, recordingIds: rows.map((recording) => recording.id) }) })
-    setCleanupIds(new Set()); setSelectedId(""); await refresh(`Deleted ${payload.deletedCount || 0} recording(s), freed ${formatBytes(payload.bytesFreed)}${payload.skippedCount ? `, skipped ${payload.skippedCount}` : ""}.`)
+  // Runs an action, shows its result or error, then reloads the list.
+  async function run(action: () => Promise<string | undefined>) {
+    setBusy(true)
+    try { const message = await action(); if (message) setStatus(message); await queryClient.invalidateQueries({ queryKey: ["recordings"] }) }
+    catch (error) { setStatus(error instanceof Error ? error.message : "Request failed.") }
+    finally { setBusy(false) }
   }
-  async function previewCleanup() { setRetentionStatus("Checking due audio..."); const report = await apiRequest<{ count: number; bytes: number }>("/api/recording-retention-cleanup", { method: "POST", body: JSON.stringify({ dryRun: true }) }); setCleanupReport(report); setRetentionStatus(`${report.count} due file${report.count === 1 ? "" : "s"} / ${formatBytes(report.bytes)}. Review complete.`) }
-  async function runCleanup() { if (!cleanupReport?.count || !confirmAction(`Delete ${cleanupReport.count} reported audio file${cleanupReport.count === 1 ? "" : "s"}? Transcript text remains available.`)) return; const result = await apiRequest<{ deleted: unknown[]; skipped: unknown[] }>("/api/recording-retention-cleanup", { method: "POST", body: JSON.stringify({ dryRun: false, confirm: true }) }); setCleanupReport(null); setRetentionStatus(`Deleted ${result.deleted.length} file${result.deleted.length === 1 ? "" : "s"}${result.skipped.length ? `, skipped ${result.skipped.length}` : ""}.`); await refresh() }
-  const transcript: Partial<Transcription> = selected?.transcription || {}
-  const retention = selected?.retention
-  const audioAvailable = Boolean(selected?.exists && selected.audioUrl)
+  const deleteMarked = () => run(async () => {
+    if (!confirmAction(`Permanently delete ${plural(marked.length, "audio file")}?\n\nTranscript text stays available. This frees about ${totalSize(marked)}.`)) return
+    const result = await post<{ deletedCount?: number; bytesFreed?: number; skippedCount?: number }>("/api/recording-delete", { confirm: true, recordingIds: marked.map((row) => row.id) })
+    setChecked(new Set())
+    return `Deleted ${plural(result.deletedCount || 0, "recording")}, freed ${bytes(result.bytesFreed)}${result.skippedCount ? `, skipped ${result.skippedCount}` : ""}.`
+  })
+  const checkDue = () => run(async () => { const report = await post<{ count: number; bytes: number }>("/api/recording-retention-cleanup", { dryRun: true }); setDue(report); return `${plural(report.count, "due file")} / ${bytes(report.bytes)}.` })
+  const deleteDue = () => run(async () => {
+    if (!due?.count || !confirmAction(`Delete ${plural(due.count, "reported audio file")}? Transcript text remains available.`)) return
+    const result = await post<{ deleted: unknown[]; skipped: unknown[] }>("/api/recording-retention-cleanup", { dryRun: false, confirm: true })
+    setDue(null)
+    return `Deleted ${plural(result.deleted.length, "file")}${result.skipped.length ? `, skipped ${result.skipped.length}` : ""}.`
+  })
+  const skip = (seconds: number) => { if (audio.current?.src) audio.current.currentTime = Math.max(0, audio.current.currentTime + seconds) }
+  const go = (href: string) => () => { window.location.href = href }
 
-  return <div className="recordings-shell"><header className="topbar"><div className="brand"><span className="brand-mark">VC</span><div><span className="brand-kicker">Call audio</span><h1>Recordings</h1><p>{status || (query.isPending ? "Loading recordings" : isSetter ? `${recordings.length} saved recording${recordings.length === 1 ? "" : "s"} from your calls` : `${recordings.length} saved recording${recordings.length === 1 ? "" : "s"}`)}</p></div></div></header>{query.error ? <div className="error-box">{query.error.message}</div> : null}
-    <section className="recordings-layout"><aside className="recordings-filters"><label className="field"><span>Search</span><input type="search" placeholder="Business, phone, note" autoComplete="off" value={filters.search} onChange={(event) => update("search", event.target.value)} /></label><label className="field"><span>Outcome</span><select value={filters.outcome} onChange={(event) => update("outcome", event.target.value)}><option value="">All outcomes</option>{outcomes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="field"><span>Sheet</span><select value={filters.sheet} onChange={(event) => update("sheet", event.target.value)}><option value="">All sheets</option>{sheets.map((sheet) => <option key={sheet}>{sheet}</option>)}</select></label><div className="date-grid"><label className="field"><span>From</span><input type="date" value={filters.from} onChange={(event) => update("from", event.target.value)} /></label><label className="field"><span>To</span><input type="date" value={filters.to} onChange={(event) => update("to", event.target.value)} /></label></div><label className="field"><span>Source</span><select value={filters.source} onChange={(event) => update("source", event.target.value)}><option value="">All recordings</option><option value="log">Linked to logs</option><option value="upload">Unlinked uploads</option><option value="missing">Missing files</option></select></label>{canManageQa ? <label className="field"><span>Review</span><select value={filters.review} onChange={(event) => update("review", event.target.value)}><option value="">All review states</option><option value="unreviewed">Unreviewed</option><option value="reviewed">Reviewed</option><option value="good_call">Good call</option><option value="needs_coaching">Needs coaching</option><option value="bad_audio">Bad audio</option></select></label> : null}<label className="field"><span>Transcript</span><select value={filters.transcript} onChange={(event) => update("transcript", event.target.value)}><option value="">All transcript states</option><option value="done">Transcribed</option><option value="queued">Queued</option><option value="processing">Transcribing</option><option value="deferred">Waiting (daily limit)</option><option value="failed">Failed</option><option value="pending_log">Waiting for call log</option></select></label><button className="secondary-btn" type="button" onClick={() => { setFilters(emptyFilters); setSelectedId("") }}>Clear filters</button></aside>
-      <section className="recordings-main"><section className="recordings-kpis"><div className="stat-tile"><span>Visible</span><strong>{filtered.length}</strong></div><div className="stat-tile"><span>Linked calls</span><strong>{filtered.filter((item) => item.source === "log").length}</strong></div><div className="stat-tile"><span>Total size</span><strong>{formatBytes(filtered.reduce((sum, item) => sum + (Number(item.sizeBytes) || 0), 0))}</strong></div><div className="stat-tile"><span>Missing</span><strong>{filtered.filter((item) => !item.exists).length}</strong></div><div className="stat-tile"><span>Transcribed</span><strong>{filtered.filter((item) => item.transcription.status === "done").length}</strong></div></section>{isOwner ? <section className="recordings-cleanup-bar"><div><span>Cleanup selection</span><strong>{selectedCleanup.length} selected / {formatBytes(selectedCleanup.reduce((sum, item) => sum + (Number(item.sizeBytes) || 0), 0))}</strong></div><div className="cleanup-actions"><button className="ghost-btn" type="button" disabled={!filtered.length} onClick={() => setCleanupIds(new Set(filtered.filter((item) => item.exists).map((item) => item.id)))}>Select Visible</button><button className="ghost-btn" type="button" disabled={!cleanupIds.size} onClick={() => setCleanupIds(new Set())}>Clear Selection</button><button className="danger-btn" type="button" disabled={!cleanupIds.size} onClick={() => void deleteSelected()}>Delete Selected</button><button className="ghost-btn" type="button" onClick={() => void previewCleanup()}>Review Due Audio</button><button className="danger-btn" type="button" disabled={!cleanupReport?.count} onClick={() => void runCleanup()}>Delete Reported Audio</button></div><p className="settings-status">{retentionStatus}</p></section> : null}<div className="recordings-list">{query.isPending ? <div className="recordings-empty"><strong>Loading recordings</strong><span>Checking authorized call audio and transcripts.</span></div> : filtered.length ? filtered.map((recording) => <div className={`recording-card${recording.id === activeId ? " active" : ""}${recording.exists ? "" : " missing"}${cleanupIds.has(recording.id) ? " selected-cleanup" : ""}`} key={recording.id} tabIndex={0} role="button" onClick={() => chooseRecording(recording)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); chooseRecording(recording) } }}><div className="recording-card-head">{isOwner ? <input className="recording-cleanup-check" type="checkbox" checked={cleanupIds.has(recording.id)} disabled={!recording.exists} title="Select for cleanup" onClick={(event) => event.stopPropagation()} onChange={(event) => toggleCleanup(recording.id, event.target.checked)} /> : null}<strong>{recording.businessName || "Recording"}</strong><span>{recording.exists ? recording.reviewStatus || transcriptBadge(recording) || recording.outcomeLabel || "Recording" : "Missing file"}</span></div><small>{[formatDateTime(recording.createdAt), recording.sheetName || "Unlinked", decisionMakerLabel(recording), formatBytes(recording.sizeBytes), transcriptBadge(recording)].filter((item) => item && item !== "-").join(" · ")}</small><p>{recording.notes || "No notes attached."}</p></div>) : <div className="recordings-empty"><strong>No recordings {isSetter ? "yet" : "found"}</strong><span>{isSetter ? "Your authorized call recordings and transcripts will appear here after a saved call includes audio." : "Recorded calls will appear here after a call is saved with an attached audio file."}</span></div>}</div></section>
-      <aside className="recording-player-panel"><div className="history-head"><span>Selected recording</span><strong>{selected ? [selected.businessName || "Recording", decisionMakerLabel(selected) !== "-" ? decisionMakerLabel(selected) : ""].filter(Boolean).join(" · ") : "Select a recording"}</strong></div><dl className="history-meta player-meta"><div><dt>Outcome</dt><dd>{selected?.outcomeLabel || "-"}</dd></div><div><dt>Time</dt><dd>{selected ? formatDateTime(selected.createdAt) : "-"}</dd></div><div><dt>Size</dt><dd>{selected ? formatBytes(selected.sizeBytes) : "-"}</dd></div></dl><audio key={selected?.audioUrl || "none"} ref={audioRef} className="recording-audio" controls={audioAvailable} preload="metadata" src={audioAvailable ? selected?.audioUrl : undefined} /><div className="player-controls">{[-10, -5, 5, 10].map((seconds) => <button key={seconds} className="secondary-btn" type="button" disabled={!audioAvailable} onClick={() => skipAudio(seconds)}>{seconds > 0 ? "+" : ""}{seconds}s</button>)}</div><div className="player-actions"><button className="ghost-btn" type="button" disabled={!audioAvailable} onClick={() => selected && window.open(`/api/recording-audio?recordingId=${encodeURIComponent(selected.id)}`, "_blank", "noopener")}>Open Audio</button>{canManageQa ? <button className="ghost-btn" type="button" disabled={!selected?.leadId} onClick={() => { if (selected?.leadId) window.location.href = `/leads?leadId=${encodeURIComponent(selected.leadId)}` }}>Open Lead</button> : null}<button className="ghost-btn" type="button" disabled={!selected?.leadId} onClick={() => { if (selected?.leadId) window.location.href = `/?leadId=${encodeURIComponent(selected.leadId)}&phone=${encodeURIComponent(selected.phone || "")}&autocall=1` }}>Call Lead</button></div><div className="transcript-box"><div className="history-head"><span>Transcript</span><strong>{selected ? transcriptBadge(selected) : "Not queued"}</strong></div><div className="player-actions transcript-actions">{canManageQa ? <><button className="ghost-btn" type="button" disabled={!selected?.exists || transcriptMutation.isPending} onClick={() => void queueTranscript()}>Transcribe Now</button><button className="ghost-btn" type="button" disabled={!selected?.exists || !["failed", "pending_log"].includes(transcript.status || "") || transcriptMutation.isPending} onClick={() => void queueTranscript()}>Retry</button></> : null}<button className="ghost-btn" type="button" disabled={!transcript.hasTranscript} onClick={() => { if (transcript.id) window.location.href = `/api/transcript-download?id=${encodeURIComponent(transcript.id)}&format=txt` }}>TXT</button><button className="ghost-btn" type="button" disabled={!transcript.hasTranscript} onClick={() => { if (transcript.id) window.location.href = `/api/transcript-download?id=${encodeURIComponent(transcript.id)}&format=json` }}>JSON</button></div><p className="transcript-meta">{selected ? [transcript.provider && transcript.model ? `${transcript.provider} / ${transcript.model}` : "", transcript.updatedAt ? `Updated ${formatDateTime(transcript.updatedAt)}` : "", transcript.error ? `Error: ${transcript.error}` : ""].filter(Boolean).join(" · ") || "No transcript job exists yet." : "Select a recording to inspect its transcript state."}</p><pre className="transcript-text">{transcript.transcriptText || (transcript.status === "done" ? "Transcript file exists, but no preview text was saved." : "No transcript loaded.")}</pre></div>{canManageQa ? <><div className="player-notes"><span>Audio retention</span><p>{selected ? [retention?.status || "temporary", retention?.deleteAfter ? `due ${formatDateTime(retention.deleteAfter)}` : "", retention?.reason || ""].filter(Boolean).join(" · ") || "Metadata will appear after a saved recording is linked to its call." : "Select a recording to inspect retention."}</p><button className="secondary-btn" type="button" disabled={!selected?.exists || retention?.status === "kept" || retention?.status === "deleted"} onClick={() => void keepAudio()}>Keep Audio</button></div><div className="recording-review-box"><label className="field"><span>Review status</span><select value={shownReviewStatus} disabled={!selected} onChange={(event) => { setSelectedId(activeId); setReviewStatus(event.target.value) }}><option value="">Unreviewed</option><option value="reviewed">Reviewed</option><option value="good_call">Good call</option><option value="needs_coaching">Needs coaching</option><option value="bad_audio">Bad audio</option></select></label><label className="field"><span>Review notes</span><textarea rows={3} placeholder="Coaching notes, audio issues, useful moments" value={shownReviewNotes} disabled={!selected} onChange={(event) => { setSelectedId(activeId); setReviewNotes(event.target.value) }} /></label><button className="secondary-btn" type="button" disabled={!selected || reviewMutation.isPending} onClick={() => void saveReview()}>Save Review</button></div></> : null}<div className="player-notes"><span>Notes</span><p>{selected?.notes || "Select a recording to inspect its call notes and playback."}</p></div></aside>
-    </section></div>
+  return <div className="page">
+    <PageHead eyebrow="Call audio" title="Recordings" sub={status || (query.isPending ? "Loading recordings" : `${plural(recordings.length, "saved recording")}${isSetter ? " from your calls" : ""}`)} />
+    {query.error ? <div className="error">{query.error.message}</div> : null}
+    <section className="split">
+      <aside className="panel">
+        <Field label="Search"><input type="search" placeholder="Business, phone, note" value={filters.search} onChange={(event) => set("search")(event.target.value)} /></Field>
+        <Select label="Outcome" all="All outcomes" value={filters.outcome} onChange={set("outcome")} options={optionsFrom(recordings, (row) => [row.outcome, row.outcomeLabel])} />
+        <Select label="Sheet" all="All sheets" value={filters.sheet} onChange={set("sheet")} options={optionsFrom(recordings, (row) => [row.sheetName, row.sheetName])} />
+        <div className="row two"><Field label="From"><input type="date" value={filters.from} onChange={(event) => set("from")(event.target.value)} /></Field><Field label="To"><input type="date" value={filters.to} onChange={(event) => set("to")(event.target.value)} /></Field></div>
+        <Select label="Source" all="All recordings" value={filters.source} onChange={set("source")} options={[["log", "Linked to logs"], ["upload", "Unlinked uploads"], ["missing", "Missing files"]]} />
+        {canQa ? <Select label="Review" all="All review states" value={filters.review} onChange={set("review")} options={[["unreviewed", "Unreviewed"], ...REVIEW]} /> : null}
+        <Select label="Transcript" all="All transcript states" value={filters.transcript} onChange={set("transcript")} options={TRANSCRIPT} />
+        <button className="btn" type="button" onClick={() => { reset(); setSelectedId("") }}>Clear filters</button>
+      </aside>
+      <section className="panel stack">
+        <Stats items={[["Visible", rows.length], ["Linked calls", rows.filter((row) => row.source === "log").length], ["Total size", totalSize(rows)], ["Missing", rows.filter((row) => !row.exists).length], ["Transcribed", rows.filter((row) => row.transcription.status === "done").length]]} />
+        {isOwner ? <div className="card">
+          <span className="eyebrow">Cleanup selection</span><strong>{marked.length} selected / {totalSize(marked)}</strong>
+          <div className="row">
+            <button className="btn small" type="button" disabled={!rows.length} onClick={() => setChecked(new Set(rows.filter((row) => row.exists).map((row) => row.id)))}>Select visible</button>
+            <button className="btn small" type="button" disabled={!checked.size} onClick={() => setChecked(new Set())}>Clear selection</button>
+            <button className="btn small danger" type="button" disabled={!marked.length || busy} onClick={deleteMarked}>Delete selected</button>
+            <button className="btn small" type="button" disabled={busy} onClick={checkDue}>Review due audio</button>
+            <button className="btn small danger" type="button" disabled={!due?.count || busy} onClick={deleteDue}>Delete reported audio</button>
+          </div>
+        </div> : null}
+        <div className="list">{rows.length ? rows.map((row) => <article key={row.id} className={`card pick${row.id === selected?.id ? " selected" : ""}`} tabIndex={0} onClick={() => setSelectedId(row.id)} onKeyDown={(event) => { if (event.key === "Enter") setSelectedId(row.id) }}>
+          <div className="row">
+            {isOwner ? <input type="checkbox" className="check" checked={checked.has(row.id)} disabled={!row.exists} title="Select for cleanup" onClick={(event) => event.stopPropagation()} onChange={(event) => setChecked((current) => { const next = new Set(current); if (event.target.checked) next.add(row.id); else next.delete(row.id); return next })} /> : null}
+            <strong>{row.businessName || "Recording"}</strong><span className="muted push">{row.exists ? label(REVIEW, row.reviewStatus) || transcriptLabel(row) : "Missing file"}</span>
+          </div>
+          <span className="muted">{[dateTime(row.createdAt), row.sheetName || "Unlinked", personLabel(row), bytes(row.sizeBytes), transcriptLabel(row)].filter((item) => item !== "-").join(" · ")}</span>
+          <p>{row.notes || "No notes attached."}</p>
+        </article>) : <p className="empty">{query.isPending ? "Loading recordings." : isSetter ? "No recordings yet. They appear here after a saved call includes audio." : "No recordings match these filters."}</p>}</div>
+      </section>
+      <aside className="panel">
+        <div><span className="eyebrow">Selected recording</span><h2>{selected ? [selected.businessName || "Recording", personLabel(selected)].filter((item) => item !== "-").join(" · ") : "Select a recording"}</h2></div>
+        <dl className="meta"><div><dt>Outcome</dt><dd>{selected?.outcomeLabel || "-"}</dd></div><div><dt>Time</dt><dd>{dateTime(selected?.createdAt)}</dd></div><div><dt>Size</dt><dd>{selected ? bytes(selected.sizeBytes) : "-"}</dd></div></dl>
+        <audio key={selected?.audioUrl || "none"} ref={audio} controls={playable} preload="metadata" src={playable ? selected?.audioUrl : undefined} />
+        <div className="row two">{[-10, -5, 5, 10].map((seconds) => <button key={seconds} className="btn small" type="button" disabled={!playable} onClick={() => skip(seconds)}>{seconds > 0 ? "+" : ""}{seconds}s</button>)}</div>
+        <div className="row two">
+          <a className="btn small" aria-disabled={!playable} href={selected ? `/api/recording-audio?recordingId=${encodeURIComponent(selected.id)}` : undefined} target="_blank" rel="noopener">Open audio</a>
+          {canQa ? <button className="btn small" type="button" disabled={!selected?.leadId} onClick={go(`/leads?leadId=${encodeURIComponent(selected?.leadId || "")}`)}>Open lead</button> : null}
+          <button className="btn small" type="button" disabled={!selected?.leadId} onClick={go(`/?leadId=${encodeURIComponent(selected?.leadId || "")}&phone=${encodeURIComponent(selected?.phone || "")}&autocall=1`)}>Call lead</button>
+        </div>
+        <div className="card">
+          <span className="eyebrow">Transcript · {selected ? transcriptLabel(selected) : "Not queued"}</span>
+          <div className="row">
+            {canQa ? <button className="btn small" type="button" disabled={!selected?.exists || busy} onClick={() => run(async () => { await post("/api/transcription-job", { recordingId: selected!.id, force: true }); return "Transcription queued." })}>{transcript?.status === "failed" ? "Retry" : "Transcribe now"}</button> : null}
+            {(["txt", "json"] as const).map((format) => <a key={format} className="btn small" aria-disabled={!transcript?.hasTranscript} href={`/api/transcript-download?id=${encodeURIComponent(transcript?.id || "")}&format=${format}`}>{format.toUpperCase()}</a>)}
+          </div>
+          <span className="muted">{transcript ? [transcript.provider && `${transcript.provider} / ${transcript.model}`, transcript.updatedAt && `Updated ${dateTime(transcript.updatedAt)}`, transcript.error && `Error: ${transcript.error}`].filter(Boolean).join(" · ") || "No transcript job exists yet." : "Select a recording to see its transcript."}</span>
+          <pre className="transcript">{transcript?.transcriptText || (transcript?.status === "done" ? "Transcript exists, but no preview text was saved." : "No transcript loaded.")}</pre>
+        </div>
+        {canQa && selected ? <div className="card">
+          <span className="eyebrow">Audio retention</span>
+          <p>{[selected.retention.status || "temporary", selected.retention.deleteAfter && `due ${dateTime(selected.retention.deleteAfter)}`, selected.retention.reason].filter(Boolean).join(" · ")}</p>
+          <button className="btn small" type="button" disabled={!selected.exists || ["kept", "deleted"].includes(selected.retention.status) || busy} onClick={() => run(async () => { await post("/api/recording-retention-keep", { recordingId: selected.id }); return "Audio retention set to keep." })}>Keep audio</button>
+        </div> : null}
+        {canQa && selected ? <div className="card">
+          <Select label="Review status" all="Unreviewed" value={review.status} onChange={(value) => setDraft({ ...review, status: value })} options={REVIEW} />
+          <Field label="Review notes"><textarea rows={3} placeholder="Coaching notes, audio issues, useful moments" value={review.notes} onChange={(event) => setDraft({ ...review, notes: event.target.value })} /></Field>
+          <button className="btn small" type="button" disabled={busy} onClick={() => run(async () => { await post("/api/recording-review", { recordingKey: selected.id, reviewStatus: review.status, reviewNotes: review.notes.trim() }); return "Recording review saved." })}>Save review</button>
+        </div> : null}
+        <div><span className="eyebrow">Notes</span><p>{selected?.notes || "Select a recording to see its call notes."}</p></div>
+      </aside>
+    </section>
+  </div>
 }

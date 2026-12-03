@@ -12,8 +12,9 @@ import {
 } from "./campaigns";
 import { recordingRow } from "./recordings";
 import { queueTranscriptionJob } from "./transcription";
+import type { CallLog, DecisionMaker } from "../../shared/api";
 
-export function logPayload(row: WorkflowRow) {
+export function logPayload(row: WorkflowRow): CallLog {
   return {
     id: text(row.id),
     createdAt: text(row.created_at),
@@ -26,7 +27,7 @@ export function logPayload(row: WorkflowRow) {
     phone: text(row.phone),
     decisionMakerName: text(row.decision_maker_name),
     decisionMakerRole: text(row.decision_maker_role),
-    decisionMakers: jsonArray(row.decision_makers_json),
+    decisionMakers: jsonArray(row.decision_makers_json) as DecisionMaker[],
     website: text(row.website),
     googleRating: text(row.google_rating),
     googleMapsUrl: text(row.google_maps_url),

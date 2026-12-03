@@ -1,337 +1,107 @@
-import { useMemo, useState, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Check, KeyRound, LockKeyhole, Pencil, Plus, Search, X } from "lucide-react"
-import { Dialog } from "@base-ui/react/dialog"
 
+import { Field, Modal, PageHead, Select, Table, type Column } from "@/components/kit"
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest, type Role, type SessionUser } from "@/lib/api"
+import { useFilters } from "@/lib/filters"
 
-type User = Omit<SessionUser, "capabilities"> & {
-  supervisorUserId?: string
-}
+type User = Omit<SessionUser, "capabilities"> & { supervisorUserId?: string }
+type Draft = { username: string; displayName: string; role: Role; status: "active" | "disabled"; supervisorUserId: string; email: string }
+type Shown = { password: string; user: Pick<User, "displayName" | "username">; reset: boolean }
 
-type UsersResponse = {
-  users?: User[]
-  managers?: User[]
-  manageableRoles?: Role[]
-}
-
-type UserResponse = {
-  ok: boolean
-  user: User
-  oneTimePassword?: string
-}
-
-type UserDraft = {
-  username: string
-  displayName: string
-  role: Role
-  status: "active" | "disabled"
-  supervisorUserId: string
-  email: string
-}
-
-const roles: Role[] = ["owner", "director", "manager", "setter"]
-const blankDraft: UserDraft = {
-  username: "",
-  displayName: "",
-  role: "setter",
-  status: "active",
-  supervisorUserId: "",
-  email: "",
-}
-
-function roleLabel(value: string) {
-  return value ? value[0].toUpperCase() + value.slice(1) : ""
-}
-
-function initials(user: Pick<User, "displayName" | "username">) {
-  return String(user.displayName || user.username || "User")
-    .trim().split(/\s+/).filter(Boolean).slice(0, 3).map((part) => part[0]).join("").toUpperCase()
-}
-
-function accountPayload(user: User, overrides: Partial<UserDraft> = {}) {
-  return {
-    action: "update",
-    id: user.id,
-    username: user.username,
-    displayName: user.displayName,
-    role: user.role,
-    status: user.status,
-    email: user.email,
-    supervisorUserId: user.supervisorUserId || "",
-    ...overrides,
-  }
-}
+const ROLES: Role[] = ["owner", "director", "manager", "setter"]
+const BLANK: Draft = { username: "", displayName: "", role: "setter", status: "active", supervisorUserId: "", email: "" }
+const title = (value: string) => value ? value[0].toUpperCase() + value.slice(1) : ""
+const nameOf = (user: Pick<User, "displayName" | "username"> & { email?: string }) => user.displayName || user.username || user.email || "External identity"
+const save = (body: object) => apiRequest<{ user: User; oneTimePassword?: string }>("/api/users", { method: "POST", body: JSON.stringify(body) })
 
 export function UsersPage() {
   const actor = useCurrentUser().data!
-  const usersQuery = useQuery({
-    queryKey: ["users"],
-    queryFn: () => apiRequest<UsersResponse>("/api/users"),
-  })
-  const [search, setSearch] = useState("")
-  const [roleFilter, setRoleFilter] = useState("")
-  const [statusFilter, setStatusFilter] = useState("")
+  const query = useQuery({ queryKey: ["users"], queryFn: () => apiRequest<{ users: User[]; managers?: User[]; manageableRoles?: Role[] }>("/api/users") })
+  const [filters, set] = useFilters({ search: "", role: "", status: "" })
+  const [editing, setEditing] = useState<User | "new" | null>(null)
+  const [draft, setDraft] = useState(BLANK)
+  const [shown, setShown] = useState<Shown | null>(null)
   const [error, setError] = useState("")
-  const [dialogOpen, setDialogOpen] = useState(false)
-  const [editing, setEditing] = useState<User | null>(null)
-  const [draft, setDraft] = useState<UserDraft>(blankDraft)
-  const [dialogError, setDialogError] = useState("")
-  const [submitting, setSubmitting] = useState(false)
-  const [pendingAction, setPendingAction] = useState("")
-  const [password, setPassword] = useState("")
-  const [passwordUser, setPasswordUser] = useState<User | null>(null)
-  const [passwordMode, setPasswordMode] = useState<"create" | "reset">("create")
-  const [passwordOpen, setPasswordOpen] = useState(false)
-  const [copyLabel, setCopyLabel] = useState("Copy password")
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState("")
+  const users = query.data?.users || []
+  const managers = query.data?.managers || []
+  const edit = editing === "new" ? null : editing
 
-  const users = usersQuery.data?.users || []
-  const managers = usersQuery.data?.managers || []
-  const directors = users.filter((user) => user.role === "director" && user.status === "active")
-
-  function supervisorName(user: User) {
-    if (!user.supervisorUserId) return user.role === "manager" ? "Owner (direct)" : "—"
-    const supervisor = [...users, ...managers].find((candidate) => candidate.id === user.supervisorUserId)
-    return supervisor?.displayName || supervisor?.username || "Assigned supervisor"
+  const supervisor = (user: User) => {
+    if (!user.supervisorUserId) return user.role === "manager" ? "Owner (direct)" : "-"
+    const found = [...users, ...managers].find((row) => row.id === user.supervisorUserId)
+    return found ? nameOf(found) : "Assigned supervisor"
   }
+  const supervisors = draft.role === "manager" ? [["", "Owner (direct)"] as const, ...users.filter((row) => row.role === "director" && row.status === "active").map((row) => [row.id, nameOf(row)] as const)]
+    : draft.role === "setter" && actor.role !== "manager" ? [["", "Choose a manager"] as const, ...managers.map((row) => [row.id, nameOf(row)] as const)] : []
+  const term = filters.search.trim().toLowerCase()
+  const rows = users.filter((user) => (!term || [user.displayName, user.username, user.email, user.role, supervisor(user)].join(" ").toLowerCase().includes(term))
+    && (!filters.role || user.role === filters.role) && (!filters.status || user.status === filters.status))
+  const createRoles = query.data?.manageableRoles?.length ? query.data.manageableRoles : actor.role === "owner" ? ROLES.slice(1) : ["setter" as Role]
 
-  const filteredUsers = useMemo(() => {
-    const query = search.trim().toLowerCase()
-    return users.filter((user) => {
-      const haystack = [user.displayName, user.username, user.email, user.role, supervisorName(user)].join(" ").toLowerCase()
-      return (!query || haystack.includes(query))
-        && (!roleFilter || user.role === roleFilter)
-        && (!statusFilter || user.status === statusFilter)
-    })
-    // supervisorName only reads current query data.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [users, managers, search, roleFilter, statusFilter])
-
-  function supervisorOptions(role: Role) {
-    if (role === "manager") {
-      return [
-        { value: "", label: "Owner (direct)" },
-        ...directors.map((user) => ({ value: user.id, label: user.displayName || user.username })),
-      ]
-    }
-    if (role === "setter") {
-      if (actor.role === "manager") return [{ value: actor.id, label: "Manager (you)" }]
-      return managers.map((user) => ({ value: user.id, label: user.displayName || user.username }))
-    }
-    return []
+  // Runs a request, keeping errors visible and the button disabled meanwhile.
+  async function run(action: () => Promise<void>) {
+    setBusy(true); setError("")
+    try { await action(); await query.refetch() } catch (failure) { setError(failure instanceof Error ? failure.message : "Request failed.") } finally { setBusy(false) }
   }
+  const update = (user: User, changes: Partial<Draft>) => save({ action: "update", id: user.id, username: user.username, displayName: user.displayName, role: user.role, status: user.status, email: user.email, supervisorUserId: user.supervisorUserId || "", ...changes })
+  const open = (user: User | "new") => { setError(""); setDraft(user === "new" ? BLANK : { username: user.username, displayName: user.displayName, role: user.role, status: user.status, supervisorUserId: user.supervisorUserId || "", email: user.email || "" }); setEditing(user) }
+  const submit = (event: FormEvent) => { event.preventDefault(); void run(async () => {
+    if (edit) await update(edit, draft)
+    else { const result = await save({ action: "create", ...draft, status: undefined }); setShown({ password: result.oneTimePassword || "", user: result.user || draft, reset: false }) }
+    setEditing(null)
+  }) }
+  const reset = (user: User) => window.confirm(`Reset password for ${nameOf(user)}? The current password will stop working.`) && run(async () => { const result = await save({ action: "reset", id: user.id }); setShown({ password: result.oneTimePassword || "", user, reset: true }) })
+  const toggle = (user: User) => (user.status !== "active" || window.confirm(`Disable ${nameOf(user)}? They will lose access immediately.`)) && run(async () => { await update(user, { status: user.status === "active" ? "disabled" : "active" }) })
+  const copy = () => navigator.clipboard.writeText(shown?.password || "").then(() => setCopied("Copied"), () => setCopied("Copy unavailable"))
 
-  function updateDraft<K extends keyof UserDraft>(key: K, value: UserDraft[K]) {
-    setDraft((current) => ({ ...current, [key]: value }))
-  }
+  const columns: Column<User>[] = [
+    ["User", (user) => <><strong>{nameOf(user)}</strong> <span className="muted">{user.username ? `@${user.username}` : "External identity"}</span></>],
+    ["Role", (user) => title(user.role)],
+    ["Reports to", supervisor],
+    ["Test label", (user) => user.email || "-"],
+    ["Status", (user) => <span className={`chip ${user.status}`}>{title(user.status)}</span>],
+    ["Actions", (user) => <div className="row">
+      <button className="btn small" type="button" disabled={!user.username} onClick={() => open(user)}>Edit</button>
+      <button className="btn small" type="button" disabled={!user.username || busy} onClick={() => reset(user)}>Reset password</button>
+      <button className="btn small" type="button" disabled={!user.username || busy} onClick={() => toggle(user)}>{user.status === "active" ? "Disable" : "Enable"}</button>
+    </div>],
+  ]
 
-  function openUserDialog(user: User | null = null) {
-    setEditing(user)
-    setDialogError("")
-    setDraft(user ? {
-      username: user.username || "",
-      displayName: user.displayName || "",
-      role: user.role,
-      status: user.status,
-      supervisorUserId: user.supervisorUserId || "",
-      email: user.email || "",
-    } : blankDraft)
-    setDialogOpen(true)
-  }
+  return <div className="page">
+    <PageHead eyebrow="Team hierarchy" title="Internal accounts" sub={query.isPending ? "Loading accounts" : rows.length === users.length ? `${users.length} users` : `${rows.length} of ${users.length} users`}>
+      <button className="btn primary" type="button" onClick={() => open("new")}>Add user</button>
+    </PageHead>
+    {error && !editing ? <div className="error" role="alert">{error}</div> : null}
+    {query.error ? <div className="error">{query.error.message}</div> : null}
+    <section className="panel stack">
+      <div className="row"><Field label="Search"><input type="search" placeholder="Name, username, role" value={filters.search} onChange={(event) => set("search")(event.target.value)} /></Field>
+        <Select label="Role" all="All roles" value={filters.role} onChange={set("role")} options={ROLES.map((role) => [role, title(role)] as const)} />
+        <Select label="Status" all="All statuses" value={filters.status} onChange={set("status")} options={[["active", "Active"], ["disabled", "Disabled"]]} /></div>
+      <Table columns={columns} rows={rows} empty={query.isPending ? "Loading accounts." : "No users match these filters."} />
+    </section>
 
-  function showPassword(nextPassword: string, user: User, mode: "create" | "reset") {
-    setPassword(nextPassword)
-    setPasswordUser(user)
-    setPasswordMode(mode)
-    setCopyLabel("Copy password")
-    setPasswordOpen(true)
-  }
+    <Modal open={Boolean(editing)} onClose={() => setEditing(null)} title={edit ? "Edit user" : "Add user"} sub={edit ? "Update account access and reporting." : "Create an internal account. The password is generated by the server and shown once."}>
+      <form className="grid2" onSubmit={submit}>
+        <Field label="Username"><input required autoComplete="off" autoCapitalize="none" placeholder="setter4" value={draft.username} onChange={(event) => setDraft({ ...draft, username: event.target.value })} /></Field>
+        <Field label="Display name"><input autoComplete="off" placeholder="VoiceCake Setter 4" value={draft.displayName} onChange={(event) => setDraft({ ...draft, displayName: event.target.value })} /></Field>
+        <Field label="Role"><select value={draft.role} disabled={Boolean(edit && (actor.role !== "owner" || edit.role === "owner"))} onChange={(event) => setDraft({ ...draft, role: event.target.value as Role, supervisorUserId: "" })}>{(edit ? ROLES : createRoles).map((role) => <option key={role} value={role}>{title(role)}</option>)}</select></Field>
+        {edit ? <Select label="Status" value={draft.status} onChange={(value) => setDraft({ ...draft, status: value as Draft["status"] })} options={[["active", "Active"], ["disabled", "Disabled"]]} /> : null}
+        {supervisors.length ? <Field label="Reports to"><select required={draft.role === "setter"} value={draft.supervisorUserId} onChange={(event) => setDraft({ ...draft, supervisorUserId: event.target.value })}>{supervisors.map(([value, text]) => <option key={value || "direct"} value={value}>{text}</option>)}</select></Field> : null}
+        <Field label="Test label (optional)"><input autoComplete="off" placeholder="setter4@voicecake.test" value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} /></Field>
+        {error ? <p className="error wide" role="alert">{error}</p> : null}
+        <div className="row wide"><button className="btn push" type="button" onClick={() => setEditing(null)}>Cancel</button><button className="btn primary" type="submit" disabled={busy}>{busy ? "Saving..." : edit ? "Save changes" : "Create user"}</button></div>
+      </form>
+    </Modal>
 
-  async function reloadUsers() {
-    await usersQuery.refetch()
-  }
-
-  async function updateUser(user: User, overrides: Partial<UserDraft>) {
-    await apiRequest<UserResponse>("/api/users", {
-      method: "POST",
-      body: JSON.stringify(accountPayload(user, overrides)),
-    })
-    await reloadUsers()
-  }
-
-  async function submitUser(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setDialogError("")
-    setSubmitting(true)
-    try {
-      if (editing) {
-        await apiRequest<UserResponse>("/api/users", {
-          method: "POST",
-          body: JSON.stringify(accountPayload(editing, draft)),
-        })
-        setDialogOpen(false)
-        await reloadUsers()
-      } else {
-        const response = await apiRequest<UserResponse>("/api/users", {
-          method: "POST",
-          body: JSON.stringify({ action: "create", ...draft, status: undefined }),
-        })
-        setDialogOpen(false)
-        await reloadUsers()
-        showPassword(response.oneTimePassword || "", response.user || draft as User, "create")
-      }
-    } catch (requestError) {
-      setDialogError(requestError instanceof Error ? requestError.message : "Unable to save user.")
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  async function resetPassword(user: User) {
-    if (!window.confirm(`Reset password for ${user.displayName || user.username}? The current password will stop working.`)) return
-    setError("")
-    setPendingAction(`reset:${user.id}`)
-    try {
-      const response = await apiRequest<UserResponse>("/api/users", {
-        method: "POST",
-        body: JSON.stringify({ action: "reset", id: user.id }),
-      })
-      showPassword(response.oneTimePassword || "", response.user || user, "reset")
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Unable to reset password.")
-    } finally {
-      setPendingAction("")
-    }
-  }
-
-  async function toggleStatus(user: User, checked: boolean) {
-    const status = checked ? "active" : "disabled"
-    if (status === "disabled" && !window.confirm(`Disable ${user.displayName || user.username}? They will lose access immediately.`)) return
-    setError("")
-    setPendingAction(`status:${user.id}`)
-    try {
-      await updateUser(user, { status })
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Unable to update user.")
-    } finally {
-      setPendingAction("")
-    }
-  }
-
-  async function copyPassword() {
-    try {
-      await navigator.clipboard.writeText(password)
-      setCopyLabel("Copied")
-    } catch {
-      setCopyLabel("Copy unavailable")
-    }
-  }
-
-  const createRoles = usersQuery.data?.manageableRoles?.length
-    ? usersQuery.data.manageableRoles
-    : (actor.role === "owner" ? ["director", "manager", "setter"] as Role[] : ["setter"] as Role[])
-  const dialogRoles = editing ? roles : createRoles
-  const supervisorChoices = supervisorOptions(draft.role)
-  const loadingError = usersQuery.error instanceof Error ? usersQuery.error.message : ""
-  const statusText = usersQuery.isPending
-    ? "Loading accounts…"
-    : filteredUsers.length === users.length
-      ? `${users.length} user${users.length === 1 ? "" : "s"}`
-      : `${filteredUsers.length} of ${users.length} users`
-
-  return (
-    <div className="vc-users-shell">
-      <header className="topbar vc-users-topbar">
-        <div className="brand">
-          <div><span className="brand-kicker">Team hierarchy</span><h1>Internal accounts</h1><p>Manage access and reporting lines across your team.</p></div>
-        </div>
-        <div className="top-actions"><a className="ghost-link" href="http://127.0.0.1:8765/">Open Console</a></div>
-      </header>
-
-      <section className="vc-users-card vc-users-management">
-        <div className="vc-users-toolbar">
-          <label className="vc-users-search">
-            <span className="vc-sr-only">Search users</span><Search aria-hidden="true" />
-            <input type="search" autoComplete="off" placeholder="Search users" value={search} onChange={(event) => setSearch(event.target.value)} />
-          </label>
-          <label className="vc-filter-control"><span className="vc-sr-only">Filter by role</span>
-            <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}>
-              <option value="">Role</option>{roles.map((role) => <option key={role} value={role}>{roleLabel(role)}</option>)}
-            </select>
-          </label>
-          <label className="vc-filter-control"><span className="vc-sr-only">Filter by status</span>
-            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-              <option value="">Status</option><option value="active">Active</option><option value="disabled">Disabled</option>
-            </select>
-          </label>
-          <button className="primary-btn vc-users-add" type="button" onClick={() => openUserDialog()}><Plus aria-hidden="true" />Add user</button>
-        </div>
-        {error || loadingError ? <p className="vc-form-error" role="alert">{error || loadingError}</p> : null}
-        <div className="vc-users-table-wrap">
-          <table className="vc-users-table">
-            <thead><tr><th scope="col">User</th><th className="vc-col-username" scope="col">Username</th><th scope="col">Role</th><th className="vc-col-reports" scope="col">Reports to</th><th className="vc-col-label" scope="col">Test label</th><th scope="col">Status</th><th scope="col"><span className="vc-sr-only">Actions</span></th></tr></thead>
-            <tbody>{filteredUsers.map((user) => {
-              const legacy = !user.username
-              const name = user.displayName || user.email || user.username || "External identity"
-              return (
-                <tr key={user.id || user.email}>
-                  <td><div className="vc-user-identity"><span className="vc-user-avatar">{initials(user)}</span><div><strong>{name}</strong><span className="vc-user-meta">{user.username ? `@${user.username}` : "External identity"}</span></div></div></td>
-                  <td className="vc-col-username">{legacy ? "Unavailable" : user.username}</td>
-                  <td>{roleLabel(user.role)}</td>
-                  <td className="vc-col-reports">{supervisorName(user)}</td>
-                  <td className="vc-col-label">{user.email || "—"}</td>
-                  <td><span className={`vc-status-chip ${user.status}`}>{roleLabel(user.status)}</span></td>
-                  <td><div className="vc-user-actions">
-                    <button className="vc-user-action" type="button" aria-label={`Edit ${name}`} title={`Edit ${name}`} disabled={legacy} onClick={() => openUserDialog(user)}><Pencil /></button>
-                    <button className="vc-user-action" type="button" aria-label={`Reset password for ${name}`} title={`Reset password for ${name}`} disabled={legacy || pendingAction === `reset:${user.id}`} onClick={() => resetPassword(user)}><KeyRound /></button>
-                    <label className="vc-user-switch"><input type="checkbox" checked={user.status === "active"} disabled={legacy || pendingAction === `status:${user.id}`} aria-label={`${user.status === "active" ? "Disable" : "Enable"} ${name}`} onChange={(event) => toggleStatus(user, event.target.checked)} /><span /></label>
-                  </div></td>
-                </tr>
-              )
-            })}</tbody>
-          </table>
-          {!usersQuery.isPending && !filteredUsers.length ? <div className="vc-users-empty"><strong>No users found</strong><span>Adjust search or filters.</span></div> : null}
-        </div>
-        <div className="vc-users-footer"><p className="vc-users-status" aria-live="polite">{statusText}</p></div>
+    <Modal open={Boolean(shown)} onClose={() => { setShown(null); setCopied("") }} title={shown?.reset ? "Password reset" : "User created"} sub={`${shown ? nameOf(shown.user) : ""} can sign in with this one-time password. It is shown once, so store it before closing.`}>
+      <section>
+        <Field label="One-time password"><div className="row"><code className="mono">{shown?.password}</code><button className="btn small" type="button" onClick={() => void copy()}>{copied || "Copy password"}</button></div></Field>
+        <button className="btn primary" type="button" onClick={() => setShown(null)}>Done</button>
       </section>
-
-      <Dialog.Root open={dialogOpen} onOpenChange={setDialogOpen}>
-        <Dialog.Portal>
-          <Dialog.Backdrop className="vc-dialog-overlay" />
-          <Dialog.Popup className="vc-users-dialog" aria-describedby="userDialogDescription">
-            <form className="vc-dialog-form" onSubmit={submitUser}>
-              <header className="vc-dialog-head"><div><Dialog.Title>{editing ? "Edit user" : "Add user"}</Dialog.Title><Dialog.Description id="userDialogDescription">{editing ? "Update account access and reporting." : "Create an internal account and assign access."}</Dialog.Description></div><Dialog.Close className="vc-dialog-close" type="button" aria-label="Close dialog"><X /></Dialog.Close></header>
-              <div className="vc-dialog-fields">
-                <label className="field"><span>Username</span><input value={draft.username} onChange={(event) => updateDraft("username", event.target.value)} autoComplete="off" autoCapitalize="none" placeholder="setter4" required /></label>
-                <label className="field"><span>Display name</span><input value={draft.displayName} onChange={(event) => updateDraft("displayName", event.target.value)} autoComplete="off" placeholder="VoiceCake Setter 4" /></label>
-                <label className="field"><span>Role</span><select value={draft.role} disabled={Boolean(editing && !(actor.role === "owner" && editing.role !== "owner"))} onChange={(event) => setDraft((current) => ({ ...current, role: event.target.value as Role, supervisorUserId: "" }))}>{dialogRoles.map((role) => <option key={role} value={role}>{roleLabel(role)}</option>)}</select></label>
-                {editing ? <label className="field"><span>Status</span><select value={draft.status} onChange={(event) => updateDraft("status", event.target.value as UserDraft["status"])}><option value="active">Active</option><option value="disabled">Disabled</option></select></label> : null}
-                {supervisorChoices.length && !(actor.role === "manager" && draft.role === "setter") ? <label className="field"><span>Reports to</span><select value={draft.supervisorUserId} required={draft.role === "setter"} onChange={(event) => updateDraft("supervisorUserId", event.target.value)}>{supervisorChoices.map((option) => <option key={option.value || "direct"} value={option.value}>{option.label}</option>)}</select></label> : null}
-                <label className="field vc-dialog-wide"><span>Test label <em>Optional</em></span><input value={draft.email} onChange={(event) => updateDraft("email", event.target.value)} autoComplete="off" placeholder="setter4@voicecake.test" /></label>
-              </div>
-              <div className="vc-dialog-note"><LockKeyhole aria-hidden="true" />Password is generated server-side and shown once.</div>
-              {dialogError ? <p className="vc-form-error" role="alert">{dialogError}</p> : null}
-              <footer className="vc-dialog-actions"><button className="secondary-btn" type="button" onClick={() => setDialogOpen(false)}>Cancel</button><button className="primary-btn" type="submit" disabled={submitting}>{submitting ? "Saving…" : editing ? "Save changes" : "Create user"}</button></footer>
-            </form>
-          </Dialog.Popup>
-        </Dialog.Portal>
-      </Dialog.Root>
-
-      <Dialog.Root open={passwordOpen} onOpenChange={(open) => { setPasswordOpen(open); if (!open) setPassword("") }}>
-        <Dialog.Portal>
-          <Dialog.Backdrop className="vc-dialog-overlay" />
-          <Dialog.Popup className="vc-users-dialog vc-password-dialog" aria-describedby="passwordDialogDescription">
-            <section className="vc-dialog-form">
-              <header className="vc-dialog-head"><div className="vc-password-title"><span aria-hidden="true"><Check /></span><div><Dialog.Title>{passwordMode === "reset" ? "Password reset" : "User created"}</Dialog.Title><Dialog.Description id="passwordDialogDescription">{passwordMode === "reset" ? `${passwordUser?.displayName || passwordUser?.username}'s new password is ready.` : `${passwordUser?.displayName || passwordUser?.username} can now sign in with this one-time password.`}</Dialog.Description></div></div><Dialog.Close className="vc-dialog-close" type="button" aria-label="Close dialog"><X /></Dialog.Close></header>
-              {passwordUser ? <div className="vc-password-account"><span className="vc-user-avatar">{initials(passwordUser)}</span><div><strong>{passwordUser.displayName || passwordUser.username}</strong><span>@{passwordUser.username}</span></div><span className="vc-role-chip">{roleLabel(passwordUser.role)}</span></div> : null}
-              <div className="vc-password-block"><span>One-time password</span><div><code>{password}</code><button className="secondary-btn" type="button" onClick={copyPassword}>{copyLabel}</button></div></div>
-              <div className="vc-dialog-note"><LockKeyhole aria-hidden="true" />This password is shown once. Store it securely before closing.</div>
-              <footer className="vc-dialog-actions"><button className="primary-btn" type="button" onClick={() => setPasswordOpen(false)}>Done</button></footer>
-            </section>
-          </Dialog.Popup>
-        </Dialog.Portal>
-      </Dialog.Root>
-    </div>
-  )
+    </Modal>
+  </div>
 }

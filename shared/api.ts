@@ -40,3 +40,34 @@ export type Recording = {
   reviewNotes: string
   transcription: Transcription
 }
+
+export type CallLog = {
+  id: string
+  createdAt: string
+  leadId: string
+  sheetName: string
+  rowNumber: number
+  businessName: string
+  category: string
+  address: string
+  phone: string
+  decisionMakerName: string
+  decisionMakerRole: string
+  decisionMakers: DecisionMaker[]
+  website: string
+  googleRating: string
+  googleMapsUrl: string
+  outcome: string
+  outcomeLabel: string
+  notes: string
+  callbackAt: string
+  callbackTimezone: string
+  meetingAt: string
+  durationSec: number
+  campaignId: string
+  setterUserId: string
+  recordingId: string
+  recordingFile: string
+  qaStatus: string
+  qaNotes: string
+}
