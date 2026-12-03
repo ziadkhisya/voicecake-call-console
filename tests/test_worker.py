@@ -415,7 +415,7 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
     status, kpis, _, _, _ = client.request("GET", "/api/kpis", cookie=manager_cookie)
     expected_total_calls = initial_total_calls + (600 if include_load else 3)
     expect(status == 200 and kpis["summary"]["totalCalls"] == expected_total_calls, "manager daily KPI aggregate failed")
-    for path in ("/api/export/console", "/api/export/leads.csv", "/api/export/logs.csv", "/api/export/updated.xlsx"):
+    for path in ("/api/export/leads.csv", "/api/export/logs.csv"):
         status, _, headers, raw, _ = client.request("GET", path, cookie=manager_cookie)
         expect(status == 200 and raw.startswith(b'"') and any(name.lower() == "content-disposition" for name, _ in headers), f"manager export failed: {path}")
     upload_body = b"disposable-fake-audio"

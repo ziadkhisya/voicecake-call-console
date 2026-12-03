@@ -1,14 +1,8 @@
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { LineChart } from "echarts/charts"
-import { GridComponent, TooltipComponent } from "echarts/components"
-import * as echarts from "echarts/core"
-import { CanvasRenderer } from "echarts/renderers"
 
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
-
-echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
 
 type OptionRow = { id?: string; name: string; count?: number; selectedCount?: number }
 type Filters = { from: string; to: string; period: string; campaignId: string; setterUserId: string; sheet: string; category: string; phoneType: string }
@@ -39,30 +33,22 @@ function number(value?: number) {
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: numeric >= 10 ? 0 : 1 }).format(numeric)
 }
 
+const SERIES = [["Response", "responseRate", "#2f7558"], ["Pitch", "pitchRate", "#b2873d"], ["Booking", "bookingRateFromPitched", "#a85243"]] as const
+
 function TrendChart({ points }: { points: TrendPoint[] }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!ref.current || !points.length) return
-    const chart = echarts.init(ref.current)
-    chart.setOption({
-      animation: false,
-      color: ["#2f7558", "#b2873d", "#a85243"],
-      grid: { left: 42, right: 18, top: 28, bottom: 38 },
-      tooltip: { trigger: "axis" },
-      legend: { show: false },
-      xAxis: { type: "category", data: points.map((point) => point.label), axisLabel: { color: "#716d62", hideOverlap: true }, axisLine: { lineStyle: { color: "#c8c0ad" } } },
-      yAxis: { type: "value", min: 0, max: 100, axisLabel: { color: "#716d62", formatter: "{value}%" }, splitLine: { lineStyle: { color: "rgba(113,109,98,.18)" } } },
-      series: [
-        { name: "Response", type: "line", smooth: false, symbolSize: 7, data: points.map((point) => point.responseRate || 0) },
-        { name: "Pitch", type: "line", smooth: false, symbolSize: 7, data: points.map((point) => point.pitchRate || 0) },
-        { name: "Booking", type: "line", smooth: false, symbolSize: 7, data: points.map((point) => point.bookingRateFromPitched || 0) },
-      ],
-    })
-    const resize = () => chart.resize()
-    window.addEventListener("resize", resize)
-    return () => { window.removeEventListener("resize", resize); chart.dispose() }
-  }, [points])
-  return points.length ? <div ref={ref} className="kpi-echart" role="img" aria-label="KPI trend chart" /> : <div className="kpi-empty">No calls match this period yet.</div>
+  if (!points.length) return <div className="kpi-empty">No calls match this period yet.</div>
+  const [w, h, left, top, bottom] = [800, 320, 42, 28, 38]
+  const x = (i: number) => left + (points.length > 1 ? (i * (w - left - 18)) / (points.length - 1) : (w - left - 18) / 2)
+  const y = (v: number) => top + (1 - Math.min(100, Math.max(0, v)) / 100) * (h - top - bottom)
+  const every = Math.ceil(points.length / 10)
+  return <svg className="kpi-chart" viewBox={`0 0 ${w} ${h}`} role="img" aria-label="KPI trend chart">
+    {[0, 25, 50, 75, 100].map((tick) => <g key={tick}><line x1={left} x2={w - 18} y1={y(tick)} y2={y(tick)} stroke="rgba(113,109,98,.18)" /><text x={left - 8} y={y(tick) + 4} textAnchor="end">{tick}%</text></g>)}
+    {points.map((point, i) => i % every ? null : <text key={i} x={x(i)} y={h - 14} textAnchor="middle">{point.label}</text>)}
+    {SERIES.map(([name, key, color]) => <g key={key} stroke={color} fill={color}>
+      <polyline fill="none" strokeWidth={2} points={points.map((point, i) => `${x(i)},${y(Number(point[key]) || 0)}`).join(" ")} />
+      {points.map((point, i) => <circle key={i} cx={x(i)} cy={y(Number(point[key]) || 0)} r={3.5}><title>{`${point.label} · ${name} ${number(Number(point[key]) || 0)}%`}</title></circle>)}
+    </g>)}
+  </svg>
 }
 
 function SelectOptions({ rows = [], placeholder }: { rows?: OptionRow[]; placeholder: string }) {

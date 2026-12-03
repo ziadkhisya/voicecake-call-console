@@ -12,9 +12,6 @@ import type { SheetsStatus } from "./types"
 export function ConsoleTools() {
   const user = useCurrentUser().data!
   const [params, setParams] = useSearchParams()
-  const [exportType, setExportType] = useState("performance")
-  const [exportFormat, setExportFormat] = useState("xlsx")
-  const [exportRange, setExportRange] = useState("today")
   const [sheetBusy, setSheetBusy] = useState(false)
   const [sheetMessage, setSheetMessage] = useState("")
   const [kpiSheetId, setKpiSheetId] = useState("")
@@ -90,10 +87,10 @@ export function ConsoleTools() {
         <SheetPopup side="left">
           <SheetHeader>
             <SheetTitle>{params.get("tool") === "sync" ? "Sync" : "Export"}</SheetTitle>
-            <SheetDescription>{params.get("tool") === "sync" ? "Manage Google Sheets connections and run syncs." : "Download Console data for the selected period."}</SheetDescription>
+            <SheetDescription>{params.get("tool") === "sync" ? "Manage Google Sheets connections and run syncs." : "Every saved call log you can see, as a CSV file."}</SheetDescription>
           </SheetHeader>
           <SheetPanel className="console-tool-panel">
-            {params.get("tool") === "sync" ? <>{syncPanel("kpi", "Performance sheet", kpiSheets.data)}{syncPanel("transcript", "Transcript sheet", transcriptSheets.data)}{sheetMessage ? <p className="console-sync-message" role="status">{sheetMessage}</p> : null}</> : <form className="console-export-form" method="get" action="/api/export/console"><label className="field"><span>Data</span><select name="type" value={exportType} onChange={(event) => { setExportType(event.target.value); if (event.target.value === "everything" && exportFormat === "csv") setExportFormat("xlsx") }}><option value="performance">Performance</option><option value="logs">Logs</option><option value="transcriptions">Transcriptions</option><option value="analysis_pack">Call analysis pack</option><option value="everything">Everything</option></select></label><label className="field"><span>Format</span><select name="format" value={exportFormat} onChange={(event) => setExportFormat(event.target.value)}><option value="xlsx">Excel</option>{exportType !== "everything" ? <option value="csv">CSV</option> : null}<option value="json">JSON</option></select></label><label className="field"><span>Period</span><select name="range" value={exportRange} onChange={(event) => setExportRange(event.target.value)}><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="this_week">This week</option><option value="last_week">Last week</option><option value="all_time">All time</option><option value="custom">Custom</option></select></label>{exportRange === "custom" ? <div className="console-export-dates"><label className="field"><span>From</span><input name="from" type="date" required /></label><label className="field"><span>To</span><input name="to" type="date" required /></label></div> : null}<button className="primary-btn" type="submit">Download</button></form>}
+            {params.get("tool") === "sync" ? <>{syncPanel("kpi", "Performance sheet", kpiSheets.data)}{syncPanel("transcript", "Transcript sheet", transcriptSheets.data)}{sheetMessage ? <p className="console-sync-message" role="status">{sheetMessage}</p> : null}</> : <div className="console-export-form"><a className="primary-btn" href="/api/export/logs.csv" download>Download CSV</a></div>}
           </SheetPanel>
         </SheetPopup>
       </Sheet>

@@ -129,10 +129,8 @@ const ROUTES: Record<string, Route> = {
   "POST /api/log-review": [STAFF, ({ request, env, user }) => handleLogReview(request, env, user)],
   "GET /api/kpi-options": [ANY_ROLE, ({ env, user }) => kpiOptions(env, user)],
   "GET /api/kpis": [ANY_ROLE, ({ env, user, url }) => kpis(env, user, url)],
-  "GET /api/export/console": [STAFF, readExport],
   "GET /api/export/leads.csv": [STAFF, readExport],
   "GET /api/export/logs.csv": [STAFF, readExport],
-  "GET /api/export/updated.xlsx": [STAFF, readExport],
 
   "GET /api/recordings": [ANY_ROLE, ({ env, user, url }) => handleRecordings(env, user, url.searchParams.get("reconcile") === "true")],
   "POST /api/recordings": [ANY_ROLE, ({ request, env, user }) => handleRecordingUpload(request, env, user)],

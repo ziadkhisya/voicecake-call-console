@@ -469,7 +469,6 @@ export function LeadsPage() {
           <button className="secondary-btn" type="button" onClick={() => setImportOpen(true)}>Import List</button>
           <button className="danger-btn" type="button" disabled={!sheetName} onClick={deleteList}>Delete List</button>
           <button className="ghost-btn" type="button" onClick={() => window.open(`/api/export/leads.csv${sheetName ? `?sheet=${encodeURIComponent(sheetName)}` : ""}`, "_blank", "noopener,noreferrer")}>Export CSV</button>
-          <button className="ghost-btn" type="button" onClick={() => window.open("/api/export/updated.xlsx", "_blank", "noopener,noreferrer")}>Export XLSX</button>
         </div>
       </header>
 
