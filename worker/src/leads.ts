@@ -1,7 +1,7 @@
 import { Env, SessionUser, WorkflowRow } from "./types";
 import { audit, count, forbidden, jsonArray, jsonObject, jsonResponse, nullableNumber, rawJsonResponse, readJson, text } from "./util";
 import { accessibleCampaign, visibleCampaignIds } from "./campaigns";
-import { leadStatePayload, logsPayload } from "./calls";
+import { leadStatePayload } from "./calls";
 
 export function statusPayload(row: WorkflowRow | null) {
   if (!row) return {};
@@ -102,7 +102,8 @@ export async function handleFollowup(request: Request, env: Env, user: SessionUs
     text(lead.decision_maker_role), text(lead.decision_makers_json) || "[]", text(payload.callbackAt), text(payload.callbackTimezone),
     text(payload.meetingAt), text(payload.notes), now, payload.updateNotes ? 1 : 0).run();
   const status = await env.DB.prepare("SELECT * FROM lead_status WHERE lead_id = ?").bind(leadId).first<WorkflowRow>();
-  return jsonResponse({ ok: true, lead: { ...leadPayload(lead), ...statusPayload(status) }, state: await logsPayload(env, user) });
+  // Only the changed lead's state; clients refetch /api/logs for the full list.
+  return jsonResponse({ ok: true, lead: { ...leadPayload(lead), ...statusPayload(status) }, state: { leadState: { [leadId]: statusPayload(status) } } });
 }
 
 // ---------------------------------------------------------------- lead pool

@@ -121,7 +121,8 @@ export async function campaignDetail(env: Env, user: SessionUser, campaignId: st
   if (!campaign) return user.role === "setter" ? forbidden() : jsonResponse({ error: "Campaign was not found.", code: "not_found" }, 404);
   const detail = campaignPayload(campaign, await campaignProgress(env, campaign));
   const leads = (await campaignLeadRows(env, campaignId)).map(leadPayload);
-  return jsonResponse({ campaign: detail, leads, leadState: Object.fromEntries(leads.map((lead) => [lead.id, lead])) });
+  // Each lead already carries its status fields; no second per-lead copy is sent.
+  return jsonResponse({ campaign: detail, leads });
 }
 
 const MAX_CAMPAIGN_CANDIDATES = 20_000;

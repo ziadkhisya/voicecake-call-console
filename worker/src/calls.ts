@@ -180,10 +180,11 @@ export async function handleLogCreate(request: Request, env: Env, user: SessionU
   const log = await env.DB.prepare("SELECT * FROM call_logs WHERE id = ?").bind(id).first<WorkflowRow>();
   const campaign = await accessibleCampaign(env, user, campaignId);
   const progress = campaign ? await campaignProgress(env, campaign) : {};
-  const scoped = await logsPayload(env, user);
   const queued = transcriptionJobId ? await queueTranscriptionJob(env, transcriptionJobId) : true;
   const linkedLog = recording ? { ...(log as WorkflowRow), recording_id: recordingId } : log as WorkflowRow;
-  return jsonResponse({ ok: queued, log: logPayload(linkedLog), lead: { ...leadPayload(lead), ...statusPayload(status) }, state: scoped,
+  return jsonResponse({ ok: queued, log: logPayload(linkedLog), lead: { ...leadPayload(lead), ...statusPayload(status) },
+    // Only the changed lead's state; clients refetch /api/logs for the full list.
+    state: { leadState: { [leadId]: statusPayload(status) } },
     campaignProgress: progress, kpiDelta: { calls: 1, ...stats }, nextWork: null,
     transcription: transcriptionJobId ? { id: transcriptionJobId, status: queued ? "queued" : "deferred" } : null });
 }
