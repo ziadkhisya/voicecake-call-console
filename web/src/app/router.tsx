@@ -1,18 +1,15 @@
-import { lazy } from "react"
 import { Navigate, Route, BrowserRouter, Routes } from "react-router-dom"
 
 import { AppShell } from "@/components/product/app-shell"
 import { LoginPage } from "@/features/auth/login-page"
 import { ProtectedRoute, RequireRole } from "@/features/auth/auth"
+import { CampaignsPage } from "@/features/campaigns/campaigns-page"
 import { ConsolePage } from "@/features/console/console-page"
-
-// Pages other than the Console download only when first opened.
-const CampaignsPage = lazy(() => import("@/features/campaigns/campaigns-page").then((m) => ({ default: m.CampaignsPage })))
-const KpisPage = lazy(() => import("@/features/kpis/kpis-page").then((m) => ({ default: m.KpisPage })))
-const LeadsPage = lazy(() => import("@/features/leads/leads-page").then((m) => ({ default: m.LeadsPage })))
-const LogsPage = lazy(() => import("@/features/logs/logs-page").then((m) => ({ default: m.LogsPage })))
-const RecordingsPage = lazy(() => import("@/features/recordings/recordings-page").then((m) => ({ default: m.RecordingsPage })))
-const UsersPage = lazy(() => import("@/features/users/users-page").then((m) => ({ default: m.UsersPage })))
+import { LeadsPage } from "@/features/leads/leads-page"
+import { LogsPage } from "@/features/logs/logs-page"
+import { KpisPage } from "@/features/kpis/kpis-page"
+import { RecordingsPage } from "@/features/recordings/recordings-page"
+import { UsersPage } from "@/features/users/users-page"
 
 export function AppRouter() {
   return (

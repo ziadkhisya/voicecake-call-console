@@ -1,113 +1,324 @@
-import { useState, type FormEvent } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useMemo, useState, type FormEvent } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import type { ColumnDef } from "@tanstack/react-table"
 
-import { Checks, Field, PageHead, Stats, Table, type Column } from "@/components/kit"
+import { DataTable } from "@/components/product/data-patterns"
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
-import { personLabel, plural } from "@/lib/format"
-import { useRun } from "@/lib/hooks"
 
-type Count = { name: string; count: number }
-type Progress = Partial<Record<"uniqueCalled" | "remainingLeads" | "totalCalls" | "todayCalls" | "dailyTarget" | "todayRemaining" | "responses" | "callbacks" | "callbacksCompleted" | "booked", number>>
-type Campaign = { id: string; name: string; status: string; startDate: string; endDate: string; dailyTarget: number; totalTarget: number; selectedCount: number; assignedUserId?: string; progress?: Progress }
-type Lead = { id: string; businessName?: string; sheetName?: string; rowNumber?: number; category?: string; address?: string; phone?: string; phoneDial?: string; decisionMakerName?: string; decisionMakerRole?: string; decisionMakers?: { name?: string; role?: string }[]; lastOutcome?: string; lastOutcomeLabel?: string; attempts?: number; googleRating?: string | number; averageRating?: string | number }
-type Preview = { campaign: Campaign & { days: number }; availableCount: number; selectedCount: number; inLimit: boolean; shortfall: number; sample: Lead[] }
+const LEGACY_ORIGIN = ""
 
-const LEAD_TYPES = [["fresh", "Fresh"], ["callbacks", "Callbacks"], ["retry", "Retry/follow-up"], ["attempted", "Attempted"]] as const
-const day = (offset = 0) => { const date = new Date(); date.setDate(date.getDate() + offset); return date.toLocaleDateString("en-CA") }
-const blank = () => ({ name: "", managerUserId: "", startDate: day(), endDate: day(6), dailyTarget: "120", totalTarget: "", sheets: [] as string[], categories: [] as string[], phoneTypes: [] as string[], leadTypes: ["fresh", "callbacks", "retry"], minRating: "", minReviews: "", maxReviews: "", excludeClosed: true })
-const counted = (rows: Count[] = []) => rows.map((row) => [row.name, `${row.name} (${row.count})`] as const)
-const outcome = (lead: Lead) => lead.lastOutcomeLabel || lead.lastOutcome || "Fresh"
-const post = <T,>(path: string, body: object) => apiRequest<T>(path, { method: "POST", body: JSON.stringify(body) })
+type CountOption = { name: string; count: number }
+type CampaignOptions = {
+  sheets: CountOption[]
+  categories: CountOption[]
+  phoneTypes: CountOption[]
+  managers?: { id: string; displayName: string }[]
+}
+type Setter = { id: string; displayName?: string; email: string }
+type CampaignProgress = {
+  uniqueCalled?: number
+  remainingLeads?: number
+  totalCalls?: number
+  todayCalls?: number
+  dailyTarget?: number
+  todayRemaining?: number
+  responses?: number
+  callbacks?: number
+  callbacksCompleted?: number
+  booked?: number
+}
+type Campaign = {
+  id: string
+  name: string
+  status: string
+  startDate: string
+  endDate: string
+  dailyTarget: number
+  totalTarget: number
+  selectedCount: number
+  assignedUserId?: string
+  progress?: CampaignProgress
+}
+type CampaignsPayload = { campaigns: Campaign[]; activeCampaignId: string }
+type DecisionMaker = { name?: string; role?: string }
+type CampaignLead = {
+  id: string
+  businessName?: string
+  sheetName?: string
+  rowNumber?: number
+  category?: string
+  address?: string
+  phone?: string
+  phoneDial?: string
+  decisionMakerName?: string
+  decisionMakerRole?: string
+  decisionMakers?: DecisionMaker[]
+  lastOutcome?: string
+  lastOutcomeLabel?: string
+  attempts?: number
+  googleRating?: string | number
+  averageRating?: string | number
+}
+type CampaignDetailPayload = { campaign: Campaign; leads: CampaignLead[] }
+type CampaignPreview = {
+  campaign: Campaign & { days: number }
+  availableCount: number
+  selectedCount: number
+  inLimit: boolean
+  shortfall: number
+  sample: CampaignLead[]
+}
+type CampaignForm = {
+  name: string
+  managerUserId: string
+  startDate: string
+  endDate: string
+  dailyTarget: string
+  totalTarget: string
+  sheets: string[]
+  categories: string[]
+  phoneTypes: string[]
+  leadTypes: string[]
+  minRating: string
+  minReviews: string
+  maxReviews: string
+  excludeClosed: boolean
+}
+
+function localIso(date = new Date()) {
+  const pad = (value: number) => String(value).padStart(2, "0")
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+function addDays(value: string, days: number) {
+  const date = new Date(`${value}T00:00:00`)
+  date.setDate(date.getDate() + days)
+  return localIso(date)
+}
+
+function initialForm(): CampaignForm {
+  const today = localIso()
+  return {
+    name: "",
+    managerUserId: "",
+    startDate: today,
+    endDate: addDays(today, 6),
+    dailyTarget: "120",
+    totalTarget: "",
+    sheets: [],
+    categories: [],
+    phoneTypes: [],
+    leadTypes: ["fresh", "callbacks", "retry"],
+    minRating: "",
+    minReviews: "",
+    maxReviews: "",
+    excludeClosed: true,
+  }
+}
+
+function decisionMakerLabel(lead: CampaignLead) {
+  const decisionMakers = (lead.decisionMakers || []).filter((item) => item.name || item.role)
+  if (!decisionMakers.length && (lead.decisionMakerName || lead.decisionMakerRole)) {
+    decisionMakers.push({ name: lead.decisionMakerName, role: lead.decisionMakerRole })
+  }
+  if (!decisionMakers.length) return "-"
+  const shown = decisionMakers.slice(0, 2).map((item) => [item.name, item.role].filter(Boolean).join(" · "))
+  return shown.join("; ") + (decisionMakers.length > shown.length ? ` +${decisionMakers.length - shown.length} more` : "")
+}
+
+function outcomeLabel(lead: CampaignLead) {
+  return lead.lastOutcomeLabel || lead.lastOutcome || "Fresh"
+}
+
+function plural(count: number, one: string) {
+  return `${count} ${count === 1 ? one : `${one}s`}`
+}
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : "Request failed."
+}
+
+function Stat({ label, value, helper }: { label: string; value: string | number; helper?: string }) {
+  return <div><span>{label}</span><strong>{value}</strong>{helper ? <small>{helper}</small> : null}</div>
+}
+
+function ChoiceGrid({ group, items, selected, onToggle, className = "" }: {
+  group: string
+  items: CountOption[]
+  selected: string[]
+  onToggle: (value: string) => void
+  className?: string
+}) {
+  return <div className={`check-grid ${className}`.trim()}>{items.map((item) => <label key={item.name}><input type="checkbox" data-group={group} checked={selected.includes(item.name)} onChange={() => onToggle(item.name)} /><span>{item.name} ({item.count})</span></label>)}</div>
+}
 
 export function CampaignsPage() {
+  const queryClient = useQueryClient()
   const user = useCurrentUser().data!
   const canManage = Boolean(user.capabilities.manageCampaigns || user.role === "owner" || user.role === "manager")
-  const queryClient = useQueryClient()
-  const [form, setForm] = useState(blank)
-  const [pickedId, setPickedId] = useState("")
-  const [preview, setPreview] = useState<Preview | null>(null)
-  const campaigns = useQuery({ queryKey: ["campaigns"], queryFn: () => apiRequest<{ campaigns: Campaign[]; activeCampaignId: string }>("/api/campaigns") })
-  const options = useQuery({ queryKey: ["campaign-options"], queryFn: () => apiRequest<{ sheets: Count[]; categories: Count[]; phoneTypes: Count[]; managers?: { id: string; displayName: string }[] }>("/api/campaign-options"), enabled: canManage })
-  const setters = useQuery({ queryKey: ["campaign-setters"], queryFn: () => apiRequest<{ setters: { id: string; displayName?: string; email: string }[] }>("/api/campaign-setters"), enabled: canManage })
-  const list = campaigns.data?.campaigns || []
-  const selectedId = list.some((row) => row.id === pickedId) ? pickedId : campaigns.data?.activeCampaignId || list[0]?.id || ""
-  const detail = useQuery({ queryKey: ["campaign-leads", selectedId], queryFn: () => apiRequest<{ campaign: Campaign; leads: Lead[] }>(`/api/campaign-leads?campaignId=${encodeURIComponent(selectedId)}`), enabled: Boolean(selectedId) })
-  const { busy, error, run } = useRun(() => queryClient.invalidateQueries({ queryKey: ["campaigns"] }))
-  const selected = detail.data?.campaign || list.find((row) => row.id === selectedId)
-  const set = (changes: Partial<ReturnType<typeof blank>>) => setForm((current) => ({ ...current, ...changes }))
-  const input = (key: "name" | "dailyTarget" | "totalTarget" | "minRating" | "minReviews" | "maxReviews", label: string, props: object = {}) =>
-    <Field label={label}><input autoComplete="off" value={form[key]} onChange={(event) => set({ [key]: event.target.value })} {...props} /></Field>
+  const [form, setForm] = useState(initialForm)
+  const [selectedId, setSelectedId] = useState("")
+  const [preview, setPreview] = useState<CampaignPreview | null>(null)
+  const [actionError, setActionError] = useState("")
 
-  const payload = () => ({
-    name: form.name.trim(), managerUserId: form.managerUserId, startDate: form.startDate || day(), endDate: form.endDate || form.startDate || day(),
-    dailyTarget: Number(form.dailyTarget) || 0, totalTarget: Number(form.totalTarget) || 0,
-    filters: { sheets: form.sheets, categories: form.categories, phoneTypes: form.phoneTypes, leadTypes: form.leadTypes, excludeClosed: form.excludeClosed,
-      ...form.minRating && { minRating: form.minRating }, ...form.minReviews && { minReviews: form.minReviews }, ...form.maxReviews && { maxReviews: form.maxReviews } },
+  const campaigns = useQuery({ queryKey: ["campaigns"], queryFn: () => apiRequest<CampaignsPayload>("/api/campaigns") })
+  const options = useQuery({
+    queryKey: ["campaign-options"],
+    queryFn: () => apiRequest<CampaignOptions>("/api/campaign-options"),
+    enabled: canManage,
   })
-  const create = (event: FormEvent) => { event.preventDefault(); void run(async () => { const result = await post<{ campaign: Campaign }>("/api/campaigns", payload()); setPickedId(result.campaign.id); setPreview(null) }) }
-  const setStatus = (row: Campaign, status: string) => run(async () => { await post("/api/campaign-status", { id: row.id, status }); await queryClient.invalidateQueries({ queryKey: ["campaign-leads", row.id] }) })
-  const assign = (row: Campaign, setterUserId: string) => run(async () => { if (!setterUserId) throw new Error("Choose an active setter before assigning this campaign."); await post("/api/campaign-assignment", { campaignId: row.id, setterUserId }) })
+  const setters = useQuery({
+    queryKey: ["campaign-setters"],
+    queryFn: () => apiRequest<{ setters: Setter[] }>("/api/campaign-setters"),
+    enabled: canManage,
+  })
+  const detail = useQuery({
+    queryKey: ["campaign-leads", selectedId],
+    queryFn: () => apiRequest<CampaignDetailPayload>(`/api/campaign-leads?campaignId=${encodeURIComponent(selectedId)}`),
+    enabled: Boolean(selectedId),
+  })
 
-  const columns: Column<Lead>[] = [
-    ["Lead", (lead) => <><strong>{lead.businessName || "Unnamed lead"}</strong> <span className="muted">{[personLabel(lead), lead.category, lead.address].filter((item) => item && item !== "-").join(" / ")}</span></>],
-    ["Phone", (lead) => <span className="mono">{lead.phoneDial || lead.phone || "-"}</span>],
-    ["Sheet", (lead) => `${lead.sheetName || "-"} #${lead.rowNumber || "-"}`],
-    ["Status", (lead) => `${outcome(lead)} / ${plural(lead.attempts || 0, "attempt")}`],
-    ["Action", (lead) => <a className="btn small" href={`/?${new URLSearchParams({ campaignId: selectedId, leadId: lead.id, phone: lead.phoneDial || lead.phone || "" })}`}>Call</a>],
-  ]
-  const queryError = error || (campaigns.error || options.error || setters.error || detail.error)?.message
+  useEffect(() => {
+    const list = campaigns.data?.campaigns || []
+    if (!list.length) {
+      setSelectedId("")
+      return
+    }
+    if (!list.some((campaign) => campaign.id === selectedId)) {
+      setSelectedId(campaigns.data?.activeCampaignId || list[0].id)
+    }
+  }, [campaigns.data, selectedId])
 
-  return <div className="page">
-    <PageHead eyebrow="Call planning" title="Campaigns" sub={canManage ? `${plural(options.data?.sheets.length || 0, "sheet")} available for campaign building.` : "Your assigned active campaign queue."} />
-    {queryError ? <div className="error">{queryError}</div> : null}
-    <section className={canManage ? "split builder" : "split solo"}>
-      {canManage ? <aside className="panel"><form className="list" onSubmit={create}>
-        <div><span className="eyebrow">Builder</span><h2>New campaign</h2></div>
-        {input("name", "Name", { placeholder: "UK HVAC - Week 27" })}
-        {user.role !== "manager" ? <Field label="Manager"><select required={Boolean(options.data?.managers?.length)} value={form.managerUserId} onChange={(event) => set({ managerUserId: event.target.value })}><option value="">Choose manager</option>{options.data?.managers?.map((row) => <option key={row.id} value={row.id}>{row.displayName}</option>)}</select></Field> : null}
-        <div className="row two"><Field label="Start"><input type="date" value={form.startDate} onChange={(event) => set({ startDate: event.target.value, endDate: form.endDate < event.target.value ? event.target.value : form.endDate })} /></Field><Field label="End"><input type="date" value={form.endDate} onChange={(event) => set({ endDate: event.target.value })} /></Field></div>
-        <div className="row two">{input("dailyTarget", "Calls per day", { type: "number", min: 0, placeholder: "120" })}{input("totalTarget", "Total calls", { type: "number", min: 0, placeholder: "Auto" })}</div>
-        <Field label="Sheets (empty means all)"><Checks items={counted(options.data?.sheets)} selected={form.sheets} onChange={(sheets) => set({ sheets })} /></Field>
-        <Field label="Lead types"><Checks items={LEAD_TYPES} selected={form.leadTypes} onChange={(leadTypes) => set({ leadTypes })} /></Field>
-        <div className="row two">{input("minRating", "Min rating", { type: "number", min: 0, max: 5, step: 0.1, placeholder: "4.0" })}{input("minReviews", "Min reviews", { type: "number", min: 0, placeholder: "0" })}</div>
-        {input("maxReviews", "Max reviews", { type: "number", min: 0, placeholder: "50" })}
-        <Field label="Phone type (empty means any)">{options.data?.phoneTypes.length ? <Checks items={counted(options.data.phoneTypes)} selected={form.phoneTypes} onChange={(phoneTypes) => set({ phoneTypes })} /> : <small className="muted">No phone type labels in the leads yet.</small>}</Field>
-        <Field label="Category (empty means all)"><Checks items={counted(options.data?.categories)} selected={form.categories} onChange={(categories) => set({ categories })} /></Field>
-        <label className="row"><input type="checkbox" className="check" checked={form.excludeClosed} onChange={(event) => set({ excludeClosed: event.target.checked })} />Exclude booked, DNC, wrong numbers and closed leads</label>
-        <div className="row two"><button className="btn" type="button" disabled={busy} onClick={() => run(async () => setPreview(await post<Preview>("/api/campaign-preview", payload())))}>Preview pool</button><button className="btn primary" type="submit" disabled={busy}>Create campaign</button></div>
-      </form></aside> : null}
+  const previewMutation = useMutation({ mutationFn: (payload: object) => apiRequest<CampaignPreview>("/api/campaign-preview", { method: "POST", body: JSON.stringify(payload) }) })
+  const createMutation = useMutation({ mutationFn: (payload: object) => apiRequest<{ campaign: Campaign }>("/api/campaigns", { method: "POST", body: JSON.stringify(payload) }) })
+  const statusMutation = useMutation({ mutationFn: (payload: { id: string; status: string }) => apiRequest<CampaignDetailPayload>("/api/campaign-status", { method: "POST", body: JSON.stringify(payload) }) })
+  const assignmentMutation = useMutation({ mutationFn: (payload: { campaignId: string; setterUserId: string }) => apiRequest<CampaignDetailPayload>("/api/campaign-assignment", { method: "POST", body: JSON.stringify(payload) }) })
 
-      <section className="list">
-        {canManage ? <section className="panel stack">
-          <div><span className="eyebrow">Availability</span><h2>{preview?.campaign.name || "Preview the queue"}</h2></div>
-          <Stats items={[["Available", preview?.availableCount || 0, "Matches the filters"], ["Selected", preview?.selectedCount || 0, preview?.campaign.totalTarget ? `${preview.campaign.totalTarget} target calls` : "No total target"], ["Daily target", preview?.campaign.dailyTarget || 0, plural(preview?.campaign.days || 0, "day")], ["Limit check", preview ? preview.inLimit ? "Ready" : "Short" : "-", preview ? preview.inLimit ? "Lead pool covers the target." : `${preview.shortfall} more leads needed.` : "Run a preview"]]} />
-          {preview ? <div className="list">{preview.sample.length ? preview.sample.map((lead) => <div className="card" key={lead.id}><div className="row"><strong>{lead.businessName || "Unnamed lead"}</strong><span className="muted push">{outcome(lead)}</span></div><span className="muted">{[lead.sheetName, personLabel(lead), lead.category, lead.googleRating || lead.averageRating].filter((item) => item && item !== "-").join(" / ")}</span></div>) : <p className="empty">No leads match these filters.</p>}</div> : null}
-        </section> : null}
-        <section className="panel stack">
-          <div><span className="eyebrow">Selected campaign</span><h2>{selected?.name || "No campaign selected"}</h2></div>
-          {selected ? <Stats items={[["Selected", selected.selectedCount || 0, "Lead pool"], ["Called", selected.progress?.uniqueCalled || 0, "Unique leads"], ["Today", `${selected.progress?.todayCalls || 0}/${selected.progress?.dailyTarget || 0}`, `${selected.progress?.todayRemaining || 0} left`], ["Callbacks", selected.progress?.callbacks || 0, `${selected.progress?.callbacksCompleted || 0} completed`], ["Booked", selected.progress?.booked || 0, "Meetings"]]} /> : null}
-          <Table columns={columns} rows={(detail.data?.leads || []).slice(0, 500)} empty={detail.isFetching ? "Loading campaign queue." : selected ? "No leads were selected for this campaign." : "Select a campaign to see its queue."} />
-        </section>
+  function toggle(field: "sheets" | "categories" | "phoneTypes" | "leadTypes", value: string) {
+    setForm((current) => ({ ...current, [field]: current[field].includes(value) ? current[field].filter((item) => item !== value) : [...current[field], value] }))
+  }
+
+  function payload() {
+    const filters: Record<string, string | string[] | boolean> = {
+      sheets: form.sheets,
+      categories: form.categories,
+      phoneTypes: form.phoneTypes,
+      leadTypes: form.leadTypes,
+      excludeClosed: form.excludeClosed,
+    }
+    if (form.minRating) filters.minRating = form.minRating
+    if (form.minReviews) filters.minReviews = form.minReviews
+    if (form.maxReviews) filters.maxReviews = form.maxReviews
+    return {
+      name: form.name.trim(),
+      managerUserId: form.managerUserId,
+      startDate: form.startDate || localIso(),
+      endDate: form.endDate || form.startDate || localIso(),
+      dailyTarget: Number(form.dailyTarget) || 0,
+      totalTarget: Number(form.totalTarget) || 0,
+      filters,
+    }
+  }
+
+  async function runPreview() {
+    setActionError("")
+    try {
+      setPreview(await previewMutation.mutateAsync(payload()))
+    } catch (error) {
+      setActionError(errorMessage(error))
+    }
+  }
+
+  async function createCampaign(event: FormEvent) {
+    event.preventDefault()
+    setActionError("")
+    try {
+      const result = await createMutation.mutateAsync(payload())
+      setSelectedId(result.campaign.id)
+      setPreview(null)
+      await queryClient.invalidateQueries({ queryKey: ["campaigns"] })
+    } catch (error) {
+      setActionError(errorMessage(error))
+    }
+  }
+
+  async function updateStatus(id: string, status: string) {
+    setActionError("")
+    try {
+      await statusMutation.mutateAsync({ id, status })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["campaigns"] }),
+        queryClient.invalidateQueries({ queryKey: ["campaign-leads", id] }),
+      ])
+    } catch (error) {
+      setActionError(errorMessage(error))
+    }
+  }
+
+  async function updateAssignment(campaignId: string, setterUserId: string) {
+    setActionError("")
+    if (!setterUserId) {
+      setActionError("Choose an active setter before assigning this campaign.")
+      return
+    }
+    try {
+      await assignmentMutation.mutateAsync({ campaignId, setterUserId })
+      await queryClient.invalidateQueries({ queryKey: ["campaigns"] })
+    } catch (error) {
+      setActionError(errorMessage(error))
+    }
+  }
+
+  const selectedCampaign = detail.data?.campaign || campaigns.data?.campaigns.find((campaign) => campaign.id === selectedId)
+  const leads = detail.data?.leads || []
+  const columns = useMemo<ColumnDef<CampaignLead>[]>(() => [
+    { id: "lead", header: "Lead", cell: ({ row: { original: lead } }) => <><strong>{lead.businessName || "Unnamed lead"}</strong><code>{[decisionMakerLabel(lead) !== "-" ? decisionMakerLabel(lead) : "", lead.category, lead.address].filter(Boolean).join(" / ") || lead.id}</code></> },
+    { id: "phone", header: "Phone", cell: ({ row }) => <span className="mono-cell">{row.original.phoneDial || row.original.phone || "-"}</span> },
+    { id: "sheet", header: "Sheet", cell: ({ row }) => `${row.original.sheetName || "-"} #${row.original.rowNumber || "-"}` },
+    { id: "status", header: "Status", cell: ({ row }) => `${outcomeLabel(row.original)} / ${row.original.attempts || 0} attempts` },
+    { id: "action", header: "Action", cell: ({ row }) => {
+      const params = new URLSearchParams({ campaignId: selectedCampaign?.id || "", leadId: row.original.id, phone: row.original.phoneDial || row.original.phone || "" })
+      return <a className="campaign-table-link" href={`/?${params}`}>Call</a>
+    } },
+  ], [selectedCampaign?.id])
+
+  const queryError = campaigns.error || options.error || setters.error || detail.error
+  const displayError = actionError || (queryError ? errorMessage(queryError) : "")
+  const campaignList = campaigns.data?.campaigns || []
+  const optionData = options.data || { sheets: [], categories: [], phoneTypes: [], managers: [] }
+
+  return <div className="campaigns-shell">
+    <header className="topbar">
+      <div className="brand"><span className="brand-mark">VC</span><div><span className="brand-kicker">Call planning</span><h1>Campaigns</h1><p>{canManage ? `${optionData.sheets.length} sheets available for campaign building.` : "Your assigned active campaign queue."}</p></div></div>
+      <div className="top-actions"><a className="ghost-link" href="/">Open Console</a></div>
+    </header>
+
+    <section className={`campaigns-layout${canManage ? "" : " campaign-view-only"}`}>
+      {canManage ? <aside className="campaign-builder">
+        <form onSubmit={createCampaign}>
+          <div className="campaign-section-head"><span>Builder</span><strong>New campaign</strong></div>
+          <label className="field"><span>Name</span><input type="text" placeholder="UK HVAC - Week 27" autoComplete="off" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
+          {user.role !== "manager" ? <label className="field"><span>Manager</span><select value={form.managerUserId} required={Boolean(optionData.managers?.length)} onChange={(event) => setForm({ ...form, managerUserId: event.target.value })}><option value="">Choose manager</option>{optionData.managers?.map((manager) => <option key={manager.id} value={manager.id}>{manager.displayName}</option>)}</select></label> : null}
+          <div className="date-grid"><label className="field"><span>Start</span><input type="date" value={form.startDate} onChange={(event) => setForm((current) => ({ ...current, startDate: event.target.value, endDate: !current.endDate || current.endDate < event.target.value ? event.target.value : current.endDate }))} /></label><label className="field"><span>End</span><input type="date" value={form.endDate} onChange={(event) => setForm({ ...form, endDate: event.target.value })} /></label></div>
+          <div className="date-grid"><label className="field"><span>Calls per day</span><input type="number" min="0" step="1" placeholder="120" value={form.dailyTarget} onChange={(event) => setForm({ ...form, dailyTarget: event.target.value })} /></label><label className="field"><span>Total calls</span><input type="number" min="0" step="1" placeholder="Auto" value={form.totalTarget} onChange={(event) => setForm({ ...form, totalTarget: event.target.value })} /></label></div>
+          <div className="campaign-filter-block"><div className="campaign-filter-title"><span>Sheets</span><small>Empty means all sheets</small></div><ChoiceGrid group="sheets" items={optionData.sheets} selected={form.sheets} onToggle={(value) => toggle("sheets", value)} className="compact" /></div>
+          <div className="campaign-filter-block"><div className="campaign-filter-title"><span>Lead types</span><small>What can enter the queue</small></div><div className="check-grid">{[["fresh", "Fresh"], ["callbacks", "Callbacks"], ["retry", "Retry/follow-up"], ["attempted", "Attempted"]].map(([value, label]) => <label key={value}><input type="checkbox" checked={form.leadTypes.includes(value)} onChange={() => toggle("leadTypes", value)} />{label}</label>)}</div></div>
+          <div className="campaign-filter-block"><div className="campaign-filter-title"><span>Qualification</span><small>Optional limits</small></div><div className="date-grid"><label className="field"><span>Min rating</span><input type="number" min="0" max="5" step="0.1" placeholder="4.0" value={form.minRating} onChange={(event) => setForm({ ...form, minRating: event.target.value })} /></label><label className="field"><span>Min reviews</span><input type="number" min="0" step="1" placeholder="0" value={form.minReviews} onChange={(event) => setForm({ ...form, minReviews: event.target.value })} /></label></div><label className="field"><span>Max reviews</span><input type="number" min="0" step="1" placeholder="50" value={form.maxReviews} onChange={(event) => setForm({ ...form, maxReviews: event.target.value })} /></label></div>
+          <div className="campaign-filter-block"><div className="campaign-filter-title"><span>Phone type</span><small>Empty means any callable number</small></div>{optionData.phoneTypes.length ? <ChoiceGrid group="phoneTypes" items={optionData.phoneTypes} selected={form.phoneTypes} onToggle={(value) => toggle("phoneTypes", value)} /> : <div className="campaign-empty-note">No phone type labels found in the workbook yet.</div>}</div>
+          <div className="campaign-filter-block"><div className="campaign-filter-title"><span>Category</span><small>Empty means all categories</small></div><ChoiceGrid group="categories" items={optionData.categories} selected={form.categories} onToggle={(value) => toggle("categories", value)} className="tall" /></div>
+          <label className="toggle-row campaign-toggle"><input type="checkbox" checked={form.excludeClosed} onChange={(event) => setForm({ ...form, excludeClosed: event.target.checked })} /><span>Exclude booked, DNC, wrong numbers, and closed leads</span></label>
+          <div className="campaign-actions"><button className="secondary-btn" type="button" disabled={previewMutation.isPending} onClick={runPreview}>{previewMutation.isPending ? "Previewing…" : "Preview pool"}</button><button className="primary-btn" type="submit" disabled={createMutation.isPending}>{createMutation.isPending ? "Creating…" : "Create campaign"}</button></div>
+        </form>
+      </aside> : null}
+
+      <section className="campaign-workbench">
+        {displayError ? <div className="error-box">{displayError}</div> : null}
+        {canManage ? <section className="campaign-preview-card"><div className="campaign-section-head"><span>Availability</span><strong>{preview?.campaign.name || "Preview the queue"}</strong></div><div className="campaign-preview-grid"><Stat label="Available" value={preview?.availableCount || 0} helper="Matches the current filters" /><Stat label="Selected" value={preview?.selectedCount || 0} helper={preview ? preview.campaign.totalTarget ? `${preview.campaign.totalTarget} target calls` : "No hard total target" : "No target calculated yet"} /><Stat label="Daily target" value={preview?.campaign.dailyTarget || 0} helper={plural(preview?.campaign.days || 0, "day")} /><Stat label="Limit check" value={preview ? preview.inLimit ? "Ready" : "Short" : "-"} helper={preview ? preview.inLimit ? "Lead pool covers the target." : `${preview.shortfall} more leads needed.` : "Run a preview"} /></div><div className="campaign-sample-list">{preview && !preview.sample.length ? <div className="campaign-empty-note">No leads match these filters.</div> : null}{preview?.sample.map((lead) => <div className="campaign-sample-row" key={lead.id}><div><strong>{lead.businessName || "Unnamed lead"}</strong><span>{[lead.sheetName, decisionMakerLabel(lead) !== "-" ? decisionMakerLabel(lead) : "", lead.category, lead.googleRating || lead.averageRating].filter(Boolean).join(" / ")}</span></div><em>{outcomeLabel(lead)}</em></div>)}</div></section> : null}
+        <section className="campaign-leads-panel"><div className="campaign-section-head"><span>Selected campaign</span><strong>{selectedCampaign?.name || "No campaign selected"}</strong></div>{selectedCampaign ? <div className="campaign-detail-stats"><Stat label="Selected" value={selectedCampaign.selectedCount || 0} helper="Lead pool" /><Stat label="Called" value={selectedCampaign.progress?.uniqueCalled || 0} helper="Unique leads" /><Stat label="Today" value={`${selectedCampaign.progress?.todayCalls || 0}/${selectedCampaign.progress?.dailyTarget || 0}`} helper={`${selectedCampaign.progress?.todayRemaining || 0} left`} /><Stat label="Callbacks" value={selectedCampaign.progress?.callbacks || 0} helper={`${selectedCampaign.progress?.callbacksCompleted || 0} completed`} /><Stat label="Booked" value={selectedCampaign.progress?.booked || 0} helper="Meetings" /></div> : null}<div className="campaign-table-wrap"><DataTable className="campaign-table" columns={columns} data={leads.slice(0, 500)} emptyMessage={detail.isPending ? "Loading campaign queue." : selectedCampaign ? "No leads were selected for this campaign." : "Select a campaign to inspect its queue."} /></div></section>
       </section>
 
-      <aside className="panel">
-        <div><span className="eyebrow">History</span><h2>Campaigns</h2></div>
-        <div className="list">{list.length ? list.map((row) => { const progress = row.progress || {}; return <article key={row.id} className={`card${row.id === selectedId ? " selected" : ""}`}>
-          <div className="row"><strong>{row.name}</strong><span className="chip push">{row.status}</span></div>
-          <span className="muted">{row.startDate} to {row.endDate}</span>
-          <span className="muted">Today {progress.todayCalls || 0}/{progress.dailyTarget || 0} · Total {progress.totalCalls || 0} ({progress.remainingLeads || 0} leads left) · Responses {progress.responses || 0} · Booked {progress.booked || 0}</span>
-          <div className="row">
-            <button className="btn small" type="button" onClick={() => setPickedId(row.id)}>View</button>
-            <a className="btn small" href={`/?campaignId=${encodeURIComponent(row.id)}`}>Open in Console</a>
-            {canManage ? <>
-              <button className="btn small" type="button" disabled={busy} onClick={() => setStatus(row, row.status === "active" ? "paused" : "active")}>{row.status === "active" ? "Pause" : "Activate"}</button>
-              <button className="btn small" type="button" disabled={busy} onClick={() => setStatus(row, "completed")}>Complete</button>
-              {row.status === "active" ? <select aria-label={`Assign ${row.name} to setter`} value={row.assignedUserId || ""} onChange={(event) => assign(row, event.target.value)}><option value="">Assign setter</option>{setters.data?.setters.map((setter) => <option key={setter.id} value={setter.id}>{setter.displayName || setter.email}</option>)}</select> : null}
-            </> : null}
-          </div>
-        </article> }) : <p className="empty">{campaigns.isPending ? "Loading campaigns." : canManage ? "No campaigns yet. Build one, preview it, then create it." : "No active campaign is assigned. Ask a manager to assign your queue."}</p>}</div>
-      </aside>
+      <aside className="campaign-history-panel"><div className="campaign-section-head"><span>History</span><strong>Campaigns</strong></div><div className="campaign-card-list">{campaigns.isPending ? <div className="campaign-empty-note dark">Loading campaigns.</div> : null}{!campaigns.isPending && !campaignList.length ? <div className="campaign-empty-note dark">{canManage ? "No campaigns yet. Build one on the left, preview it, then create it." : "No active campaign is assigned. Ask a manager to assign your queue."}</div> : null}{campaignList.map((campaign) => { const progress = campaign.progress || {}; return <article className={`campaign-card${campaign.id === selectedId ? " active" : ""}`} key={campaign.id}><div className="campaign-card-head"><div><strong>{campaign.name}</strong><span>{campaign.startDate} to {campaign.endDate}</span></div><em>{campaign.status}</em></div><div className="campaign-card-stats"><Stat label="Today" value={`${progress.todayCalls || 0}/${progress.dailyTarget || 0}`} helper={`${progress.todayRemaining || 0} left`} /><Stat label="Total" value={progress.totalCalls || 0} helper={`${progress.remainingLeads || 0} leads left`} /><Stat label="Responses" value={progress.responses || 0} /><Stat label="Booked" value={progress.booked || 0} /></div><div className="campaign-card-actions"><button className="secondary-btn" type="button" onClick={() => setSelectedId(campaign.id)}>View</button><a className="campaign-open-link" href={`${LEGACY_ORIGIN}/?campaignId=${encodeURIComponent(campaign.id)}`}>Open in Console</a>{canManage ? <><button className="ghost-btn" type="button" disabled={statusMutation.isPending} onClick={() => updateStatus(campaign.id, campaign.status === "active" ? "paused" : "active")}>{campaign.status === "active" ? "Pause" : "Activate"}</button><button className="ghost-btn" type="button" disabled={statusMutation.isPending} onClick={() => updateStatus(campaign.id, "completed")}>Complete</button>{campaign.status === "active" ? <select className="ghost-btn" aria-label={`Assign ${campaign.name} to setter`} value={campaign.assignedUserId || ""} onChange={(event) => updateAssignment(campaign.id, event.target.value)}><option value="">Assign setter</option>{(setters.data?.setters || []).map((setter) => <option key={setter.id} value={setter.id}>{setter.displayName || setter.email}</option>)}</select> : null}</> : null}</div></article> })}</div></aside>
     </section>
   </div>
 }

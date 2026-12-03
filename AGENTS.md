@@ -34,8 +34,8 @@ schema means a new file in `worker/migrations/` (never edit or rename an applied
 
 One app, one backend, TypeScript throughout. Hosted at https://voicecake-console.lakhsadi10.workers.dev.
 
-- `web/` - React app (Vite, plain CSS in `web/src/index.css`, no UI library). Pages in `web/src/features/<page>/`,
-  shared building blocks in `web/src/components/kit.tsx`, API client and helpers in `web/src/lib/`.
+- `web/` - React app (Vite, Tailwind, base-ui). Pages in `web/src/features/<page>/`, shared UI in
+  `web/src/components/`, API client and helpers in `web/src/lib/`.
 - `worker/` - Cloudflare Worker that serves the React build and the `/api/*` routes.
   - `src/index.ts` - entry point and the route table (`ROUTES`: path, allowed roles, handler).
   - `src/auth.ts`, `users.ts`, `leads.ts`, `campaigns.ts`, `calls.ts` (logs, KPIs, exports),

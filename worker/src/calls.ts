@@ -12,9 +12,8 @@ import {
 } from "./campaigns";
 import { recordingRow } from "./recordings";
 import { queueTranscriptionJob } from "./transcription";
-import type { CallLog, DecisionMaker } from "../../shared/api";
 
-export function logPayload(row: WorkflowRow): CallLog {
+export function logPayload(row: WorkflowRow) {
   return {
     id: text(row.id),
     createdAt: text(row.created_at),
@@ -27,7 +26,7 @@ export function logPayload(row: WorkflowRow): CallLog {
     phone: text(row.phone),
     decisionMakerName: text(row.decision_maker_name),
     decisionMakerRole: text(row.decision_maker_role),
-    decisionMakers: jsonArray(row.decision_makers_json) as DecisionMaker[],
+    decisionMakers: jsonArray(row.decision_makers_json),
     website: text(row.website),
     googleRating: text(row.google_rating),
     googleMapsUrl: text(row.google_maps_url),
@@ -345,7 +344,7 @@ export async function exports(env: Env, user: SessionUser, path: string): Promis
       rows.flat().map((row) => [row.campaign_id, row.lead_id, row.business_name, row.phone, row.attempts, row.last_outcome]));
   }
   const logs = (await listLogs(env, user, 10_000)).map(logPayload);
-  return csvResponse("voicecake-logs.csv",
+  return csvResponse(path === "/api/export/updated.xlsx" ? "voicecake-updated.csv" : "voicecake-logs.csv",
     ["id", "created_at", "campaign_id", "lead_id", "setter_user_id", "outcome", "duration_sec", "qa_status", "notes"],
     logs.map((log) => [log.id, log.createdAt, log.campaignId, log.leadId, log.setterUserId, log.outcome, log.durationSec, log.qaStatus, log.notes]));
 }
