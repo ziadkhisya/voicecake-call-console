@@ -2,24 +2,24 @@ import { Env, Role, SessionUser, UserRow } from "./types";
 import { audit, auditStatement, encoder, forbidden, jsonResponse, readJson } from "./util";
 import { normalizeUsername, sessionUser, userPayload } from "./users";
 
-export const SESSION_COOKIE = "voicecake_session";
+const SESSION_COOKIE = "voicecake_session";
 
-export const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60;
+const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60;
 
 // Server-side backstop for the app's 30-minute inactivity sign-out.
-export const SESSION_IDLE_MS = 30 * 60 * 1000;
+const SESSION_IDLE_MS = 30 * 60 * 1000;
 
-export const SESSION_TOUCH_MS = 60 * 1000;
+const SESSION_TOUCH_MS = 60 * 1000;
 
-export const LOGIN_WINDOW_SECONDS = 15 * 60;
+const LOGIN_WINDOW_SECONDS = 15 * 60;
 
-export const LOGIN_LOCKOUT_SECONDS = 15 * 60;
+const LOGIN_LOCKOUT_SECONDS = 15 * 60;
 
-export const LOGIN_MAX_FAILURES = 5;
+const LOGIN_MAX_FAILURES = 5;
 
-export const LOGIN_SOURCE_MAX_FAILURES = 20;
+const LOGIN_SOURCE_MAX_FAILURES = 20;
 
-export const PBKDF2_ITERATIONS = 600_000;
+const PBKDF2_ITERATIONS = 600_000;
 
 export function base64url(bytes: Uint8Array): string {
   let binary = "";
@@ -27,7 +27,7 @@ export function base64url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
-export function decodeBase64url(value: string): Uint8Array | null {
+function decodeBase64url(value: string): Uint8Array | null {
   if (!/^[A-Za-z0-9_-]+$/.test(value)) return null;
   try {
     const binary = atob(value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4));
@@ -43,22 +43,22 @@ export function randomToken(bytes: number): string {
   return base64url(value);
 }
 
-export async function sha256(value: string): Promise<string> {
+async function sha256(value: string): Promise<string> {
   return base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value))));
 }
 
-export function constantTimeEqual(left: Uint8Array, right: Uint8Array): boolean {
+function constantTimeEqual(left: Uint8Array, right: Uint8Array): boolean {
   if (left.length !== right.length) return false;
   let mismatch = 0;
   for (let index = 0; index < left.length; index += 1) mismatch |= left[index] ^ right[index];
   return mismatch === 0;
 }
 
-export function pepperedPassword(password: string, pepper: string): Uint8Array {
+function pepperedPassword(password: string, pepper: string): Uint8Array {
   return encoder.encode(`${password}\u0000${pepper}`);
 }
 
-export async function pbkdf2Digest(password: string, pepper: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+async function pbkdf2Digest(password: string, pepper: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
   const key = await crypto.subtle.importKey("raw", pepperedPassword(password, pepper) as BufferSource, "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits(
     { name: "PBKDF2", hash: "SHA-256", salt: salt as BufferSource, iterations },
@@ -68,7 +68,7 @@ export async function pbkdf2Digest(password: string, pepper: string, salt: Uint8
   return new Uint8Array(bits);
 }
 
-export async function hmacDigest(password: string, pepper: string, salt: Uint8Array): Promise<Uint8Array> {
+async function hmacDigest(password: string, pepper: string, salt: Uint8Array): Promise<Uint8Array> {
   const key = await crypto.subtle.importKey(
     "raw",
     encoder.encode(pepper),
@@ -82,7 +82,7 @@ export async function hmacDigest(password: string, pepper: string, salt: Uint8Ar
   return new Uint8Array(await crypto.subtle.sign("HMAC", key, message));
 }
 
-export function credentialPepper(env: Env): string {
+function credentialPepper(env: Env): string {
   if (!env.CREDENTIAL_PEPPER || env.CREDENTIAL_PEPPER.length < 32) throw new Error("credential dependency unavailable");
   return env.CREDENTIAL_PEPPER;
 }
@@ -99,7 +99,7 @@ export async function createCredentialVerifier(password: string, env: Env): Prom
   )}`;
 }
 
-export async function verifyCredential(passwordValue: unknown, verifier: string, env: Env): Promise<boolean> {
+async function verifyCredential(passwordValue: unknown, verifier: string, env: Env): Promise<boolean> {
   const password = typeof passwordValue === "string" && passwordValue.length <= 256 ? passwordValue : "";
   const pepper = credentialPepper(env);
   const parts = verifier.split("$");
@@ -123,13 +123,13 @@ export async function verifyCredential(passwordValue: unknown, verifier: string,
   return false;
 }
 
-export function dummyVerifier(env: Env): string {
+function dummyVerifier(env: Env): string {
   const salt = base64url(new Uint8Array(16));
   const digest = base64url(new Uint8Array(32));
   return env.CREDENTIAL_MODE === "hmac" ? `hmac-sha256$${salt}$${digest}` : `pbkdf2-sha256$${PBKDF2_ITERATIONS}$${salt}$${digest}`;
 }
 
-export function cookieToken(request: Request): string {
+function cookieToken(request: Request): string {
   const header = request.headers.get("Cookie") || "";
   for (const part of header.split(";")) {
     const [name, ...rest] = part.trim().split("=");
@@ -140,7 +140,7 @@ export function cookieToken(request: Request): string {
 
 // No Max-Age: the browser drops the login when it closes. The React app also
 // ends the login when its tab closes or after SESSION_IDLE_MS without input.
-export function sessionCookie(token: string): string {
+function sessionCookie(token: string): string {
   return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax`;
 }
 
@@ -172,18 +172,18 @@ export async function currentUser(request: Request, env: Env): Promise<{ user: S
   return { user: sessionUser(row), clearCookie: false };
 }
 
-export async function rateKey(kind: "user" | "source", value: string): Promise<string> {
+async function rateKey(kind: "user" | "source", value: string): Promise<string> {
   return sha256(`${kind}:${value}`);
 }
 
-export async function retryAfter(env: Env, keyHash: string): Promise<number> {
+async function retryAfter(env: Env, keyHash: string): Promise<number> {
   const row = await env.DB.prepare("SELECT locked_until FROM auth_rate_limits WHERE key_hash = ?")
     .bind(keyHash)
     .first<{ locked_until: number }>();
   return row && row.locked_until > Math.floor(Date.now() / 1000) ? row.locked_until - Math.floor(Date.now() / 1000) : 0;
 }
 
-export async function recordLoginFailure(env: Env, keyHash: string, maximum: number): Promise<void> {
+async function recordLoginFailure(env: Env, keyHash: string, maximum: number): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
   const cutoff = now - LOGIN_WINDOW_SECONDS;
   await env.DB.prepare(
@@ -201,7 +201,7 @@ export async function recordLoginFailure(env: Env, keyHash: string, maximum: num
     .run();
 }
 
-export async function pruneRateLimits(env: Env): Promise<void> {
+async function pruneRateLimits(env: Env): Promise<void> {
   const cutoff = Math.floor(Date.now() / 1000) - 24 * 60 * 60;
   await env.DB.prepare(
     `DELETE FROM auth_rate_limits

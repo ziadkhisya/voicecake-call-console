@@ -16,7 +16,7 @@ import {
 import { managerIdsForActor, visibleSetterRows } from "./users";
 import { CALLBACK_OUTCOMES, POOL_EXTRA_COLUMNS, leadPayload } from "./leads";
 
-export function campaignPayload(row: WorkflowRow, progress: Record<string, number>) {
+function campaignPayload(row: WorkflowRow, progress: Record<string, number>) {
   return {
     id: text(row.id),
     name: text(row.name),
@@ -124,16 +124,16 @@ export async function campaignDetail(env: Env, user: SessionUser, campaignId: st
   return jsonResponse({ campaign: detail, leads, leadState: Object.fromEntries(leads.map((lead) => [lead.id, lead])) });
 }
 
-export const MAX_CAMPAIGN_CANDIDATES = 20_000;
+const MAX_CAMPAIGN_CANDIDATES = 20_000;
 
-export const MAX_CAMPAIGN_LEADS = 5_000;
+const MAX_CAMPAIGN_LEADS = 5_000;
 
-export type CampaignFilters = {
+type CampaignFilters = {
   sheets: string[]; categories: string[]; phoneTypes: string[]; leadTypes: string[];
   excludeClosed: boolean; minRating: number | null; minReviews: number | null; maxReviews: number | null;
 };
 
-export function campaignFilters(value: unknown): CampaignFilters {
+function campaignFilters(value: unknown): CampaignFilters {
   const filters = jsonObject(value);
   return {
     sheets: stringList(filters.sheets, 40, 31),
@@ -147,14 +147,14 @@ export function campaignFilters(value: unknown): CampaignFilters {
   };
 }
 
-export function campaignDays(startDate: string, endDate: string): number {
+function campaignDays(startDate: string, endDate: string): number {
   const start = Date.parse(`${startDate}T00:00:00Z`);
   const end = Date.parse(`${endDate}T00:00:00Z`);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 1;
   return Math.min(366, Math.round((end - start) / 86_400_000) + 1);
 }
 
-export function campaignPlan(payload: Record<string, unknown>) {
+function campaignPlan(payload: Record<string, unknown>) {
   const startDate = /^\d{4}-\d{2}-\d{2}$/.test(text(payload.startDate, 20)) ? text(payload.startDate, 20) : day();
   const endDate = /^\d{4}-\d{2}-\d{2}$/.test(text(payload.endDate, 20)) ? text(payload.endDate, 20) : startDate;
   const days = campaignDays(startDate, endDate);
@@ -164,10 +164,10 @@ export function campaignPlan(payload: Record<string, unknown>) {
   return { name: text(payload.name, 120), startDate, endDate, days, dailyTarget, totalTarget, filters: campaignFilters(payload.filters) };
 }
 
-export type Candidate = { id: string; sheetName: string; rowNumber: number; phone: string; phoneType: string; score: number; attempts: number };
+type Candidate = { id: string; sheetName: string; rowNumber: number; phone: string; phoneType: string; score: number; attempts: number };
 
 /** Port of the desktop lead_matches_campaign_filters + campaign_sort_key. */
-export async function campaignCandidates(env: Env, filters: CampaignFilters): Promise<Candidate[]> {
+async function campaignCandidates(env: Env, filters: CampaignFilters): Promise<Candidate[]> {
   const where: string[] = [];
   const binds: unknown[] = [];
   if (filters.sheets.length) { where.push(`l.sheet_name IN (${filters.sheets.map(() => "?").join(",")})`); binds.push(...filters.sheets); }
@@ -209,7 +209,7 @@ export async function campaignCandidates(env: Env, filters: CampaignFilters): Pr
   return candidates;
 }
 
-export async function poolRowsByIds(env: Env, ids: string[]): Promise<WorkflowRow[]> {
+async function poolRowsByIds(env: Env, ids: string[]): Promise<WorkflowRow[]> {
   if (!ids.length) return [];
   const rows = (await env.DB.prepare(
     `SELECT l.*, ls.attempts, ls.last_outcome, ls.last_outcome_label, ls.last_called_at, ls.callback_at, ls.terminal
@@ -249,7 +249,7 @@ export async function campaignSetters(env: Env, user: SessionUser): Promise<Resp
   return jsonResponse({ setters: rows.map((row) => ({ id: text(row.id), displayName: text(row.display_name), email: text(row.email) })) });
 }
 
-export async function campaignManagerUserId(env: Env, actor: SessionUser, value: unknown): Promise<string | null> {
+async function campaignManagerUserId(env: Env, actor: SessionUser, value: unknown): Promise<string | null> {
   if (actor.role === "manager") return actor.id;
   const managerId = text(value, 100);
   return managerId && (await managerIdsForActor(env, actor)).includes(managerId) ? managerId : null;

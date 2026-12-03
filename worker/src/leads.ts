@@ -19,7 +19,7 @@ export function statusPayload(row: WorkflowRow | null) {
 }
 
 /** Extra columns that only exist on the imported lead pool (`leads` table). */
-export function poolFieldsPayload(row: WorkflowRow) {
+function poolFieldsPayload(row: WorkflowRow) {
   if (!("category" in row) && !("phones_json" in row)) return {};
   return {
     category: text(row.category),
@@ -110,19 +110,19 @@ export async function handleFollowup(request: Request, env: Env, user: SessionUs
 // arrive here as JSON batches. SQLite does the heavy lifting (json_each,
 // json_object) so the Worker stays inside its per-request CPU budget.
 
-export const MAX_IMPORT_ROWS_PER_REQUEST = 250;
+const MAX_IMPORT_ROWS_PER_REQUEST = 250;
 
 export const CALLBACK_OUTCOMES = new Set(["callback", "dm_reached_busy_callback", "gatekeeper_callback_time_given", "gatekeeper_email_given"]);
 
 export const POOL_EXTRA_COLUMNS = `l.phone_dial, l.phones_json, l.category, l.address, l.city, l.region, l.country, l.website,
   l.google_rating, l.rating_number, l.review_count, l.google_maps_url, l.note`;
 
-export function cleanSheetTitle(value: unknown, fallback = "Imported Leads"): string {
+function cleanSheetTitle(value: unknown, fallback = "Imported Leads"): string {
   const title = String(value ?? "").replace(/[[\]:*?/\\]+/g, " ").replace(/\s+/g, " ").trim();
   return (title || fallback).slice(0, 31).trim();
 }
 
-export function uniqueSheetTitle(value: string, used: Set<string>): string {
+function uniqueSheetTitle(value: string, used: Set<string>): string {
   const lowered = new Set([...used].map((name) => name.toLowerCase()));
   if (!lowered.has(value.toLowerCase())) return value;
   for (let index = 2; index < 1000; index += 1) {
@@ -133,7 +133,7 @@ export function uniqueSheetTitle(value: string, used: Set<string>): string {
   return `${value.slice(0, 22)} ${crypto.randomUUID().slice(0, 8)}`;
 }
 
-export function cleanList(value: unknown, maxItems: number, fields: Record<string, number>): Record<string, unknown>[] {
+function cleanList(value: unknown, maxItems: number, fields: Record<string, number>): Record<string, unknown>[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, maxItems).filter((item) => item && typeof item === "object").map((item) => {
     const source = item as Record<string, unknown>;
@@ -146,7 +146,7 @@ export function cleanList(value: unknown, maxItems: number, fields: Record<strin
   });
 }
 
-export function cleanRawFields(value: unknown): Record<string, unknown>[] {
+function cleanRawFields(value: unknown): Record<string, unknown>[] {
   const fields = cleanList(value, 80, { label: 120, value: 1000 });
   let budget = 12_000;
   return fields.filter((field) => {
@@ -155,7 +155,7 @@ export function cleanRawFields(value: unknown): Record<string, unknown>[] {
   });
 }
 
-export function importLeadRecord(sheetName: string, source: unknown): Record<string, unknown> | null {
+function importLeadRecord(sheetName: string, source: unknown): Record<string, unknown> | null {
   if (!source || typeof source !== "object") return null;
   const lead = source as Record<string, unknown>;
   const rowNumber = Math.trunc(count(lead.rowNumber));
@@ -188,7 +188,7 @@ export function importLeadRecord(sheetName: string, source: unknown): Record<str
   };
 }
 
-export async function poolSheetNames(env: Env): Promise<Set<string>> {
+async function poolSheetNames(env: Env): Promise<Set<string>> {
   const result = await env.DB.prepare("SELECT DISTINCT sheet_name FROM leads").all<WorkflowRow>();
   return new Set((result.results || []).map((row) => text(row.sheet_name)));
 }
@@ -279,7 +279,7 @@ export async function poolLeadRow(env: Env, leadId: string): Promise<WorkflowRow
  * Lead list payload for the Leads page and the console's sheet browser. SQLite
  * renders each lead as JSON so the Worker only joins strings.
  */
-export async function poolLeadsJson(env: Env, sheetName = ""): Promise<{ name: string; json: string[] }[]> {
+async function poolLeadsJson(env: Env, sheetName = ""): Promise<{ name: string; json: string[] }[]> {
   const result = await env.DB.prepare(
     `SELECT l.sheet_name, json_object(
        'id', l.lead_id, 'sheetName', l.sheet_name, 'rowNumber', l.row_number, 'businessName', l.business_name,
@@ -310,7 +310,7 @@ export async function poolLeadsJson(env: Env, sheetName = ""): Promise<{ name: s
 }
 
 // Port of the desktop computed_next_action (app.py) for pool leads.
-export const NEXT_ACTION_SQL = `CASE
+const NEXT_ACTION_SQL = `CASE
   WHEN COALESCE(la.next_action, '') <> '' THEN json_object('key', la.next_action, 'label', la.next_action, 'tone', 'manual')
   WHEN COALESCE(ls.meeting_at, '') <> '' OR ls.last_outcome IN ('booked', 'demo_discovery_booked') THEN '{"key":"booked","label":"Booked","tone":"positive"}'
   WHEN ls.terminal = 1 THEN '{"key":"closed","label":"Closed","tone":"negative"}'

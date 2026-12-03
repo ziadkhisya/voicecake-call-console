@@ -72,9 +72,7 @@ type Sheet = { name: string; leadCount: number; leads?: Lead[] }
 type Dashboard = {
   sheets?: Sheet[]
   outcomes?: Record<string, string>
-  leadFile?: string
   summary?: { totalLeads?: number; attemptedLeads?: number }
-  workbookError?: string
 }
 type DetailResponse = { lead?: Lead; outcomes?: Record<string, string> }
 
@@ -206,9 +204,7 @@ function unique(values: (string | undefined)[]) {
 
 export function LeadsPage() {
   const dashboard = useQuery({ queryKey: ["leads-dashboard"], queryFn: () => apiRequest<Dashboard>("/api/leads-dashboard") })
-  const config = useQuery({ queryKey: ["config"], queryFn: () => apiRequest<{ leadImportMode?: string }>("/api/config"), staleTime: Infinity })
-  const cloudImport = config.data?.leadImportMode === "rows"
-  const idleImportStatus = cloudImport ? "Each sheet in the file becomes its own lead list." : "The current master workbook will be backed up before import."
+  const idleImportStatus = "Each sheet in the file becomes its own lead list."
   const sheets = useMemo(() => dashboard.data?.sheets || [], [dashboard.data?.sheets])
   const outcomes = useMemo(() => dashboard.data?.outcomes || {}, [dashboard.data?.outcomes])
   const allLeads = useMemo(() => sheets.flatMap((sheet) => sheet.leads || []), [sheets])
@@ -386,8 +382,8 @@ export function LeadsPage() {
 
   async function deleteList() {
     const sheet = sheets.find((item) => item.name === sheetName)
-    if (!sheet || !confirmAction(`Delete lead list "${sheetName}" (${sheet.leadCount} lead${sheet.leadCount === 1 ? "" : "s"})?\n\n${cloudImport ? "" : "A workbook backup will be created first. "}Console call status, notes, CRM annotations, campaign membership, reviews, and transcription jobs for this list will also be cleared so a corrected import starts clean. Recording audio files are not deleted.`)) return
-    setStatus(cloudImport ? `Deleting ${sheetName}.` : `Deleting ${sheetName} and backing up the workbook.`)
+    if (!sheet || !confirmAction(`Delete lead list "${sheetName}" (${sheet.leadCount} lead${sheet.leadCount === 1 ? "" : "s"})?\n\nConsole call status, notes, CRM annotations, campaign membership, reviews, and transcription jobs for this list will also be cleared so a corrected import starts clean. Recording audio files are not deleted.`)) return
+    setStatus(`Deleting ${sheetName}.`)
     const controller = new AbortController()
     const timeout = window.setTimeout(() => controller.abort(), 60000)
     try {
@@ -396,7 +392,7 @@ export function LeadsPage() {
       setSelectedId("")
       setSelectedBulk(new Set())
       await dashboard.refetch()
-      setStatus(`Deleted ${response.deletedSheet || sheetName}.${cloudImport ? "" : " Workbook backup created."}`)
+      setStatus(`Deleted ${response.deletedSheet || sheetName}.`)
     } catch (error) {
       setStatus(error instanceof DOMException && error.name === "AbortError" ? "Delete timed out. Restart VoiceCake and try again." : error instanceof Error ? error.message : "Unable to delete list.")
     } finally {
@@ -412,17 +408,9 @@ export function LeadsPage() {
     }
     setImporting(true)
     setImportTone("loading")
-    setImportStatus(cloudImport ? "Reading the spreadsheet…" : "Importing lead list and backing up the current workbook.")
+    setImportStatus("Reading the spreadsheet…")
     try {
-      let response: { importedSheets?: { sheetName?: string; leadRows?: number }[] }
-      if (cloudImport) {
-        response = await importLeadFileToCloud(importFile, importName, setImportStatus)
-      } else {
-        const form = new FormData()
-        form.append("file", importFile)
-        form.append("listName", importName.trim())
-        response = await apiRequest("/api/import-leads", { method: "POST", body: form })
-      }
+      const response = await importLeadFileToCloud(importFile, importName, setImportStatus)
       const imported = response.importedSheets || []
       const names = imported.map((sheet) => sheet.sheetName).filter(Boolean) as string[]
       const count = imported.reduce((sum, sheet) => sum + Number(sheet.leadRows || 0), 0)
@@ -469,9 +457,9 @@ export function LeadsPage() {
     booked: filteredLeads.filter((lead) => lead.lastOutcome === "booked").length,
   }
   const loadingError = dashboard.error instanceof Error ? dashboard.error.message : ""
-  const subtitle = status || dashboard.data?.workbookError || loadingError || (dashboard.isPending
-    ? "Loading lead workbook"
-    : `${dashboard.data?.summary?.totalLeads || allLeads.length} workbook leads · ${dashboard.data?.summary?.attemptedLeads || 0} attempted`)
+  const subtitle = status || loadingError || (dashboard.isPending
+    ? "Loading leads"
+    : `${dashboard.data?.summary?.totalLeads || allLeads.length} leads · ${dashboard.data?.summary?.attemptedLeads || 0} attempted`)
 
   return (
     <div className="leads-shell">
@@ -523,7 +511,7 @@ export function LeadsPage() {
         </DetailPanel>
       </section>
 
-      <Dialog.Root open={importOpen} onOpenChange={setImportOpen}><Dialog.Portal><Dialog.Backdrop className="vc-dialog-overlay" /><Dialog.Popup className="lead-import-panel" aria-describedby="leadImportDescription"><header className="lead-import-head"><div><span>Lead source</span><Dialog.Title>Import list</Dialog.Title><Dialog.Description id="leadImportDescription">{cloudImport ? "Add a CSV or Excel workbook. Each visible sheet becomes a new lead list." : "Add a CSV or Excel workbook as new sheet(s) in the master lead file."}</Dialog.Description></div><Dialog.Close className="ghost-btn" type="button" aria-label="Close import"><X /></Dialog.Close></header><div className="lead-import-body"><label className="field"><span>List name</span><input type="text" placeholder="UK HVAC - London" autoComplete="off" value={importName} onChange={(event) => setImportName(event.target.value)} /></label><label className="lead-import-dropzone"><strong>{importFile?.name || "Choose spreadsheet"}</strong><span>.xlsx, .xlsm, or .csv up to 30 MB</span><input type="file" accept=".xlsx,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" onChange={(event: ChangeEvent<HTMLInputElement>) => { const file = event.target.files?.[0] || null; setImportFile(file); setImportStatus(file ? `${file.name} is ready to import.` : ""); setImportTone("") }} /></label><p className="lead-import-status" data-tone={importTone}>{importStatus || idleImportStatus}</p></div><footer className="lead-import-actions"><Dialog.Close className="ghost-btn" type="button">Cancel</Dialog.Close><button className="primary-btn" type="button" disabled={importing} onClick={importLeads}>{importing ? "Importing…" : "Import List"}</button></footer></Dialog.Popup></Dialog.Portal></Dialog.Root>
+      <Dialog.Root open={importOpen} onOpenChange={setImportOpen}><Dialog.Portal><Dialog.Backdrop className="vc-dialog-overlay" /><Dialog.Popup className="lead-import-panel" aria-describedby="leadImportDescription"><header className="lead-import-head"><div><span>Lead source</span><Dialog.Title>Import list</Dialog.Title><Dialog.Description id="leadImportDescription">Add a CSV or Excel workbook. Each visible sheet becomes a new lead list.</Dialog.Description></div><Dialog.Close className="ghost-btn" type="button" aria-label="Close import"><X /></Dialog.Close></header><div className="lead-import-body"><label className="field"><span>List name</span><input type="text" placeholder="UK HVAC - London" autoComplete="off" value={importName} onChange={(event) => setImportName(event.target.value)} /></label><label className="lead-import-dropzone"><strong>{importFile?.name || "Choose spreadsheet"}</strong><span>.xlsx, .xlsm, or .csv up to 30 MB</span><input type="file" accept=".xlsx,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" onChange={(event: ChangeEvent<HTMLInputElement>) => { const file = event.target.files?.[0] || null; setImportFile(file); setImportStatus(file ? `${file.name} is ready to import.` : ""); setImportTone("") }} /></label><p className="lead-import-status" data-tone={importTone}>{importStatus || idleImportStatus}</p></div><footer className="lead-import-actions"><Dialog.Close className="ghost-btn" type="button">Cancel</Dialog.Close><button className="primary-btn" type="button" disabled={importing} onClick={importLeads}>{importing ? "Importing…" : "Import List"}</button></footer></Dialog.Popup></Dialog.Portal></Dialog.Root>
     </div>
   )
 }

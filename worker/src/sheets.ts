@@ -3,7 +3,7 @@ import { ProviderError, audit, count, encoder, jsonResponse, readJson, safeError
 import { base64url } from "./auth";
 import { retryAfterSeconds } from "./transcription";
 
-export function pemBytes(value: string): ArrayBuffer {
+function pemBytes(value: string): ArrayBuffer {
   const compact = value.replace(/-----BEGIN [^-]+-----|-----END [^-]+-----|\s+/g, "");
   const binary = atob(compact);
   const bytes = new Uint8Array(binary.length);
@@ -11,7 +11,7 @@ export function pemBytes(value: string): ArrayBuffer {
   return bytes.buffer;
 }
 
-export async function googleAccessToken(env: Env): Promise<string> {
+async function googleAccessToken(env: Env): Promise<string> {
   if (!env.GOOGLE_SERVICE_ACCOUNT_JSON) throw new ProviderError("sheets_credentials_missing", 900);
   let credentials: Record<string, unknown>;
   try {
@@ -51,7 +51,7 @@ export async function googleAccessToken(env: Env): Promise<string> {
   return token;
 }
 
-export async function sheetsStatus(env: Env) {
+async function sheetsStatus(env: Env) {
   const [spreadsheetId, enabled, state, pending] = await Promise.all([
     workerSetting(env, "google_sheets_id"),
     workerSetting(env, "google_sheets_enabled"),
@@ -86,14 +86,14 @@ export async function sheetsStatus(env: Env) {
   };
 }
 
-export async function googleRequest(token: string, path: string, init: RequestInit = {}): Promise<Response> {
+async function googleRequest(token: string, path: string, init: RequestInit = {}): Promise<Response> {
   return fetch(`https://sheets.googleapis.com/v4/${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) },
   });
 }
 
-export async function ensureGoogleSheet(token: string, spreadsheetId: string): Promise<void> {
+async function ensureGoogleSheet(token: string, spreadsheetId: string): Promise<void> {
   const metadata = await googleRequest(token, `spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties.title`);
   if (!metadata.ok) throw new ProviderError("sheets_unavailable", retryAfterSeconds(metadata.headers.get("retry-after")));
   const payload = await metadata.json() as { sheets?: Array<{ properties?: { title?: string } }> };
@@ -106,7 +106,7 @@ export async function ensureGoogleSheet(token: string, spreadsheetId: string): P
   if (!created.ok) throw new ProviderError("sheets_unavailable", retryAfterSeconds(created.headers.get("retry-after")));
 }
 
-export async function allocateSheetRow(env: Env, sourceId: string): Promise<number> {
+async function allocateSheetRow(env: Env, sourceId: string): Promise<number> {
   const existing = await env.DB.prepare("SELECT row_number FROM sheet_sync_rows WHERE stream = 'events' AND source_id = ?")
     .bind(sourceId).first<WorkflowRow>();
   if (existing) return count(existing.row_number);

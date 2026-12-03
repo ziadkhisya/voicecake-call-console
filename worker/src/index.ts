@@ -30,11 +30,12 @@ import {
   handleRecordingReview,
   handleRecordingUpload,
   handleRecordings,
+  handleTranscriptDownload,
   handleRetentionKeep,
   reconcileR2Usage,
   retentionCleanup,
 } from "./recordings";
-import { handleQueue, handleTranscriptionJob, handleTranscriptionSettings, requeueDeferredJobs } from "./transcription";
+import { handleQueue, handleTranscriptionJob, requeueDeferredJobs } from "./transcription";
 import { handleSheetsRun, handleSheetsSettings, recordSheetsError, runSheetsSync } from "./sheets";
 
 async function handleHealth(env: Env): Promise<Response> {
@@ -144,9 +145,8 @@ const ROUTES: Record<string, Route> = {
     return jsonResponse(report, "error" in report ? 400 : 200);
   }],
   "POST /api/recording-delete": [OWNER, ({ request, env, user }) => handleRecordingDelete(request, env, user)],
+  "GET /api/transcript-download": [ANY_ROLE, ({ env, user, url }) => handleTranscriptDownload(env, user, url)],
   "POST /api/transcription-job": [ANY_ROLE, ({ request, env, user }) => handleTranscriptionJob(request, env, user)],
-  "GET /api/transcription-settings": [OWNER, ({ env }) => handleTranscriptionSettings(null, env)],
-  "POST /api/transcription-settings": [OWNER, ({ request, env }) => handleTranscriptionSettings(request, env)],
 
   "GET /api/google-sheets-sync": [STAFF, sheetsSettings],
   "GET /api/google-transcript-sheets-sync": [STAFF, sheetsSettings],

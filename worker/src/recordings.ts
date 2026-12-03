@@ -1,21 +1,22 @@
+import type { Recording, TranscriptionStatus } from "../../shared/api";
 import { Env, SessionUser, WorkflowRow } from "./types";
-import { audit, auditStatement, count, day, forbidden, jsonObject, jsonResponse, readJson, text } from "./util";
+import { audit, auditStatement, count, day, forbidden, jsonArray, jsonObject, jsonResponse, readJson, text } from "./util";
 import { accessibleLead } from "./leads";
 import { visibleCampaignIds } from "./campaigns";
 
-export const MAX_RECORDING_BYTES = 25 * 1024 * 1024;
+const MAX_RECORDING_BYTES = 25 * 1024 * 1024;
 
-export const R2_WARNING_BYTES = 7 * 1024 * 1024 * 1024;
+const R2_WARNING_BYTES = 7 * 1024 * 1024 * 1024;
 
-export const R2_GATE_BYTES = 8 * 1024 * 1024 * 1024;
+const R2_GATE_BYTES = 8 * 1024 * 1024 * 1024;
 
-export const SUPPORTED_AUDIO_TYPES = new Set(["audio/webm", "audio/mpeg", "audio/mp4", "audio/wav", "audio/ogg"]);
+const SUPPORTED_AUDIO_TYPES = new Set(["audio/webm", "audio/mpeg", "audio/mp4", "audio/wav", "audio/ogg"]);
 
-export function recordingPrefix(env: Env): string {
+function recordingPrefix(env: Env): string {
   return env.R2_PREFIX || "";
 }
 
-export async function reserveR2Bytes(env: Env, size: number): Promise<number | null> {
+async function reserveR2Bytes(env: Env, size: number): Promise<number | null> {
   const now = new Date().toISOString();
   const row = await env.DB.prepare(
     `UPDATE quota_ledger SET value = value + ?, updated_at = ?
@@ -24,13 +25,13 @@ export async function reserveR2Bytes(env: Env, size: number): Promise<number | n
   return row ? count(row.value) : null;
 }
 
-export async function releaseR2Bytes(env: Env, size: number): Promise<void> {
+async function releaseR2Bytes(env: Env, size: number): Promise<void> {
   await env.DB.prepare(
     "UPDATE quota_ledger SET value = MAX(0, value - ?), updated_at = ? WHERE resource = 'r2_bytes'",
   ).bind(size, new Date().toISOString()).run();
 }
 
-export async function recordingScope(env: Env, user: SessionUser): Promise<{ clause: string; values: unknown[] }> {
+async function recordingScope(env: Env, user: SessionUser): Promise<{ clause: string; values: unknown[] }> {
   if (user.role === "owner") return { clause: "", values: [] };
   if (user.role === "setter") return { clause: " AND ru.setter_user_id = ?", values: [user.id] };
   const campaignIds = await visibleCampaignIds(env, user);
@@ -39,23 +40,36 @@ export async function recordingScope(env: Env, user: SessionUser): Promise<{ cla
     : { clause: " AND 1 = 0", values: [] };
 }
 
+// Recording with its upload, call log, transcription job and review.
+const RECORDING_SELECT = `SELECT ro.*, ru.campaign_id, ru.lead_id AS upload_lead_id, ru.setter_user_id AS upload_setter_user_id,
+    l.created_at AS log_created_at, l.business_name, l.phone, l.sheet_name, l.outcome, l.outcome_label,
+    l.notes, l.duration_sec AS log_duration_sec, l.decision_maker_name, l.decision_maker_role, l.decision_makers_json, tj.id AS transcription_id, tj.status AS transcription_status,
+    tj.transcript_text, tj.provider AS transcription_provider, tj.model AS transcription_model,
+    tj.last_safe_error_code AS transcription_error, tj.updated_at AS transcription_updated_at,
+    rr.review_status, rr.review_notes
+  FROM recording_objects ro JOIN recording_uploads ru ON ru.object_key = ro.object_key
+  LEFT JOIN call_logs l ON l.id = ro.log_id
+  LEFT JOIN transcription_jobs tj ON tj.recording_key = ro.id
+  LEFT JOIN recording_reviews rr ON rr.recording_key = ro.id`;
+
 export async function recordingRow(env: Env, user: SessionUser, recordingId: string): Promise<WorkflowRow | null> {
   if (!recordingId) return null;
   const scope = await recordingScope(env, user);
-  const query = `SELECT ro.*, ru.campaign_id, ru.lead_id AS upload_lead_id, ru.setter_user_id AS upload_setter_user_id,
-                        l.created_at AS log_created_at, l.business_name, l.phone, l.sheet_name, l.outcome, l.outcome_label,
-                        l.notes, l.duration_sec AS log_duration_sec, tj.id AS transcription_id, tj.status AS transcription_status,
-                        tj.transcript_text, tj.updated_at AS transcription_updated_at, rr.review_status, rr.review_notes
-                 FROM recording_objects ro JOIN recording_uploads ru ON ru.object_key = ro.object_key
-                 LEFT JOIN call_logs l ON l.id = ro.log_id
-                 LEFT JOIN transcription_jobs tj ON tj.recording_key = ro.id
-                 LEFT JOIN recording_reviews rr ON rr.recording_key = ro.id
+  const query = `${RECORDING_SELECT}
                  WHERE ro.id = ?${scope.clause} LIMIT 1`;
   return env.DB.prepare(query).bind(recordingId, ...scope.values).first<WorkflowRow>();
 }
 
-export function recordingPayload(row: WorkflowRow) {
-  const transcriptionStatus = text(row.transcription_status) || (text(row.log_id) ? "queued" : "pending_log");
+function decisionMakersFrom(row: WorkflowRow) {
+  const listed = jsonArray(row.decision_makers_json).map((item) => jsonObject(item)).map((item) => ({ name: text(item.name, 200), role: text(item.role, 200) }));
+  const people = listed.filter((item) => item.name || item.role);
+  if (people.length) return people;
+  const single = { name: text(row.decision_maker_name, 200), role: text(row.decision_maker_role, 200) };
+  return single.name || single.role ? [single] : [];
+}
+
+function recordingPayload(row: WorkflowRow): Recording {
+  const transcriptionStatus = (text(row.transcription_status) || (text(row.log_id) ? "queued" : "pending_log")) as TranscriptionStatus;
   return {
     id: text(row.id),
     recordingId: text(row.id),
@@ -63,13 +77,13 @@ export function recordingPayload(row: WorkflowRow) {
     leadId: text(row.upload_lead_id),
     createdAt: text(row.log_created_at) || text(row.created_at),
     businessName: text(row.business_name) || "Lead",
+    decisionMakers: decisionMakersFrom(row),
     phone: text(row.phone),
     sheetName: text(row.sheet_name),
     outcome: text(row.outcome),
     outcomeLabel: text(row.outcome_label) || text(row.outcome),
     notes: text(row.notes),
     durationSec: count(row.log_duration_sec) || count(row.duration_sec),
-    recordingFile: "Recording",
     exists: text(row.upload_status) === "uploaded" && !text(row.deleted_at),
     sizeBytes: count(row.size_bytes),
     audioUrl: `/api/recording-audio?recordingId=${encodeURIComponent(text(row.id))}`,
@@ -83,13 +97,17 @@ export function recordingPayload(row: WorkflowRow) {
     transcription: {
       id: text(row.transcription_id),
       status: transcriptionStatus,
-      text: text(row.transcript_text, 80_000),
+      provider: text(row.transcription_provider),
+      model: text(row.transcription_model),
+      error: text(row.transcription_error),
       updatedAt: text(row.transcription_updated_at),
+      transcriptText: text(row.transcript_text, 80_000),
+      hasTranscript: Boolean(text(row.transcript_text)),
     },
   };
 }
 
-export async function operationalStatus(env: Env) {
+async function operationalStatus(env: Env) {
   const [ledger, jobs, usage, sheets] = await Promise.all([
     env.DB.prepare("SELECT value FROM quota_ledger WHERE resource = 'r2_bytes'").first<WorkflowRow>(),
     env.DB.prepare(
@@ -171,14 +189,7 @@ export async function handleRecordingAudio(env: Env, user: SessionUser, url: URL
 export async function handleRecordings(env: Env, user: SessionUser, reconcile = false): Promise<Response> {
   if (reconcile && user.role === "owner") await reconcileR2Usage(env);
   const scope = await recordingScope(env, user);
-  const query = `SELECT ro.*, ru.campaign_id, ru.lead_id AS upload_lead_id, ru.setter_user_id AS upload_setter_user_id,
-                        l.created_at AS log_created_at, l.business_name, l.phone, l.sheet_name, l.outcome, l.outcome_label,
-                        l.notes, l.duration_sec AS log_duration_sec, tj.id AS transcription_id, tj.status AS transcription_status,
-                        tj.transcript_text, tj.updated_at AS transcription_updated_at, rr.review_status, rr.review_notes
-                 FROM recording_objects ro JOIN recording_uploads ru ON ru.object_key = ro.object_key
-                 LEFT JOIN call_logs l ON l.id = ro.log_id
-                 LEFT JOIN transcription_jobs tj ON tj.recording_key = ro.id
-                 LEFT JOIN recording_reviews rr ON rr.recording_key = ro.id
+  const query = `${RECORDING_SELECT}
                  WHERE ro.upload_status = 'uploaded'${scope.clause}
                  ORDER BY ro.created_at DESC LIMIT 500`;
   const rows = await env.DB.prepare(query).bind(...scope.values).all<WorkflowRow>();
@@ -187,7 +198,7 @@ export async function handleRecordings(env: Env, user: SessionUser, reconcile = 
   return jsonResponse(payload);
 }
 
-export function retentionDecision(row: WorkflowRow): { status: string; reason: string } {
+function retentionDecision(row: WorkflowRow): { status: string; reason: string } {
   const outcome = text(row.outcome).toLowerCase();
   const role = text(row.decision_maker_role).toLowerCase();
   const duration = count(row.duration_sec);
@@ -338,4 +349,25 @@ export async function reconcileR2Usage(env: Env): Promise<void> {
   } while (cursor);
   await env.DB.prepare("UPDATE quota_ledger SET value = ?, updated_at = ? WHERE resource = 'r2_bytes'")
     .bind(total, new Date().toISOString()).run();
+}
+
+export async function handleTranscriptDownload(env: Env, user: SessionUser, url: URL): Promise<Response> {
+  const id = text(url.searchParams.get("id"), 100);
+  const job = await env.DB.prepare("SELECT * FROM transcription_jobs WHERE id = ? AND status = 'done'").bind(id).first<WorkflowRow>();
+  if (!job || !(await recordingRow(env, user, text(job.recording_key)))) {
+    return jsonResponse({ error: "Transcript was not found.", code: "not_found" }, 404);
+  }
+  const json = url.searchParams.get("format") === "json";
+  const body = json
+    ? JSON.stringify({ id, leadId: job.lead_id, outcome: job.outcome, durationSec: job.duration_sec, provider: job.provider,
+        model: job.model, completedAt: job.completed_at, text: job.transcript_text, segments: jsonArray(job.segments_json) }, null, 2)
+    : text(job.transcript_text, 1_000_000);
+  return new Response(body, {
+    headers: {
+      "Cache-Control": "no-store",
+      "Content-Type": json ? "application/json; charset=utf-8" : "text/plain; charset=utf-8",
+      "Content-Disposition": `attachment; filename="transcript-${id.slice(0, 8)}.${json ? "json" : "txt"}"`,
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 }

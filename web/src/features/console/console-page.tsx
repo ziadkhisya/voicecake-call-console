@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Building2, CalendarCheck2, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock3, ExternalLink, Filter, Globe2, List, MapPin, Megaphone, Paperclip, Phone, PhoneCall, PhoneForwarded, PhoneIncoming, RefreshCw, RotateCcw, Search, ShieldCheck, Sparkles, Square, Star, Target, UserRound, UserRoundCheck } from "lucide-react"
+import { Building2, CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock3, ExternalLink, Filter, Globe2, List, MapPin, Paperclip, Phone, RotateCcw, Search, Square, Star, UserRound } from "lucide-react"
 import { useSearchParams } from "react-router-dom"
 
 import { Button } from "@/components/ui/button"
@@ -8,228 +8,46 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Label } from "@/components/ui/label"
 import { Radio, RadioGroup } from "@/components/ui/radio-group"
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Sheet, SheetDescription, SheetHeader, SheetPanel, SheetPopup, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { useHoldSession } from "@/features/auth/tab-session"
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
+import { ConsoleSelect } from "./console-select"
+import { ConsoleTools } from "./console-tools"
+import { callbackInputValue, callbackIso, cleanPhone, decisionMakers, localDate, localStamp, normalizedBusiness, numeric, phoneOptions } from "./format"
+import { HistoryDialog } from "./history-dialog"
+import { CALLBACK_OUTCOMES, JOURNEY_STAGES, MEETING_OUTCOMES, OUTCOME_LABELS, TERMINAL_OUTCOMES, outcomeBranch } from "./outcomes"
+import { PerformanceRail } from "./performance-rail"
+import type { Campaign, Lead, LeadState, Log, Recording } from "./types"
 
-type Sheet = { name: string; callableCount?: number }
-type Campaign = { id: string; name: string; status: string; dailyTarget?: number; progress?: Record<string, number> }
-type DecisionMaker = { name?: string; role?: string }
-type PhoneOption = { value?: string; dial?: string; type?: string; label?: string; primary?: boolean }
-type Lead = {
-  id: string; sheetName?: string; rowNumber?: number; businessName?: string; phone?: string; phoneDial?: string
-  phoneNumbers?: PhoneOption[]; decisionMakers?: DecisionMaker[]; decisionMakerName?: string; decisionMakerRole?: string
-  hasDecisionMakerName?: boolean; address?: string; city?: string; category?: string; note?: string; importedNote?: string
-  hasImportedNote?: boolean; reviewCount?: number | string; ratingNumber?: number | string; googleRating?: number | string
-  averageRating?: number | string; yelpRating?: number | string; website?: string; googleMapsUrl?: string
-  priority?: { score?: number; label?: string }
-}
-type LeadState = {
-  attempts?: number; lastOutcome?: string; lastOutcomeLabel?: string; terminal?: boolean; notes?: string
-  callbackAt?: string; callbackTimezone?: string; meetingAt?: string; recordingId?: string; recordingFile?: string
-}
-type Log = {
-  id?: string; leadId?: string; outcome?: string; outcomeLabel?: string; phone?: string; businessName?: string
-  notes?: string; createdAt?: string; durationSec?: number | string; callbackAt?: string; callbackTimezone?: string
-  meetingAt?: string; recordingId?: string
-}
-type Config = { leadFile?: string; sheets?: Sheet[]; defaultSheet?: string }
 type CampaignsPayload = { campaigns?: Campaign[]; activeCampaignId?: string }
 type QueuePayload = { leads?: Lead[]; state?: { leadState?: Record<string, LeadState> }; campaign?: Campaign }
 type LogsPayload = { logs?: Log[]; leadState?: Record<string, LeadState> }
-type Recording = { recordingId?: string; fileName?: string; path?: string }
 type SaveLogPayload = { state?: LogsPayload; log?: Log }
-type Preferences = {
-  sheet?: string; campaignId?: string; queueMode?: string; search?: string; queueSortBy?: string; queueSortDir?: string
-  dmNameOnly?: boolean; searchAllSheets?: boolean; queueSource?: string; callProvider?: string
-}
 type FailedUpload = { blob: Blob; headers: Record<string, string>; message: string }
-type LeadsDashboard = { sheets?: Array<{ leads?: Lead[] }> }
-type KpiPayload = {
-  summary?: { totalCalls?: number; responses?: number; dmReached?: number; pitched?: number; resonated?: number; booked?: number; callbacks?: number; gatekeepers?: number }
-  breakdowns?: { outcomes?: Array<{ name?: string; label?: string; count?: number }> }
-}
-type SheetsStatus = {
-  ready?: boolean; enabled?: boolean; autoSyncMinutes?: number; lastSyncAt?: string; lastError?: string
-  pendingRows?: number; credentialsPresent?: boolean; configured?: boolean; spreadsheetId?: string
+type Preferences = {
+  campaignId?: string; queueMode?: string; search?: string; queueSortBy?: string; queueSortDir?: string
+  dmNameOnly?: boolean; queueSource?: string; callProvider?: string
 }
 
 const PREFS_KEY = "voicecake.console.preferences"
-const TERMINAL_OUTCOMES = new Set(["booked", "demo_discovery_booked", "not_interested", "not_interested_before_pitch", "not_interested_after_pitch", "dm_reached_not_interested", "dm_reached_already_has_solution", "dm_reached_already_has_good_ai", "dm_reached_ai_skeptical", "dm_reached_bad_fit", "dnc", "wrong_number", "number_not_in_service", "number_not_working", "bad_lead_no_contact_path", "duplicate_remove", "disqualified"])
-const CALLBACK_OUTCOMES = new Set(["callback", "dm_reached_busy_callback", "gatekeeper_callback_time_given", "gatekeeper_email_given"])
-const MEETING_OUTCOMES = new Set(["booked", "demo_discovery_booked"])
-const JOURNEY_STAGES = [
-  { id: "connection", label: "Connection", prompt: "What happened when the number was dialed?", outcomes: [
-    ["not_called", "Not called", "Attempt has not been placed yet."], ["no_answer", "No answer", "The call rang without an answer."],
-    ["voicemail", "Voicemail / answer machine", "The call reached a recorded mailbox."], ["hung_up_disconnected", "Hung up / disconnected", "The call ended before a conversation."],
-    ["connection_issue_call_failed", "Connection issue / call failed", "The provider could not complete the call."], ["wrong_number", "Wrong number", "The number belongs to someone else."],
-    ["number_not_in_service", "Number not in service", "The carrier reports an inactive number."], ["bad_lead_no_contact_path", "Bad lead / no contact path", "No usable route to this business remains."],
-    ["duplicate_remove", "Duplicate / remove", "This lead duplicates another record."], ["dnc", "Do not call", "The contact requested no further calls."],
-  ] },
-  { id: "gatekeeper", label: "Gatekeeper", prompt: "How did the gatekeeper handle the call?", outcomes: [
-    ["gatekeeper_blocked_no_transfer", "Blocked / no transfer", "Gatekeeper would not transfer."], ["gatekeeper_dm_unavailable", "DM unavailable", "Decision maker was not available."],
-    ["gatekeeper_transferred_dm_not_reached", "Transferred / DM not reached", "Transferred but did not reach the decision maker."], ["gatekeeper_callback_time_given", "Callback time given", "Gatekeeper provided a callback time."],
-    ["gatekeeper_email_given", "Email / send info", "Collect email or send information."], ["gatekeeper_message_taken", "Message taken", "Gatekeeper took a message for the decision maker."],
-    ["ivr_phone_tree_blocked", "IVR / phone tree blocked", "Automated routing prevented access."], ["asked_call_head_office", "Call head office", "Contact directed the call to a main office."],
-  ] },
-  { id: "decision_maker", label: "Decision maker", prompt: "What happened after reaching the decision maker?", outcomes: [
-    ["wrong_dm_name", "Wrong decision maker", "Contact is not the correct decision maker."], ["dm_reached_no_pitch", "Reached — no pitch", "Conversation ended before the pitch."],
-    ["not_interested_before_pitch", "Not interested — pre-pitch", "Decision maker declined before the pitch."], ["dm_reached_busy_callback", "Busy / call back", "Decision maker asked for another time."],
-    ["dm_reached_wants_email_info", "Wants email / info first", "Decision maker requested written information."], ["dm_reached_internal_review", "Needs internal review", "A partner or team must review first."],
-    ["callback", "Callback", "Schedule a specific next touch."],
-  ] },
-  { id: "pitch", label: "Pitch", prompt: "How did the pitch land?", outcomes: [
-    ["not_interested_after_pitch", "Not interested — post-pitch", "Decision maker declined after hearing the pitch."], ["dm_reached_already_has_solution", "Already has solution", "An existing solution covers the need."],
-    ["dm_reached_already_has_good_ai", "Already has good AI", "Current AI setup is satisfactory."], ["dm_reached_ai_skeptical", "AI skeptical", "Decision maker objected to an AI approach."],
-    ["dm_reached_bad_fit", "Bad fit / too small", "Business is not a viable fit."],
-  ] },
-  { id: "resonance", label: "Resonance", prompt: "Did the value resonate?", outcomes: [
-    ["resonated_not_booked", "Resonated — not booked", "Interest was clear, but no meeting was booked."],
-  ] },
-  { id: "booking", label: "Booking", prompt: "Was a discovery meeting secured?", outcomes: [
-    ["demo_discovery_booked", "Demo / discovery booked", "A meeting date and time were agreed."],
-  ] },
-] as const
-const OUTCOME_LABELS = Object.fromEntries(JOURNEY_STAGES.flatMap((stage) => stage.outcomes.map(([value, label]) => [value, label]))) as Record<string, string>
-
-type SelectOption = { label: string; value: string }
-
-function ConsoleSelect({ label, value, options, disabled, popupClassName, alignItemWithTrigger = true, onValueChange }: { label: string; value: string; options: SelectOption[]; disabled?: boolean; popupClassName?: string; alignItemWithTrigger?: boolean; onValueChange: (value: string) => void }) {
-  return (
-    <Field className="console-field">
-      <FieldLabel>{label}</FieldLabel>
-      <Select items={options} value={value} disabled={disabled} onValueChange={(next) => onValueChange(String(next || ""))}>
-        <SelectTrigger><SelectValue /></SelectTrigger>
-        <SelectPopup className={popupClassName} alignItemWithTrigger={alignItemWithTrigger}>{options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectPopup>
-      </Select>
-    </Field>
-  )
-}
 
 function storedPreferences(): Preferences {
   try { return JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") as Preferences } catch { return {} }
 }
 
-function cleanPhone(value = "") {
-  const text = String(value).trim()
-  const digits = text.replace(/\D/g, "")
-  return digits ? `${text.startsWith("+") ? "+" : ""}${digits}` : ""
-}
-
-function decisionMakers(lead?: Lead) {
-  const rows = (lead?.decisionMakers || []).filter((item) => item.name || item.role)
-  if (rows.length) return rows
-  return lead?.decisionMakerName || lead?.decisionMakerRole ? [{ name: lead.decisionMakerName, role: lead.decisionMakerRole }] : []
-}
-
-function phoneOptions(lead?: Lead) {
-  const rows = (lead?.phoneNumbers || []).map((phone) => ({
-    value: String(phone.value || phone.dial || "").trim(), dial: cleanPhone(phone.dial || phone.value),
-    type: String(phone.type || phone.label || "Phone"), primary: Boolean(phone.primary),
-  })).filter((phone) => phone.value || phone.dial)
-  const fallback = cleanPhone(lead?.phoneDial || lead?.phone)
-  if (fallback && !rows.some((phone) => phone.dial === fallback)) rows.unshift({ value: lead?.phone || fallback, dial: fallback, type: "Primary", primary: true })
-  return rows.filter((phone, index) => phone.dial && rows.findIndex((item) => item.dial === phone.dial) === index)
-}
-
-function numeric(...values: unknown[]) {
-  const value = values.find((item) => item !== "" && item !== null && item !== undefined)
-  const match = String(value ?? "").match(/-?\d+(?:\.\d+)?/)
-  return match ? Number(match[0]) : 0
-}
-
-function normalizedBusiness(value = "") {
-  return value.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim()
-}
-
-function outcomeBranch(outcome = "") {
-  return JOURNEY_STAGES.find((stage) => stage.outcomes.some(([value]) => value === outcome))?.id || "connection"
-}
-
-function formatTimer(seconds: number) {
-  const safe = Math.max(0, Math.floor(seconds || 0))
-  return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`
-}
-
-function formatDateTime(value = "") {
-  if (!value) return "-"
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
-}
-
-function callbackIso(value: string, timeZone: string) {
-  if (!value) return ""
-  const [dateText, timeText = "09:00"] = value.split("T")
-  const [year, month, day] = dateText.split("-").map(Number)
-  const [hour, minute] = timeText.split(":").map(Number)
-  if (!year || !month || !day || Number.isNaN(hour) || Number.isNaN(minute)) return value
-  try {
-    const formatter = new Intl.DateTimeFormat("en-CA", { timeZone, hour12: false, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
-    const desiredUtc = Date.UTC(year, month - 1, day, hour, minute)
-    let utc = desiredUtc
-    for (let index = 0; index < 3; index += 1) {
-      const parts = Object.fromEntries(formatter.formatToParts(new Date(utc)).map((part) => [part.type, part.value]))
-      const zonedAsUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour === "24" ? "00" : parts.hour), Number(parts.minute))
-      utc = desiredUtc - (zonedAsUtc - utc)
-    }
-    return new Date(utc).toISOString()
-  } catch { return value }
-}
-
-function callbackInputValue(value: string, timeZone: string) {
-  if (!value) return ""
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return value
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value.slice(0, 16)
-  try {
-    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone, hour12: false, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(date).map((part) => [part.type, part.value]))
-    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour === "24" ? "00" : parts.hour}:${parts.minute}`
-  } catch { return value.slice(0, 16) }
-}
-
-function localStamp(value = new Date()) {
-  const pad = (part: number) => String(part).padStart(2, "0")
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}_${pad(value.getHours())}-${pad(value.getMinutes())}-${pad(value.getSeconds())}`
-}
-
-function localDate(value: Date) {
-  const pad = (part: number) => String(part).padStart(2, "0")
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`
-}
-
-function kpiPath(range: string) {
-  if (range === "all") return "/api/kpis?period=day&range=all_time&allTime=1"
-  const now = new Date()
-  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const to = new Date(from)
-  if (range === "yesterday") { from.setDate(from.getDate() - 1); to.setDate(to.getDate() - 1) }
-  if (range === "this_week") from.setDate(from.getDate() - ((from.getDay() + 6) % 7))
-  if (range === "last_week") { from.setDate(from.getDate() - ((from.getDay() + 6) % 7) - 7); to.setTime(from.getTime()); to.setDate(to.getDate() + 6) }
-  const params = new URLSearchParams({ period: "day", from: localDate(from), to: localDate(to) })
-  return `/api/kpis?${params}`
-}
-
-function percent(value: number, total: number) {
-  return total ? `${Math.round((value / total) * 100)}%` : "0%"
-}
 
 export function ConsolePage() {
   const user = useCurrentUser().data!
   const isSetter = user.role === "setter"
   const prefs = useMemo(storedPreferences, [])
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
   const linkedLeadId = params.get("leadId") || ""
-  const linkedSheet = linkedLeadId.includes("::") ? linkedLeadId.split("::")[0] : ""
-  const [sheet, setSheet] = useState(linkedSheet || prefs.sheet || "")
   const [campaignId, setCampaignId] = useState(params.get("campaignId") || prefs.campaignId || "")
   const [search, setSearch] = useState(prefs.search || "")
   const [queueMode, setQueueMode] = useState(prefs.queueMode || "active")
-  const [searchAllSheets, setSearchAllSheets] = useState(Boolean(prefs.searchAllSheets))
   const [sortBy, setSortBy] = useState(prefs.queueSortBy || "row")
   const [sortDir, setSortDir] = useState(prefs.queueSortDir || "desc")
   const [dmOnly, setDmOnly] = useState(Boolean(prefs.dmNameOnly))
@@ -272,18 +90,6 @@ export function ConsolePage() {
   const [queuePage, setQueuePage] = useState(0)
   const [advancedOpen, setAdvancedOpen] = useState(true)
   const [notesTab, setNotesTab] = useState("notes")
-  const [statsRange, setStatsRange] = useState("today")
-  const [exportType, setExportType] = useState("performance")
-  const [exportFormat, setExportFormat] = useState("xlsx")
-  const [exportRange, setExportRange] = useState("today")
-  const [sheetBusy, setSheetBusy] = useState(false)
-  const [sheetMessage, setSheetMessage] = useState("")
-  const [kpiSheetId, setKpiSheetId] = useState("")
-  const [kpiSheetEnabled, setKpiSheetEnabled] = useState(true)
-  const [kpiSheetInterval, setKpiSheetInterval] = useState("0")
-  const [transcriptSheetId, setTranscriptSheetId] = useState("")
-  const [transcriptSheetEnabled, setTranscriptSheetEnabled] = useState(true)
-  const [transcriptSheetInterval, setTranscriptSheetInterval] = useState("0")
   const campaignInitialized = useRef(false)
   const displayStreamRef = useRef<MediaStream | null>(null)
   const micStreamRef = useRef<MediaStream | null>(null)
@@ -299,34 +105,7 @@ export function ConsolePage() {
   const callTimerRef = useRef<number | null>(null)
   const attachmentInputRef = useRef<HTMLInputElement | null>(null)
 
-  const config = useQuery({ queryKey: ["console-config"], queryFn: () => apiRequest<Config>("/api/config") })
   const campaigns = useQuery({ queryKey: ["console-campaigns"], queryFn: () => apiRequest<CampaignsPayload>("/api/campaigns") })
-  const allSheets = useQuery({ queryKey: ["console-all-sheets"], queryFn: () => apiRequest<LeadsDashboard>("/api/leads-dashboard"), enabled: !isSetter && searchAllSheets && !campaignId })
-  const performance = useQuery({ queryKey: ["console-performance", statsRange], queryFn: () => apiRequest<KpiPayload>(kpiPath(statsRange)) })
-  const canManageSheets = user.role === "owner" || user.role === "manager"
-  const kpiSheets = useQuery({ queryKey: ["console-sheets", "kpi"], queryFn: () => apiRequest<SheetsStatus>("/api/google-sheets-sync"), enabled: canManageSheets })
-  const transcriptSheets = useQuery({ queryKey: ["console-sheets", "transcript"], queryFn: () => apiRequest<SheetsStatus>("/api/google-transcript-sheets-sync"), enabled: canManageSheets })
-
-  useEffect(() => {
-    const status = kpiSheets.data
-    if (!status) return
-    if (status.spreadsheetId !== undefined) setKpiSheetId(status.spreadsheetId)
-    setKpiSheetEnabled(status.enabled !== false)
-    setKpiSheetInterval(String(status.autoSyncMinutes || 0))
-  }, [kpiSheets.data])
-
-  useEffect(() => {
-    const status = transcriptSheets.data
-    if (!status) return
-    if (status.spreadsheetId !== undefined) setTranscriptSheetId(status.spreadsheetId)
-    setTranscriptSheetEnabled(status.enabled !== false)
-    setTranscriptSheetInterval(String(status.autoSyncMinutes || 0))
-  }, [transcriptSheets.data])
-
-  useEffect(() => {
-    const sheets = config.data?.sheets || []
-    if (!isSetter && (!sheet || !sheets.some((item) => item.name === sheet))) setSheet(sheets.find((item) => item.name === config.data?.defaultSheet)?.name || sheets[0]?.name || "")
-  }, [config.data, isSetter, sheet])
 
   useEffect(() => {
     const rows = campaigns.data?.campaigns || []
@@ -338,16 +117,16 @@ export function ConsolePage() {
   }, [campaignId, campaigns.data, isSetter])
 
   const queue = useQuery({
-    queryKey: ["console-queue", campaignId, sheet],
-    enabled: Boolean(campaignId || (!isSetter && sheet)),
+    queryKey: ["console-queue", campaignId],
+    enabled: Boolean(campaignId),
     queryFn: async () => {
-      const path = campaignId ? `/api/campaign-leads?campaignId=${encodeURIComponent(campaignId)}` : `/api/leads?sheet=${encodeURIComponent(sheet)}`
+      const path = `/api/campaign-leads?campaignId=${encodeURIComponent(campaignId)}`
       const [work, logs] = await Promise.all([apiRequest<QueuePayload>(path), apiRequest<LogsPayload>("/api/logs")])
       return { leads: work.leads || [], campaign: work.campaign, leadState: logs.leadState || work.state?.leadState || {}, logs: logs.logs || [] }
     },
   })
 
-  const queueLeads = useMemo(() => searchAllSheets && !campaignId && !isSetter ? (allSheets.data?.sheets || []).flatMap((item) => item.leads || []) : (queue.data?.leads || []), [allSheets.data, campaignId, isSetter, queue.data?.leads, searchAllSheets])
+  const queueLeads = useMemo(() => queue.data?.leads || [], [queue.data?.leads])
 
   const filtered = useMemo(() => {
     const leads = [...queueLeads]
@@ -422,15 +201,15 @@ export function ConsolePage() {
 
   useEffect(() => {
     setQueuePage(0)
-  }, [campaignId, dmOnly, queueMode, search, searchAllSheets, sheet, sortBy, sortDir])
+  }, [campaignId, dmOnly, queueMode, search, sortBy, sortDir])
 
   useEffect(() => {
     if (linkedLeadId && queue.data?.leads.some((item) => item.id === linkedLeadId) && !filtered.some((item) => item.id === linkedLeadId) && queueMode !== "all") setQueueMode("all")
   }, [filtered, linkedLeadId, queue.data?.leads, queueMode])
 
   useEffect(() => {
-    try { localStorage.setItem(PREFS_KEY, JSON.stringify({ sheet, campaignId, queueMode, search, searchAllSheets, queueSortBy: sortBy, queueSortDir: sortDir, dmNameOnly: dmOnly, queueSource, callProvider: provider })) } catch { /* best effort */ }
-  }, [campaignId, dmOnly, provider, queueMode, queueSource, search, searchAllSheets, sheet, sortBy, sortDir])
+    try { localStorage.setItem(PREFS_KEY, JSON.stringify({ campaignId, queueMode, search, queueSortBy: sortBy, queueSortDir: sortDir, dmNameOnly: dmOnly, queueSource, callProvider: provider })) } catch { /* best effort */ }
+  }, [campaignId, dmOnly, provider, queueMode, queueSource, search, sortBy, sortDir])
 
   // oxlint-disable react-hooks/exhaustive-deps -- Query refreshes must not overwrite active draft.
   useEffect(() => {
@@ -837,47 +616,6 @@ export function ConsolePage() {
     try { localStorage.setItem("voicecake.queuePanelCollapsed", next ? "1" : "0") } catch { /* best effort */ }
   }
 
-  async function saveSheetSettings(kind: "kpi" | "transcript", quiet = false) {
-    const endpoint = kind === "kpi" ? "/api/google-sheets-sync" : "/api/google-transcript-sheets-sync"
-    const payload = kind === "kpi"
-      ? { enabled: kpiSheetEnabled, spreadsheetId: kpiSheetId.trim(), autoSyncMinutes: Number(kpiSheetInterval) }
-      : { enabled: transcriptSheetEnabled, spreadsheetId: transcriptSheetId.trim(), autoSyncMinutes: Number(transcriptSheetInterval) }
-    const response = await apiRequest<{ status?: SheetsStatus }>(endpoint, { method: "POST", body: JSON.stringify(payload) })
-    if (!quiet) setSheetMessage(`${kind === "kpi" ? "KPI" : "Transcript"} Sheets settings saved.`)
-    await (kind === "kpi" ? kpiSheets : transcriptSheets).refetch()
-    return response.status
-  }
-
-  async function runSheetSync(kind: "kpi" | "transcript", history = false) {
-    if (sheetBusy) return
-    const endpoint = kind === "kpi" ? "/api/google-sheets-sync" : "/api/google-transcript-sheets-sync"
-    setSheetBusy(true)
-    setSheetMessage(history ? "Syncing KPI historyâ€¦" : `Syncing ${kind === "kpi" ? "KPI" : "transcript"} rowsâ€¦`)
-    try {
-      if (user.role === "owner") await saveSheetSettings(kind, true)
-      const result = await apiRequest<{ written?: number; pending?: number; rowCounts?: Record<string, number>; status?: SheetsStatus }>(`${endpoint}/run`, { method: "POST", body: JSON.stringify(history ? { mode: "history" } : {}) })
-      const written = result.written ?? Object.values(result.rowCounts || {}).reduce((sum, value) => sum + Number(value || 0), 0)
-      setSheetMessage(`${history ? "History sync" : "Sync"} finished: ${written} row${written === 1 ? "" : "s"} written.`)
-      await (kind === "kpi" ? kpiSheets : transcriptSheets).refetch()
-    } catch (syncError) { setSheetMessage(syncError instanceof Error ? syncError.message : "Sheets sync failed.") }
-    finally { setSheetBusy(false) }
-  }
-
-  function syncPanel(kind: "kpi" | "transcript", label: string, sync: SheetsStatus | undefined) {
-    const isKpi = kind === "kpi"
-    const sheetId = isKpi ? kpiSheetId : transcriptSheetId
-    const enabled = isKpi ? kpiSheetEnabled : transcriptSheetEnabled
-    const interval = isKpi ? kpiSheetInterval : transcriptSheetInterval
-    return <section className="console-sync-section"><div className="console-sync-summary"><strong>{label}</strong><span>{sync?.ready ? "Ready" : sync?.configured ? "Credentials needed" : "Setup needed"}</span><small>{sync?.lastSyncAt ? `Last sync ${formatDateTime(sync.lastSyncAt)}` : "Never synced"}{typeof sync?.pendingRows === "number" ? ` - ${sync.pendingRows} pending` : ""}</small></div>{user.role === "owner" ? <><label className="field"><span>Spreadsheet ID</span><input value={sheetId} autoComplete="off" onChange={(event) => isKpi ? setKpiSheetId(event.target.value) : setTranscriptSheetId(event.target.value)} /></label><label className="field"><span>Auto sync</span><select value={interval} onChange={(event) => isKpi ? setKpiSheetInterval(event.target.value) : setTranscriptSheetInterval(event.target.value)}><option value="0">Off</option><option value="10">Every 10 minutes</option><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60">Every hour</option></select></label><label className="console-toggle"><input type="checkbox" checked={enabled} onChange={(event) => isKpi ? setKpiSheetEnabled(event.target.checked) : setTranscriptSheetEnabled(event.target.checked)} /><span>Run while VoiceCake is open</span></label></> : null}<div className="console-sync-actions">{user.role === "owner" ? <button type="button" disabled={sheetBusy} onClick={() => { void saveSheetSettings(kind) }}>Save</button> : null}<button type="button" disabled={sheetBusy} onClick={() => { void runSheetSync(kind) }}>Sync now</button>{isKpi ? <button type="button" disabled={sheetBusy} onClick={() => { void runSheetSync(kind, true) }}>Sync all history</button> : null}</div></section>
-  }
-
-  function closeTool() {
-    setParams((currentParams) => {
-      const next = new URLSearchParams(currentParams)
-      next.delete("tool")
-      return next
-    }, { replace: true })
-  }
 
   // oxlint-disable react-hooks/exhaustive-deps -- Deep-link autocall is intentionally one-shot.
   useEffect(() => {
@@ -887,17 +625,16 @@ export function ConsolePage() {
   }, [activePhone, autoCallHandled, lead, linkedLeadId, params])
   // oxlint-enable react-hooks/exhaustive-deps
 
-  if (config.isPending || campaigns.isPending) return <div className="console-state-shell" aria-label="Loading Console"><div className="console-state-grid"><Skeleton /><Skeleton /><Skeleton /></div></div>
-  if (config.error || campaigns.error) return <div className="console-state-shell console-state-error" role="alert"><strong>Console couldn’t load</strong><p>{(config.error || campaigns.error)?.message}</p><Button variant="outline" onClick={() => { void Promise.all([config.refetch(), campaigns.refetch()]) }}><RotateCcw />Retry</Button></div>
+  if (campaigns.isPending) return <div className="console-state-shell" aria-label="Loading Console"><div className="console-state-grid"><Skeleton /><Skeleton /><Skeleton /></div></div>
+  if (campaigns.error) return <div className="console-state-shell console-state-error" role="alert"><strong>Console couldn’t load</strong><p>{campaigns.error.message}</p><Button variant="outline" onClick={() => { void campaigns.refetch() }}><RotateCcw />Retry</Button></div>
 
   const progress = activeCampaign?.progress || {}
-  const campaignSummary = activeCampaign ? `${activeCampaign.name}: ${progress.todayCalls || 0}/${progress.dailyTarget || activeCampaign.dailyTarget || 0} today, ${progress.todayRemaining || 0} left. ${progress.totalCalls || 0} total calls logged.` : isSetter ? "No active campaign is assigned. Ask manager to assign your queue." : "No campaign selected. Sheet queue mode is active."
+  const campaignSummary = activeCampaign ? `${activeCampaign.name}: ${progress.todayCalls || 0}/${progress.dailyTarget || activeCampaign.dailyTarget || 0} today, ${progress.todayRemaining || 0} left. ${progress.totalCalls || 0} total calls logged.` : isSetter ? "No active campaign is assigned. Ask manager to assign your queue." : "No campaign selected. Choose one to load its call queue."
   const dm = dms[shownDmIndex]
   const reviewCount = lead?.reviewCount == null || ["", "null", "none", "nan"].includes(String(lead.reviewCount).trim().toLowerCase())
     ? undefined
     : lead.reviewCount
   const rating = [lead?.ratingNumber, lead?.googleRating, lead?.averageRating, lead?.yelpRating].find((value) => value !== "" && value !== undefined && value !== null)
-  const latestHistory = history[0]
   const recorderLabel = recordingSaving ? "Saving" : recording ? "Recording" : recordingScheduled ? "Queued" : armed ? "Armed" : "Off"
   const recordingStatus = failedUpload ? failedUpload.message : recordingSaving ? "Saving recording" : recording ? "Recording current attempt" : recordingScheduled ? "Recording will start 5s after call launch." : armed ? "Recorder armed. Stay on Console while calling." : "Arm recorder once, choose Entire screen, and enable system audio."
   const shownStage = JOURNEY_STAGES.find((stage) => stage.id === outcomeGroup) || JOURNEY_STAGES[0]
@@ -905,43 +642,6 @@ export function ConsolePage() {
   const followupValid = Boolean(selectedOutcome)
     && (!CALLBACK_OUTCOMES.has(selectedOutcome) || Boolean(callbackAt))
     && (!MEETING_OUTCOMES.has(selectedOutcome) || Boolean(meetingAt))
-  const kpis = performance.data?.summary || {}
-  const outcomeMix = performance.data?.breakdowns?.outcomes || []
-  const gatekeepers = Number(kpis.gatekeepers) || outcomeMix.filter((item) => String(item.name || item.label || "").toLowerCase().includes("gatekeeper")).reduce((sum, item) => sum + Number(item.count || 0), 0)
-  const performanceStats = [
-    { label: "Calls", value: Number(kpis.totalCalls) || 0, icon: PhoneCall },
-    { label: "Responses", value: Number(kpis.responses) || 0, icon: PhoneIncoming },
-    { label: "DM reached", value: Number(kpis.dmReached) || 0, icon: UserRoundCheck },
-    { label: "Pitched", value: Number(kpis.pitched) || 0, icon: Megaphone },
-    { label: "Resonated", value: Number(kpis.resonated) || 0, icon: Sparkles },
-    { label: "Booked", value: Number(kpis.booked) || 0, icon: CalendarCheck2 },
-    { label: "Callbacks", value: Number(kpis.callbacks) || 0, icon: PhoneForwarded },
-    { label: "Gatekeepers", value: gatekeepers, icon: ShieldCheck },
-  ] as const
-  const funnel = [
-    ["Calls", Number(kpis.totalCalls) || 0, Number(kpis.totalCalls) || 0],
-    ["Responses", Number(kpis.responses) || 0, Number(kpis.totalCalls) || 0],
-    ["DM reached", Number(kpis.dmReached) || 0, Number(kpis.responses) || 0],
-    ["Pitched", Number(kpis.pitched) || 0, Number(kpis.dmReached) || 0],
-    ["Resonated", Number(kpis.resonated) || 0, Number(kpis.pitched) || 0],
-    ["Booked", Number(kpis.booked) || 0, Number(kpis.pitched) || 0],
-  ] as const
-  const target = Number(progress.dailyTarget || activeCampaign?.dailyTarget || 200)
-  const totalOutcomes = outcomeMix.reduce((sum, item) => sum + Number(item.count || 0), 0)
-  const mixCount = (matches: (name: string) => boolean) => outcomeMix.reduce((sum, item) => sum + (matches(String(item.name || item.label || "").toLowerCase()) ? Number(item.count || 0) : 0), 0)
-  const outcomeSummary = [
-    ["Booked", mixCount((name) => name.includes("booked"))],
-    ["Callbacks set", mixCount((name) => name.includes("callback"))],
-    ["Not interested", mixCount((name) => name.includes("not interested"))],
-    ["No answer", mixCount((name) => name.includes("no answer"))],
-  ] as const
-  const outcomeScale = Math.max(1, totalOutcomes)
-  const bookedEnd = (outcomeSummary[0][1] / outcomeScale) * 100
-  const callbacksEnd = bookedEnd + (outcomeSummary[1][1] / outcomeScale) * 100
-  const notInterestedEnd = callbacksEnd + (outcomeSummary[2][1] / outcomeScale) * 100
-  const noAnswerEnd = notInterestedEnd + (outcomeSummary[3][1] / outcomeScale) * 100
-  const outcomeDonut = totalOutcomes ? `conic-gradient(var(--console-chart-1) 0 ${bookedEnd}%,var(--console-chart-2) ${bookedEnd}% ${callbacksEnd}%,var(--console-chart-3) ${callbacksEnd}% ${notInterestedEnd}%,var(--console-chart-4) ${notInterestedEnd}% ${noAnswerEnd}%,var(--console-chart-5) ${noAnswerEnd}% 100%)` : "var(--console-border)"
-  const outcomeDonutLabel = `Outcome distribution. Booked ${percent(outcomeSummary[0][1], totalOutcomes)} (${outcomeSummary[0][1]}), callbacks set ${percent(outcomeSummary[1][1], totalOutcomes)} (${outcomeSummary[1][1]}), not interested ${percent(outcomeSummary[2][1], totalOutcomes)} (${outcomeSummary[2][1]}), no answer ${percent(outcomeSummary[3][1], totalOutcomes)} (${outcomeSummary[3][1]})`
   const renderQueueLead = (item: Lead) => {
     const itemState = queue.data?.leadState[item.id] || {}
     return (
@@ -959,11 +659,9 @@ export function ConsolePage() {
           <div className="console-runway-head"><Button variant="outline" size="icon" aria-label={queueCollapsed ? "Expand calling runway" : "Collapse calling runway"} aria-expanded={!queueCollapsed} onClick={toggleQueue}>{queueCollapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}</Button>{!queueCollapsed ? <div><span>Calling runway</span><strong>{filtered.length} leads</strong></div> : null}</div>
           {queueCollapsed ? <div className="console-runway-rail"><div className="console-rail-count"><span>Queue</span><strong>{filtered.length}</strong></div>{filtered.slice(selectedIndex, selectedIndex + 3).map((item) => <button key={item.id} type="button" aria-label={`Select ${item.businessName || "lead"}`} onClick={() => { void selectLead(item.id) }}><span>{(item.businessName || "?").slice(0, 2).toUpperCase()}</span><i className={item.id === lead?.id ? "active" : ""} /></button>)}<div className="console-rail-nav"><Button variant="ghost" size="icon-xs" aria-label="Previous lead" disabled={!lead || selectedIndex === 0} onClick={() => { void move(-1) }}><ChevronUp /></Button><Button variant="ghost" size="icon-xs" aria-label="Next lead" disabled={!lead || selectedIndex >= filtered.length - 1} onClick={() => { void move(1) }}><ChevronDown /></Button></div></div> : null}
           <div className="console-control-stack">
-            <ConsoleSelect label="Campaign" value={campaignId} disabled={unfinished || (isSetter && (campaigns.data?.campaigns?.length || 0) <= 1)} onValueChange={(value) => { setCampaignId(value); setSelectedId("") }} options={[{ value: "", label: sheet || "No campaign" }, ...(campaigns.data?.campaigns || []).filter((campaign) => campaign.status !== "archived").map((campaign) => ({ value: campaign.id, label: `${campaign.name} (${campaign.progress?.todayCalls || 0}/${campaign.progress?.dailyTarget || campaign.dailyTarget || 0} today)` }))]} />
+            <ConsoleSelect label="Campaign" value={campaignId} disabled={unfinished || (isSetter && (campaigns.data?.campaigns?.length || 0) <= 1)} onValueChange={(value) => { setCampaignId(value); setSelectedId("") }} options={[{ value: "", label: "No campaign" }, ...(campaigns.data?.campaigns || []).filter((campaign) => campaign.status !== "archived").map((campaign) => ({ value: campaign.id, label: `${campaign.name} (${campaign.progress?.todayCalls || 0}/${campaign.progress?.dailyTarget || campaign.dailyTarget || 0} today)` }))]} />
             <p className="console-campaign-summary">{campaignSummary}</p>
-            <ConsoleSelect label="Sheet" value={sheet} disabled={unfinished || Boolean(campaignId) || isSetter} onValueChange={(value) => { setSheet(value); setSelectedId("") }} options={(config.data?.sheets || []).map((item) => ({ value: item.name, label: `${item.name} (${item.callableCount || 0})` }))} />
             <label className="field console-search-field"><span>Search</span><Search aria-hidden="true" /><input type="search" value={search} placeholder="Search company, phone, city…" onChange={(event) => setSearch(event.target.value)} /></label>
-            {!isSetter ? <Label className="console-toggle"><Checkbox checked={searchAllSheets} disabled={Boolean(campaignId)} onCheckedChange={(checked) => setSearchAllSheets(Boolean(checked))} /><span>Search across all sheets</span></Label> : null}
             <div className="console-queue-mode-row"><ConsoleSelect label="Queue" value={queueMode} onValueChange={setQueueMode} options={[{ value: "active", label: "Active" }, { value: "fresh", label: "Fresh" }, { value: "callbacks", label: "Callbacks" }, { value: "all", label: "All" }]} /><Button variant="outline" size="icon" aria-label="Advanced queue filters" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen((value) => !value)}><Filter aria-hidden="true" /></Button></div>
             {!isSetter ? <div className="console-source-tabs" role="group" aria-label="Calling source"><Button variant={queueSource === "sheet" ? "default" : "ghost"} size="sm" onClick={() => { setQueueSource("sheet"); setPhoneOverride("") }}>Sheet</Button><Button variant={queueSource === "manual" ? "default" : "ghost"} size="sm" onClick={() => setQueueSource("manual")}>Manual</Button></div> : null}
             {queueSource === "manual" ? <div className="console-manual"><label className="field"><span>Manual phone</span><input type="tel" value={manualPhone} placeholder="+44…" onChange={(event) => setManualPhone(event.target.value)} /></label><button className="secondary-btn" type="button" onClick={useManualPhone}>Use number</button></div> : null}
@@ -1011,33 +709,11 @@ export function ConsolePage() {
           </section>
         </section>
 
-        <aside className="console-performance-rail" aria-label="Console analytics">
-          <section className="console-rail-card console-performance-card" aria-labelledby="console-live-performance-title" aria-busy={performance.isFetching}>
-            <div className="console-performance-head"><div><h2 id="console-live-performance-title">Live performance</h2>{performance.isPending ? <span role="status">Loading period</span> : null}</div><div><ConsoleSelect label="Period" value={statsRange} popupClassName="console-period-popup" alignItemWithTrigger={false} onValueChange={setStatsRange} options={[{ value: "today", label: "Today" }, { value: "yesterday", label: "Yesterday" }, { value: "this_week", label: "This week" }, { value: "last_week", label: "Last week" }, { value: "all", label: "All time" }]} /><Button variant="outline" size="icon" aria-label="Refresh performance" loading={performance.isFetching} onClick={() => { void performance.refetch() }}><RefreshCw aria-hidden="true" /></Button></div></div>
-            {performance.error ? <div className="console-rail-error" role="alert">{performance.error.message}</div> : null}
-            <div className="console-performance-grid">{performanceStats.map(({ label, value, icon: Icon }) => <div className="console-stat" key={label}><span><Icon aria-hidden="true" />{label}</span><strong>{value}</strong></div>)}</div>
-          </section>
-          <section className="console-rail-card console-funnel" aria-labelledby="console-call-funnel-title"><div className="console-rail-section-head"><h3 id="console-call-funnel-title">Call funnel</h3><a href="/kpis">Open KPIs</a></div>{funnel.map(([label, value, base], index) => <div className="console-funnel-stage" key={label}><div className="console-funnel-meta"><span>{label}</span><strong>{value}</strong><small>{label === "Calls" ? "100%" : percent(value, base)}</small></div><div className="console-funnel-track"><i style={{ width: `${base ? Math.max(value ? 3 : 0, Math.min(100, (value / base) * 100)) : 0}%` }} /></div>{index < funnel.length - 1 ? <ChevronDown className="console-funnel-arrow" aria-hidden="true" /> : null}</div>)}</section>
-          <section className="console-rail-card console-goal-card" aria-label="Session goal and outcome mix">
-            <div className="console-progress"><div className="console-rail-section-head"><h3>Session goal</h3><Target aria-hidden="true" /></div><div className="console-progress-value"><strong>{Number(kpis.totalCalls) || 0} / {target} calls</strong><small>{percent(Number(kpis.totalCalls) || 0, target)}</small></div><div className="console-progress-track"><i style={{ width: `${Math.min(100, ((Number(kpis.totalCalls) || 0) / Math.max(1, target)) * 100)}%` }} /></div></div>
-            <div className="console-outcome-mix"><div className="console-rail-section-head"><h3>Outcome mix</h3><a href="/logs">Open logs</a></div><div className="console-outcome-layout"><div className="console-outcome-legend">{outcomeSummary.map(([label, value], index) => <div key={label}><span><i className={`tone-${index + 1}`} aria-hidden="true" />{label}</span><strong>{percent(value, totalOutcomes)} ({value})</strong></div>)}</div><div className="console-outcome-donut" role="img" aria-label={outcomeDonutLabel} style={{ background: outcomeDonut }}><span aria-hidden="true" /></div></div></div>
-          </section>
-        </aside>
+        <PerformanceRail target={Number(progress.dailyTarget || activeCampaign?.dailyTarget || 200)} />
       </section>
 
-      <Sheet open={canManageSheets && ["sync", "export"].includes(params.get("tool") || "")} onOpenChange={(open) => { if (!open) closeTool() }}>
-        <SheetPopup side="left">
-          <SheetHeader>
-            <SheetTitle>{params.get("tool") === "sync" ? "Sync" : "Export"}</SheetTitle>
-            <SheetDescription>{params.get("tool") === "sync" ? "Manage Google Sheets connections and run syncs." : "Download Console data for the selected period."}</SheetDescription>
-          </SheetHeader>
-          <SheetPanel className="console-tool-panel">
-            {params.get("tool") === "sync" ? <>{syncPanel("kpi", "Performance sheet", kpiSheets.data)}{syncPanel("transcript", "Transcript sheet", transcriptSheets.data)}{sheetMessage ? <p className="console-sync-message" role="status">{sheetMessage}</p> : null}</> : <form className="console-export-form" method="get" action="/api/export/console"><label className="field"><span>Data</span><select name="type" value={exportType} onChange={(event) => { setExportType(event.target.value); if (event.target.value === "everything" && exportFormat === "csv") setExportFormat("xlsx") }}><option value="performance">Performance</option><option value="logs">Logs</option><option value="transcriptions">Transcriptions</option><option value="analysis_pack">Call analysis pack</option><option value="everything">Everything</option></select></label><label className="field"><span>Format</span><select name="format" value={exportFormat} onChange={(event) => setExportFormat(event.target.value)}><option value="xlsx">Excel</option>{exportType !== "everything" ? <option value="csv">CSV</option> : null}<option value="json">JSON</option></select></label><label className="field"><span>Period</span><select name="range" value={exportRange} onChange={(event) => setExportRange(event.target.value)}><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="this_week">This week</option><option value="last_week">Last week</option><option value="all_time">All time</option><option value="custom">Custom</option></select></label>{exportRange === "custom" ? <div className="console-export-dates"><label className="field"><span>From</span><input name="from" type="date" required /></label><label className="field"><span>To</span><input name="to" type="date" required /></label></div> : null}<button className="primary-btn" type="submit">Download</button></form>}
-          </SheetPanel>
-        </SheetPopup>
-      </Sheet>
-
-      {historyOpen ? <div className="console-history-modal" role="dialog" aria-modal="true" aria-labelledby="console-history-title"><button className="console-history-backdrop" type="button" aria-label="Close history" onClick={() => setHistoryOpen(false)} /><section><header><div><span>Lead activity</span><h2 id="console-history-title">{lead?.businessName || "Lead history"}</h2><p>{lead ? `${lead.sheetName || "-"} · Row ${lead.rowNumber || "-"}` : "No lead selected"}</p></div><button className="secondary-btn compact-btn" type="button" onClick={() => setHistoryOpen(false)}>Close</button></header><div className="console-history-metrics"><div><span>Attempts</span><strong>{history.filter((log) => log.outcome !== "skipped").length}</strong></div><div><span>Latest outcome</span><strong>{latestHistory?.outcomeLabel || OUTCOME_LABELS[latestHistory?.outcome || ""] || "-"}</strong></div><div><span>Callback</span><strong>{current.callbackAt ? formatDateTime(current.callbackAt) : "Not set"}</strong></div></div><div className="console-history-list">{!history.length ? <div className="console-history-empty">No previous attempts for this lead.</div> : history.map((log, index) => <article key={log.id || `${log.createdAt}-${index}`}><div><strong>Attempt {history.length - index}</strong><span>{log.outcomeLabel || OUTCOME_LABELS[log.outcome || ""] || log.outcome || "-"}</span></div><dl><div><dt>Time</dt><dd>{formatDateTime(log.createdAt)}</dd></div><div><dt>Duration</dt><dd>{formatTimer(Number(log.durationSec) || 0)}</dd></div></dl><p>{log.notes || "No notes."}</p>{log.callbackAt || log.meetingAt ? <small>{[log.callbackAt ? `Callback: ${formatDateTime(log.callbackAt)}` : "", log.meetingAt ? `Meeting: ${formatDateTime(log.meetingAt)}` : ""].filter(Boolean).join(" · ")}</small> : null}{log.recordingId ? <a href={`/api/recording-audio?recordingId=${encodeURIComponent(log.recordingId)}`} target="_blank" rel="noreferrer">Open recording</a> : null}</article>)}</div></section></div> : null}
+      <ConsoleTools />
+      {historyOpen ? <HistoryDialog lead={lead} history={history} callbackAt={current.callbackAt} onClose={() => setHistoryOpen(false)} /> : null}
     </div>
   )
 }

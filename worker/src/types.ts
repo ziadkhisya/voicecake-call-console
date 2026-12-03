@@ -1,10 +1,12 @@
 import { capabilitiesFor, userPayload } from "./users";
 
-export type Role = "owner" | "director" | "manager" | "setter";
+import type { Role } from "../../shared/api";
+
+export type { Role };
 
 export type UserStatus = "active" | "disabled";
 
-export interface D1Result<T = Record<string, unknown>> {
+interface D1Result<T = Record<string, unknown>> {
   results?: T[];
   success: boolean;
 }
@@ -17,16 +19,16 @@ export interface D1PreparedStatement {
   raw<T = unknown[]>(): Promise<T[]>;
 }
 
-export interface D1Database {
+interface D1Database {
   prepare(query: string): D1PreparedStatement;
   batch<T = Record<string, unknown>>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]>;
 }
 
-export interface Fetcher {
+interface Fetcher {
   fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
 }
 
-export interface R2Object {
+interface R2Object {
   key: string;
   size: number;
   httpEtag: string;
@@ -34,22 +36,22 @@ export interface R2Object {
   writeHttpMetadata(headers: Headers): void;
 }
 
-export interface R2ObjectBody extends R2Object {
+interface R2ObjectBody extends R2Object {
   body: ReadableStream<Uint8Array>;
 }
 
-export interface R2Bucket {
+interface R2Bucket {
   get(key: string): Promise<R2ObjectBody | R2Object | null>;
   put(key: string, value: ReadableStream<Uint8Array>, options?: { httpMetadata?: { contentType?: string } }): Promise<R2Object | null>;
   delete(key: string | string[]): Promise<void>;
   list(options?: { cursor?: string; limit?: number; prefix?: string }): Promise<{ objects: R2Object[]; truncated: boolean; cursor?: string }>;
 }
 
-export interface Queue<T> {
+interface Queue<T> {
   send(message: T, options?: { delaySeconds?: number }): Promise<void>;
 }
 
-export interface QueueMessage<T> {
+interface QueueMessage<T> {
   body: T;
   attempts: number;
   ack(): void;
@@ -60,7 +62,7 @@ export interface QueueBatch<T> {
   messages: QueueMessage<T>[];
 }
 
-export interface AiBinding {
+interface AiBinding {
   run(model: string, input: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
 

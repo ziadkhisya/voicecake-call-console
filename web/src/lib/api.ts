@@ -1,4 +1,6 @@
-export type Role = "owner" | "director" | "manager" | "setter"
+import type { Role } from "@shared/api"
+
+export type { Role }
 
 export type Capabilities = {
   manageUsers?: boolean

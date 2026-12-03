@@ -46,7 +46,7 @@ export function logPayload(row: WorkflowRow) {
   };
 }
 
-export async function listLogs(env: Env, user: SessionUser, limit = 500): Promise<WorkflowRow[]> {
+async function listLogs(env: Env, user: SessionUser, limit = 500): Promise<WorkflowRow[]> {
   const sql = `SELECT l.*, r.qa_status, r.qa_notes, ro.id AS recording_id
                FROM call_logs l LEFT JOIN log_reviews r ON r.log_id = l.id
                LEFT JOIN recording_objects ro ON ro.log_id = l.id AND ro.upload_status = 'uploaded'`;
@@ -89,7 +89,7 @@ export async function logsPayload(env: Env, user: SessionUser) {
   return { logs, leadState: await leadStatePayload(env, user), leadAnnotations: {}, outcomes: {} };
 }
 
-export function outcomeStats(outcome: string) {
+function outcomeStats(outcome: string) {
   const key = outcome.toLowerCase();
   const response = !new Set(["", "skipped", "no_answer", "voicemail", "busy", "wrong_number"]).has(key) ? 1 : 0;
   return {
@@ -102,7 +102,7 @@ export function outcomeStats(outcome: string) {
   };
 }
 
-export function isTerminal(outcome: string): number {
+function isTerminal(outcome: string): number {
   return new Set(["booked", "meeting_booked", "dnc", "not_interested", "wrong_number", "closed"]).has(outcome.toLowerCase()) ? 1 : 0;
 }
 
@@ -227,14 +227,14 @@ export async function kpiOptions(env: Env, user: SessionUser): Promise<Response>
   });
 }
 
-export function kpiRange(url: URL) {
+function kpiRange(url: URL) {
   const today = day();
   const from = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get("from") || "") ? url.searchParams.get("from") as string : today;
   const to = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get("to") || "") ? url.searchParams.get("to") as string : today;
   return from <= to ? { from, to } : { from: to, to: from };
 }
 
-export interface KpiSummary {
+interface KpiSummary {
   totalCalls: number;
   responses: number;
   dmReached: number;
@@ -245,7 +245,7 @@ export interface KpiSummary {
   durationSec: number;
 }
 
-export function aggregateSummary(rows: WorkflowRow[]): KpiSummary {
+function aggregateSummary(rows: WorkflowRow[]): KpiSummary {
   return rows.reduce<KpiSummary>((summary, row) => {
     summary.totalCalls += count(row.calls); summary.responses += count(row.responses); summary.dmReached += count(row.dm);
     summary.pitched += count(row.pitched); summary.resonated += count(row.resonated); summary.booked += count(row.booked);
@@ -254,7 +254,7 @@ export function aggregateSummary(rows: WorkflowRow[]): KpiSummary {
   }, { totalCalls: 0, responses: 0, dmReached: 0, pitched: 0, resonated: 0, booked: 0, callbacks: 0, durationSec: 0 });
 }
 
-export function percentage(numerator: number, denominator: number): number {
+function percentage(numerator: number, denominator: number): number {
   return denominator ? Math.round((numerator / denominator) * 1000) / 10 : 0;
 }
 
@@ -322,13 +322,13 @@ export async function kpis(env: Env, user: SessionUser, url: URL): Promise<Respo
   });
 }
 
-export function csvCell(value: unknown): string {
+function csvCell(value: unknown): string {
   const raw = String(value ?? "");
   const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
-export function csvResponse(filename: string, columns: string[], rows: unknown[][]): Response {
+function csvResponse(filename: string, columns: string[], rows: unknown[][]): Response {
   const body = [columns, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
   return new Response(body, { headers: {
     "Cache-Control": "no-store", "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${filename}"`,

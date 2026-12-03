@@ -42,6 +42,9 @@ One app, one backend, TypeScript throughout. Hosted at https://voicecake-console
     `recordings.ts`, `transcription.ts`, `sheets.ts` - one file per feature.
   - `src/util.ts` - JSON/CSV responses, value helpers, audit log. `src/types.ts` - shared types.
   - `migrations/` - D1 schema. `wrangler.jsonc` - bindings (D1, R2, queue, AI, cron).
+- `shared/api.ts` - types for data the Worker sends to the React app. Worker payload functions return
+  these types and pages import them (`@shared/api`), so a renamed field fails `pnpm check`.
+  Move a page's local types here when touching it.
 - `tests/` - Worker acceptance test (runs the Worker locally with disposable users) and fixtures.
 - `scripts/dev_worker.py` - local Worker with a fresh local database for development.
 - `docs/design/` - design system and UI reference for the redesign.

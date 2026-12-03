@@ -440,6 +440,11 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
     status, media, _, _, _ = client.request("GET", "/api/recordings", cookie=owner_cookie)
     rendered_media = json.dumps(media)
     expect(status == 200 and recording_id in rendered_media and "object_key" not in rendered_media and "recordingPath" not in rendered_media, "recordings leaked storage details")
+    attached_media = next(item for item in media["recordings"] if item["recordingId"] == recording_id)
+    transcription = attached_media["transcription"]
+    expect(transcription["id"] and "transcriptText" in transcription and "hasTranscript" in transcription, "recording transcript fields missing")
+    status, _, _, _, _ = client.request("GET", f"/api/transcript-download?id={transcription['id']}", cookie=owner_cookie)
+    expect(status == 404 or transcription["hasTranscript"], "unfinished transcript was downloadable")
     status, media_denied, _, _, _ = client.request("POST", "/api/recording-retention-cleanup", {}, cookie=setter_cookie)
     expect(status == 403 and media_denied["code"] == "forbidden", "unauthorized B8.4 route did not fail closed")
 

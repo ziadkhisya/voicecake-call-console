@@ -2,13 +2,13 @@ import { Env, QueueBatch, SessionUser, WorkflowRow } from "./types";
 import { ProviderError, audit, count, day, incrementDailyUsage, jsonObject, jsonResponse, readJson, safeErrorCode, text } from "./util";
 import { applyRetentionAfterTranscript, recordingRow } from "./recordings";
 
-export const WORKERS_AI_DAILY_NEURON_GATE = 9_500;
+const WORKERS_AI_DAILY_NEURON_GATE = 9_500;
 
-export const WHISPER_NEURONS_PER_MINUTE = 46.63;
+const WHISPER_NEURONS_PER_MINUTE = 46.63;
 
-export const MAX_TRANSCRIPTION_ATTEMPTS = 3;
+const MAX_TRANSCRIPTION_ATTEMPTS = 3;
 
-export function toBase64(bytes: ArrayBuffer): string {
+function toBase64(bytes: ArrayBuffer): string {
   const data = new Uint8Array(bytes);
   let binary = "";
   for (let offset = 0; offset < data.length; offset += 0x8000) {
@@ -22,13 +22,13 @@ export function retryAfterSeconds(value: string | null, fallback = 900): number 
   return Number.isFinite(seconds) && seconds > 0 ? Math.min(86_400, Math.ceil(seconds)) : fallback;
 }
 
-export async function dailyUsage(env: Env, resource: string): Promise<number> {
+async function dailyUsage(env: Env, resource: string): Promise<number> {
   const row = await env.DB.prepare("SELECT value FROM quota_daily_usage WHERE day = ? AND resource = ?")
     .bind(day(), resource).first<WorkflowRow>();
   return Number(row?.value) || 0;
 }
 
-export async function deferJob(env: Env, jobId: string, code: string, deferSeconds = 900): Promise<void> {
+async function deferJob(env: Env, jobId: string, code: string, deferSeconds = 900): Promise<void> {
   const now = new Date();
   const deferredUntil = new Date(now.getTime() + deferSeconds * 1000).toISOString();
   await env.DB.prepare(
@@ -37,7 +37,7 @@ export async function deferJob(env: Env, jobId: string, code: string, deferSecon
   ).bind(deferredUntil, deferredUntil, code, now.toISOString(), jobId).run();
 }
 
-export async function transcribeWithGroq(env: Env, audio: ArrayBuffer, mimeType: string, durationSec: number): Promise<string> {
+async function transcribeWithGroq(env: Env, audio: ArrayBuffer, mimeType: string, durationSec: number): Promise<string> {
   if (!env.GROQ_API_KEY) throw new ProviderError("groq_unconfigured");
   const notBefore = await env.DB.prepare("SELECT value FROM quota_ledger WHERE resource = 'groq_not_before_epoch'")
     .first<WorkflowRow>();
@@ -75,7 +75,7 @@ export async function transcribeWithGroq(env: Env, audio: ArrayBuffer, mimeType:
   return transcript;
 }
 
-export async function completeTranscript(env: Env, job: WorkflowRow, transcript: string, provider: string, durationSec: number): Promise<void> {
+async function completeTranscript(env: Env, job: WorkflowRow, transcript: string, provider: string, durationSec: number): Promise<void> {
   const now = new Date().toISOString();
   await env.DB.prepare(
     `UPDATE transcription_jobs SET status = 'done', provider = ?, model = 'whisper-large-v3-turbo', transcript_text = ?,
@@ -86,7 +86,7 @@ export async function completeTranscript(env: Env, job: WorkflowRow, transcript:
   await audit(env, null, "transcription_completed", "transcription_job", text(job.id), { provider, durationSec });
 }
 
-export async function processTranscriptionJob(env: Env, jobId: string): Promise<{ retry: boolean }> {
+async function processTranscriptionJob(env: Env, jobId: string): Promise<{ retry: boolean }> {
   const now = new Date().toISOString();
   const lease = crypto.randomUUID();
   await env.DB.prepare(
@@ -171,20 +171,6 @@ export async function handleTranscriptionJob(request: Request, env: Env, user: S
   ).bind(new Date().toISOString(), text(job.id)).run();
   const queued = await queueTranscriptionJob(env, text(job.id));
   return jsonResponse({ ok: queued, job: { id: text(job.id), status: queued ? "queued" : "deferred" } }, queued ? 200 : 503);
-}
-
-export async function handleTranscriptionSettings(request: Request | null, env: Env): Promise<Response> {
-  if (!request) {
-    return jsonResponse({ provider: "managed", workersAiDailyGate: WORKERS_AI_DAILY_NEURON_GATE, groqConfigured: Boolean(env.GROQ_API_KEY) });
-  }
-  const payload = await readJson(request);
-  const autoTranscribe = payload?.autoTranscribe ? "1" : "0";
-  const now = new Date().toISOString();
-  await env.DB.prepare(
-    `INSERT INTO worker_settings (key, value, updated_at) VALUES ('auto_transcribe', ?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-  ).bind(autoTranscribe, now).run();
-  return jsonResponse({ ok: true, settings: { autoTranscribe: autoTranscribe === "1", provider: "managed" } });
 }
 
 export async function requeueDeferredJobs(env: Env): Promise<void> {

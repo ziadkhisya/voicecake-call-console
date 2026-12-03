@@ -2,9 +2,9 @@ import { Env, Role, SessionUser, UserRow, UserStatus, WorkflowRow } from "./type
 import { auditStatement, forbidden, jsonResponse, readJson, text } from "./util";
 import { createCredentialVerifier, randomToken } from "./auth";
 
-export const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{2,31}$/;
+const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 
-export const ALL_ROLES = new Set<Role>(["owner", "director", "manager", "setter"]);
+const ALL_ROLES = new Set<Role>(["owner", "director", "manager", "setter"]);
 
 export function userPayload(row: UserRow) {
   return {
@@ -39,36 +39,23 @@ export function normalizeUsername(value: unknown): string | null {
   return USERNAME_PATTERN.test(username) ? username : null;
 }
 
-export function normalizeRole(value: unknown, fallback: Role = "setter"): Role | null {
+function normalizeRole(value: unknown, fallback: Role = "setter"): Role | null {
   const role = String(value ?? fallback).trim().toLowerCase() as Role;
   return ALL_ROLES.has(role) ? role : null;
 }
 
-export function normalizeStatus(value: unknown, fallback: UserStatus = "active"): UserStatus | null {
+function normalizeStatus(value: unknown, fallback: UserStatus = "active"): UserStatus | null {
   const status = String(value ?? fallback).trim().toLowerCase() as UserStatus;
   return status === "active" || status === "disabled" ? status : null;
 }
 
-export function normalizeEmail(value: unknown, username: string): string | null {
+function normalizeEmail(value: unknown, username: string): string | null {
   const email = String(value || `${username}@voicecake.test`).trim().toLowerCase();
   return /^[^\s@]+@[^\s@]+\.test$/.test(email) ? email : null;
 }
 
 export function configPayload(user: SessionUser) {
-  return {
-    user: userPayload(user as unknown as UserRow),
-    capabilities: user.capabilities,
-    leadFile: "Cloud D1 workflow",
-    defaultSheet: "",
-    sheets: [],
-    recordingsDir: "",
-    exportsDir: "",
-    transcriptsDir: "",
-    ffmpeg: "",
-    openpyxl: false,
-    leadImportMode: "rows",
-    stage: "B8.3",
-  };
+  return { user: userPayload(user as unknown as UserRow), capabilities: user.capabilities };
 }
 
 export async function handleUsers(request: Request, env: Env, actor: SessionUser): Promise<Response> {
@@ -158,7 +145,7 @@ export async function handleUsers(request: Request, env: Env, actor: SessionUser
   return jsonResponse({ ok: true, user: userPayload(row as UserRow) });
 }
 
-export function rolesActorCanCreate(actor: SessionUser): Set<Role> {
+function rolesActorCanCreate(actor: SessionUser): Set<Role> {
   if (actor.role === "owner") return new Set<Role>(["director", "manager", "setter"]);
   if (actor.role === "director") return new Set<Role>(["manager", "setter"]);
   if (actor.role === "manager") return new Set<Role>(["setter"]);
@@ -191,7 +178,7 @@ export async function visibleSetterRows(env: Env, actor: SessionUser, activeOnly
   return result.results || [];
 }
 
-export async function canManageUser(env: Env, actor: SessionUser, target: UserRow): Promise<boolean> {
+async function canManageUser(env: Env, actor: SessionUser, target: UserRow): Promise<boolean> {
   if (actor.role === "owner") return target.role !== "owner" || target.id === actor.id;
   if (actor.role === "manager") return target.role === "setter" && target.supervisor_user_id === actor.id;
   if (actor.role !== "director") return false;
@@ -202,7 +189,7 @@ export async function canManageUser(env: Env, actor: SessionUser, target: UserRo
   return Boolean(manager);
 }
 
-export async function resolveSupervisorUserId(env: Env, actor: SessionUser, role: Role, value: unknown): Promise<string | null> {
+async function resolveSupervisorUserId(env: Env, actor: SessionUser, role: Role, value: unknown): Promise<string | null> {
   const requested = text(value, 100);
   if (role === "director") return actor.role === "owner" ? "" : null;
   if (actor.role === "manager") return role === "setter" ? actor.id : null;
