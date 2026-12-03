@@ -1,0 +1,13 @@
+{
+  "name": "voicecake",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter web dev",
+    "dev:worker": "python scripts/dev_worker.py",
+    "build": "pnpm --filter web build",
+    "check": "pnpm -r typecheck && pnpm --filter web lint",
+    "test": "pnpm build && python tests/test_worker.py",
+    "deploy": "pnpm build && pnpm --filter worker run deploy"
+  }
+}

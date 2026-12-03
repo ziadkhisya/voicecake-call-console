@@ -22,46 +22,48 @@ If GitHub authentication is blocked, finish the local commit when possible and c
 
 ## Data Boundary
 
-Never commit live data or bulky generated files.
+Never commit business data, secrets or generated files: leads, recordings, transcripts, exports,
+databases, `VoiceCake_Data/`, `.dev/`, `.wrangler/`, `dist/`, `node_modules/`, service-account JSON,
+handoff zips, screenshots. `.gitignore` covers these; still check `git status --short` before committing.
 
-Protected local-only paths include:
-
-- `VoiceCake Call Console/VoiceCake_Data/`
-- `VoiceCake Call Console/_archive/`
-- `VoiceCake Call Console/design-concepts/`
-- `VoiceCake Call Console/Business_Leads.xlsx`
-- `00_VoiceCake_Reference/`
-- `90_Archive/`
-- recordings
-- transcripts
-- exports
-- Chrome profiles/cache
-- handoff zip files
-- generated screenshots/temp files
-
-If a task requires changing how data is stored or migrated, create a backup first and explain the migration path.
+Live data lives in Cloudflare (D1 database, R2 recordings), not in this repo. Changing the database
+schema means a new file in `worker/migrations/` (never edit or rename an applied migration), applied with
+`pnpm --filter worker exec wrangler d1 migrations apply voicecake-console-db --remote` before deploying.
 
 ## App Layout
 
-- App code: `VoiceCake Call Console/voicecake-call-console/`
-- Main backend: `VoiceCake Call Console/voicecake-call-console/app.py`
-- UI files: `VoiceCake Call Console/voicecake-call-console/static/`
-- Live local data: `VoiceCake Call Console/VoiceCake_Data/`
-- Launch script: `VoiceCake Call Console/Launch VoiceCake Call Console.bat`
+One app, one backend, TypeScript throughout. Hosted at https://voicecake-console.lakhsadi10.workers.dev.
+
+- `web/` - React app (Vite, Tailwind, base-ui). Pages in `web/src/features/<page>/`, shared UI in
+  `web/src/components/`, API client and helpers in `web/src/lib/`.
+- `worker/` - Cloudflare Worker that serves the React build and the `/api/*` routes.
+  - `src/index.ts` - entry point and the route table (`ROUTES`: path, allowed roles, handler).
+  - `src/auth.ts`, `users.ts`, `leads.ts`, `campaigns.ts`, `calls.ts` (logs, KPIs, exports),
+    `recordings.ts`, `transcription.ts`, `sheets.ts` - one file per feature.
+  - `src/util.ts` - JSON/CSV responses, value helpers, audit log. `src/types.ts` - shared types.
+  - `migrations/` - D1 schema. `wrangler.jsonc` - bindings (D1, R2, queue, AI, cron).
+- `tests/` - Worker acceptance test (runs the Worker locally with disposable users) and fixtures.
+- `scripts/dev_worker.py` - local Worker with a fresh local database for development.
+- `docs/design/` - design system and UI reference for the redesign.
+
+## Commands (run from the repo root)
+
+```powershell
+pnpm install          # once, and after dependency changes
+pnpm dev:worker       # local Worker on :8787 with disposable logins in .dev/logins.json
+pnpm dev              # React dev server (proxies /api to :8787)
+pnpm check            # typecheck web + worker, lint web
+pnpm test             # build web, then run the Worker acceptance test
+pnpm run deploy       # build and deploy to Cloudflare (only when asked)
+```
+
+In Windows PowerShell use `pnpm.cmd` if `pnpm` is blocked by execution policy.
 
 ## Safety Checks
 
-Before committing, use `git status --short` and ensure none of the protected paths are staged.
-
-For Python-only backend edits, at minimum run:
-
-```powershell
-& "C:\Users\lakhs\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe" -m py_compile "VoiceCake Call Console\voicecake-call-console\app.py"
-```
-
-If that bundled Python path does not exist on another PC, use that PC's available Python runtime.
-
-For UI edits, launch the app locally when feasible and verify the affected page.
+Before committing: `pnpm check` and `pnpm test` pass, and `git status --short` shows no data files.
+For UI edits, run `pnpm dev:worker` + `pnpm dev` and check the affected page in a browser.
+Deploy only when asked, outside the partner's call blocks.
 
 ## Collaboration Rule
 

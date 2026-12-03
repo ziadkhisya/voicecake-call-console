@@ -1,96 +1,26 @@
-# Graphify should map source structure, not local/runtime/private artifacts.
-graphify-out/
-
-# Existing local-only project areas.
-VoiceCake Call Console/VoiceCake_Data/
-VoiceCake Call Console/Business_Leads.xlsx
-VoiceCake Call Console/backups/
-VoiceCake Call Console/_local_backups/
-VoiceCake Call Console/_archive/
-VoiceCake Call Console/design-concepts/
-VoiceCake Call Console/voicecake-call-console/chrome-profile/
-VoiceCake Call Console/voicecake-call-console/data/
-VoiceCake Call Console/voicecake-call-console/exports/
-VoiceCake Call Console/voicecake-call-console/recordings/
-VoiceCake Call Console/voicecake-call-console/__pycache__/
-VoiceCake Call Console/voicecake-call-console/server.*.log
-00_VoiceCake_Reference/
-90_Archive/
-
-# Local agent/cache/config state.
+# Map source only: skip dependencies, builds, data and local tool state.
+node_modules/
+dist/
+.wrangler/
+.dev/
 .cce/
 .agents/
 .codex/
-.claude/settings.local.json
-.mcp.json
-tmp/
-temp/
-output/
-outputs/
-
-# Sensitive/runtime patterns anywhere in the tree.
-**/chrome-profile/
+graphify-out/
+VoiceCake Call Console/
+00_VoiceCake_Reference/
+90_Archive/
 **/VoiceCake_Data/
-**/Business_Leads.xlsx
-**/backups/
 **/secrets/
-**/*service-account*.json
-**/google_sheets_sync.json
-**/google_transcript_sheets_sync.json
-**/transcription_settings.json
-**/component_crx_cache/
-**/Safe Browsing/
-**/__pycache__/
-**/.pytest_cache/
-**/exports/
 **/recordings/
 **/transcripts/
-**/handoffs/
-
-# Keep the first Graphify map code-only and fully local.
-*.md
-**/*.md
-*.txt
-**/*.txt
-*.rst
-**/*.rst
-*.adoc
-**/*.adoc
-*.html
-**/*.html
+**/exports/
+pnpm-lock.yaml
 *.xlsx
-**/*.xlsx
-*.xls
-**/*.xls
-*.pdf
-**/*.pdf
 *.png
-**/*.png
 *.jpg
-**/*.jpg
-*.jpeg
-**/*.jpeg
-*.gif
-**/*.gif
-*.webp
-**/*.webp
 *.mp3
-**/*.mp3
 *.wav
-**/*.wav
-*.mp4
-**/*.mp4
 *.log
-**/*.log
 *.db
-**/*.db
-*.sqlite
-**/*.sqlite
-*.sqlite3
-**/*.sqlite3
-*.zip
-**/*.zip
-*.rar
-**/*.rar
-*.7z
-**/*.7z
+*.sqlite*

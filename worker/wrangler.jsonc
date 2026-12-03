@@ -1,0 +1,36 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "voicecake-console",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-10",
+  "workers_dev": true,
+  "preview_urls": true,
+  // React build output. Pages and /api/* go through the Worker first.
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "run_worker_first": ["/api/*", "/*.html"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "voicecake-console-db",
+      "database_id": "ad02c2f3-a8b3-4be4-842c-1c8b3f8738c1",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "RECORDINGS", "bucket_name": "voicecake-recordings-private" }],
+  "queues": {
+    "producers": [{ "binding": "TRANSCRIPTION_QUEUE", "queue": "voicecake-console-transcription" }],
+    "consumers": [{ "queue": "voicecake-console-transcription", "max_batch_size": 1, "max_batch_timeout": 10, "max_retries": 3 }]
+  },
+  "ai": { "binding": "AI" },
+  "triggers": { "crons": ["*/15 * * * *"] },
+  "vars": {
+    "RELEASE": "production",
+    "R2_PREFIX": "production/",
+    "CREDENTIAL_MODE": "hmac"
+  },
+  "observability": { "enabled": true }
+}
