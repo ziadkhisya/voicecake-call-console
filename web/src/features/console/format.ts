@@ -32,17 +32,6 @@ export function normalizedBusiness(value = "") {
   return value.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim()
 }
 
-export function formatTimer(seconds: number) {
-  const safe = Math.max(0, Math.floor(seconds || 0))
-  return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`
-}
-
-export function formatDateTime(value = "") {
-  if (!value) return "-"
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
-}
-
 export function callbackIso(value: string, timeZone: string) {
   if (!value) return ""
   const [dateText, timeText = "09:00"] = value.split("T")
@@ -78,11 +67,6 @@ export function localStamp(value = new Date()) {
   return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}_${pad(value.getHours())}-${pad(value.getMinutes())}-${pad(value.getSeconds())}`
 }
 
-export function localDate(value: Date) {
-  const pad = (part: number) => String(part).padStart(2, "0")
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`
-}
-
 export function kpiPath(range: string) {
   if (range === "all") return "/api/kpis?period=day&range=all_time&allTime=1"
   const now = new Date()
@@ -91,7 +75,7 @@ export function kpiPath(range: string) {
   if (range === "yesterday") { from.setDate(from.getDate() - 1); to.setDate(to.getDate() - 1) }
   if (range === "this_week") from.setDate(from.getDate() - ((from.getDay() + 6) % 7))
   if (range === "last_week") { from.setDate(from.getDate() - ((from.getDay() + 6) % 7) - 7); to.setTime(from.getTime()); to.setDate(to.getDate() + 6) }
-  const params = new URLSearchParams({ period: "day", from: localDate(from), to: localDate(to) })
+  const params = new URLSearchParams({ period: "day", from: from.toLocaleDateString("en-CA"), to: to.toLocaleDateString("en-CA") })
   return `/api/kpis?${params}`
 }
 

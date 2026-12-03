@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 
-import { Field, PageHead, Select, Stats, Table, type Column } from "@/components/kit"
+import { Bar, Field, PageHead, Select, Stats, Table, type Column } from "@/components/kit"
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
 
@@ -40,9 +40,6 @@ function TrendChart({ points }: { points: Point[] }) {
     </g>)}
   </svg>
 }
-
-const Bar = ({ label, value, percent, note }: { label: ReactNode; value: ReactNode; percent?: number; note?: ReactNode }) =>
-  <div className="list"><div className="row"><strong>{label}</strong><span className="muted push">{note}</span></div><div className="row"><div className="bar"><i style={{ width: `${Math.max(2, percent || 0)}%` }} /></div><span className="mono">{value}</span></div></div>
 
 const Panel = ({ eyebrow, title, children, wide }: { eyebrow: string; title: string; children: ReactNode; wide?: boolean }) =>
   <article className={`panel stack${wide ? " wide" : ""}`}><div><span className="eyebrow">{eyebrow}</span><h2>{title}</h2></div>{children}</article>

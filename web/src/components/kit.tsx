@@ -20,11 +20,16 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 
 export type Option = string | readonly [value: string, label: string]
 
-export function Select({ label, value, onChange, options, all }: { label: string; value: string; onChange: (value: string) => void; options: readonly Option[]; all?: string }) {
-  return <Field label={label}><select value={value} onChange={(event) => onChange(event.target.value)}>
+export function Select({ label, value, onChange, options, all, disabled }: { label: string; value: string; onChange: (value: string) => void; options: readonly Option[]; all?: string; disabled?: boolean }) {
+  return <Field label={label}><select value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
     {all ? <option value="">{all}</option> : null}
     {options.map((option) => { const [key, text] = typeof option === "string" ? [option, option] : option; return <option key={key} value={key}>{text}</option> })}
   </select></Field>
+}
+
+// Labelled progress bar: label and note on top, bar and value below.
+export function Bar({ label, value, percent, note }: { label: ReactNode; value: ReactNode; percent?: number; note?: ReactNode }) {
+  return <div className="list"><div className="row"><strong>{label}</strong><span className="muted push">{note}</span></div><div className="row"><div className="bar"><i style={{ width: `${Math.min(100, Math.max(2, percent || 0))}%` }} /></div><span className="mono">{value}</span></div></div>
 }
 
 export type Column<T> = readonly [header: string, cell: (row: T) => ReactNode]
@@ -38,11 +43,11 @@ export function Table<T extends { id: string }>({ columns, rows, empty, selected
   </table></div>
 }
 
-// Native modal dialog: Escape and the close button both call onClose.
+// Native modal dialog. Escape (the cancel event) and the close button both call onClose, so page state stays in sync.
 export function Modal({ open, onClose, title, sub, children }: { open: boolean; onClose: () => void; title: string; sub?: ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { const dialog = ref.current; if (open && !dialog?.open) dialog?.showModal(); if (!open && dialog?.open) dialog.close() }, [open])
-  return <dialog ref={ref} className="panel modal" onClose={onClose}>
+  return <dialog ref={ref} className="panel modal" onCancel={onClose}>
     <header className="row"><div><h2>{title}</h2>{sub ? <p className="muted">{sub}</p> : null}</div><button className="btn small push" type="button" aria-label="Close" onClick={onClose}>✕</button></header>
     {open ? children : null}
   </dialog>
