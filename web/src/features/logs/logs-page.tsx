@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { CallLog } from "@shared/api"
 
 import { Field, PageHead, Select, Stats, Table, type Column } from "@/components/kit"
-import { optionsFrom, useFilters } from "@/lib/filters"
+import { optionsFrom, useFilters } from "@/lib/hooks"
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
 import { callbackTime, dateTime, duration, localDay, personLabel, plural, toDate } from "@/lib/format"

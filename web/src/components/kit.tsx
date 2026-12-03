@@ -5,8 +5,13 @@ export function PageHead({ eyebrow, title, sub, children }: { eyebrow: string; t
   return <header className="panel page-head"><div><span className="eyebrow">{eyebrow}</span><h1>{title}</h1>{sub ? <p>{sub}</p> : null}</div>{children ? <div className="row">{children}</div> : null}</header>
 }
 
-export function Stats({ items }: { items: [string, ReactNode][] }) {
-  return <section className="stats">{items.map(([label, value]) => <div className="stat" key={label}><span className="eyebrow">{label}</span><strong>{value}</strong></div>)}</section>
+export function Stats({ items }: { items: [label: string, value: ReactNode, note?: ReactNode][] }) {
+  return <section className="stats">{items.map(([label, value, note]) => <div className="stat" key={label}><span className="eyebrow">{label}</span><strong>{value}</strong>{note ? <small className="muted">{note}</small> : null}</div>)}</section>
+}
+
+// Checkbox list for picking several values.
+export function Checks({ items, selected, onChange }: { items: readonly Option[]; selected: string[]; onChange: (next: string[]) => void }) {
+  return <div className="checks">{items.map((item) => { const [key, text] = typeof item === "string" ? [item, item] : item; return <label key={key}><input type="checkbox" checked={selected.includes(key)} onChange={() => onChange(selected.includes(key) ? selected.filter((value) => value !== key) : [...selected, key])} />{text}</label> })}</div>
 }
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {

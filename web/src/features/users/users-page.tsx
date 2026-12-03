@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Field, Modal, PageHead, Select, Table, type Column } from "@/components/kit"
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest, type Role, type SessionUser } from "@/lib/api"
-import { useFilters } from "@/lib/filters"
+import { useFilters } from "@/lib/hooks"
 
 type User = Omit<SessionUser, "capabilities"> & { supervisorUserId?: string }
 type Draft = { username: string; displayName: string; role: Role; status: "active" | "disabled"; supervisorUserId: string; email: string }
