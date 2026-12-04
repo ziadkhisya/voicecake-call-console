@@ -8,6 +8,10 @@
     "build": "pnpm --filter web build",
     "check": "pnpm -r typecheck && pnpm --filter web lint",
     "test": "pnpm build && python tests/test_worker.py",
+    "e2e": "pnpm build && playwright test",
     "deploy": "pnpm build && pnpm --filter worker run deploy"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
   }
 }
