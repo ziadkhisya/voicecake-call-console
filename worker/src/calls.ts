@@ -12,6 +12,7 @@ import {
 } from "./campaigns";
 import { recordingRow } from "./recordings";
 import { queueTranscriptionJob } from "./transcription";
+import { consoleWorkbook, leadListsWorkbook } from "./exports";
 
 export function logPayload(row: WorkflowRow) {
   return {
@@ -46,7 +47,7 @@ export function logPayload(row: WorkflowRow) {
   };
 }
 
-async function listLogs(env: Env, user: SessionUser, limit = 500): Promise<WorkflowRow[]> {
+export async function listLogs(env: Env, user: SessionUser, limit = 500): Promise<WorkflowRow[]> {
   const sql = `SELECT l.*, r.qa_status, r.qa_notes, ro.id AS recording_id
                FROM call_logs l LEFT JOIN log_reviews r ON r.log_id = l.id
                LEFT JOIN recording_objects ro ON ro.log_id = l.id AND ro.upload_status = 'uploaded'`;
@@ -264,6 +265,11 @@ function percentage(numerator: number, denominator: number): number {
 }
 
 export async function kpis(env: Env, user: SessionUser, url: URL): Promise<Response> {
+  return jsonResponse(await kpiPayload(env, user, url));
+}
+
+/** KPI numbers for a period; also used by the Excel export. */
+export async function kpiPayload(env: Env, user: SessionUser, url: URL) {
   const range = kpiRange(url);
   const values: unknown[] = [range.from, range.to];
   const clauses = ["day >= ?", "day <= ?"];
@@ -309,7 +315,7 @@ export async function kpis(env: Env, user: SessionUser, url: URL): Promise<Respo
   const qualityRows = user.role === "setter" ? [] : await listLogs(env, user, 50);
   const quality = { qaQueue: qualityRows.filter((row) => !text(row.qa_status)).map((row) => ({ businessName: text(row.business_name), campaignName: text(row.campaign_id),
     setterName: text(row.setter_user_id), transcriptStatus: "not_started", outcomeLabel: text(row.outcome_label) || text(row.outcome) })) };
-  return jsonResponse({
+  return {
     filters: range,
     summary,
     cards: [
@@ -324,7 +330,7 @@ export async function kpis(env: Env, user: SessionUser, url: URL): Promise<Respo
     groups: [],
     breakdowns: { setters: grouped("setter_user_id"), campaigns: grouped("campaign_id"), days: trend.map((row) => ({ ...row, name: row.label, dmReached: 0, pitched: 0, booked: 0 })), sheets: [], categories: [], outcomes: outcomeRows },
     quality,
-  });
+  };
 }
 
 function csvCell(value: unknown): string {
@@ -341,7 +347,11 @@ function csvResponse(filename: string, columns: string[], rows: unknown[][]): Re
   } });
 }
 
-export async function exports(env: Env, user: SessionUser, path: string): Promise<Response> {
+export async function exports(env: Env, user: SessionUser, url: URL): Promise<Response> {
+  const path = url.pathname;
+  // Real Excel workbooks (see exports.ts). CSV and JSON downloads below are unchanged.
+  if (path === "/api/export/updated.xlsx") return leadListsWorkbook(env);
+  if (path === "/api/export/console" && url.searchParams.get("format") === "xlsx") return consoleWorkbook(env, user, url);
   if (path === "/api/export/leads.csv") {
     const campaigns = await listCampaigns(env, user);
     const rows = await Promise.all(campaigns.map((campaign) => campaignLeadRows(env, text(campaign.id))));
@@ -349,7 +359,7 @@ export async function exports(env: Env, user: SessionUser, path: string): Promis
       rows.flat().map((row) => [row.campaign_id, row.lead_id, row.business_name, row.phone, row.attempts, row.last_outcome]));
   }
   const logs = (await listLogs(env, user, 10_000)).map(logPayload);
-  return csvResponse(path === "/api/export/updated.xlsx" ? "voicecake-updated.csv" : "voicecake-logs.csv",
+  return csvResponse("voicecake-logs.csv",
     ["id", "created_at", "campaign_id", "lead_id", "setter_user_id", "outcome", "duration_sec", "qa_status", "notes"],
     logs.map((log) => [log.id, log.createdAt, log.campaignId, log.leadId, log.setterUserId, log.outcome, log.durationSec, log.qaStatus, log.notes]));
 }

@@ -111,6 +111,33 @@ class Client:
         return status, decoded, headers_list, raw, elapsed_ms
 
 
+def read_xlsx(raw: bytes) -> dict[str, list[list[str]]]:
+    """Read an .xlsx download with the standard library: {sheet name: rows of cell text}."""
+    import io
+    import zipfile
+    from xml.etree import ElementTree
+
+    ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        if archive.testzip() is not None:
+            raise ValueError("corrupt xlsx entry")
+        names = [sheet.get("name") for sheet in ElementTree.fromstring(archive.read("xl/workbook.xml")).iter(f"{{{ns['m']}}}sheet")]
+        book: dict[str, list[list[str]]] = {}
+        for index, name in enumerate(names, start=1):
+            root = ElementTree.fromstring(archive.read(f"xl/worksheets/sheet{index}.xml"))
+            rows = []
+            for row in root.iter(f"{{{ns['m']}}}row"):
+                cells = []
+                for cell in row.findall("m:c", ns):
+                    column = sum((ord(ch) - 64) * 26 ** power for power, ch in enumerate(reversed(re.sub(r"\d", "", cell.get("r", "")))))
+                    while len(cells) < column - 1:
+                        cells.append("")
+                    cells.append("".join(node.text or "" for node in cell.iter(f"{{{ns['m']}}}t")) or (cell.findtext("m:v", "", ns)))
+                rows.append(cells)
+            book[str(name)] = rows
+    return book
+
+
 def lead_pool_checks(client: Client, expect: Any, owner_cookie: str, setter_cookie: str) -> None:
     def lead(row: int, name: str, phones: list[tuple[str, str]], **extra: Any) -> dict[str, Any]:
         return {
@@ -424,9 +451,21 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
     status, kpis, _, _, _ = client.request("GET", "/api/kpis", cookie=manager_cookie)
     expected_total_calls = initial_total_calls + (600 if include_load else 3)
     expect(status == 200 and kpis["summary"]["totalCalls"] == expected_total_calls, "manager daily KPI aggregate failed")
-    for path in ("/api/export/console", "/api/export/leads.csv", "/api/export/logs.csv", "/api/export/updated.xlsx"):
+    for path in ("/api/export/console", "/api/export/leads.csv", "/api/export/logs.csv"):
         status, _, headers, raw, _ = client.request("GET", path, cookie=manager_cookie)
         expect(status == 200 and raw.startswith(b'"') and any(name.lower() == "content-disposition" for name, _ in headers), f"manager export failed: {path}")
+    status, _, headers, raw, _ = client.request("GET", "/api/export/console?type=everything&format=xlsx&range=today", cookie=manager_cookie)
+    expect(status == 200 and dict((k.lower(), v) for k, v in headers).get("content-type", "").startswith("application/vnd.openxmlformats"), f"console xlsx failed: {status}")
+    book = read_xlsx(raw)
+    expect(list(book) == ["Logs", "Performance Summary", "Performance Trend", "Campaigns", "Sheets", "Categories", "Outcomes", "Transcriptions", "Call Analysis Pack"], f"console xlsx sheets wrong: {list(book)}")
+    expect(book["Logs"][0][:3] == ["createdAt", "leadId", "sheetName"] and len(book["Logs"]) - 1 == expected_total_calls, f"console xlsx logs wrong: {book['Logs'][:2]}")
+    summary = {row[0]: row[1] for row in book["Performance Summary"][1:]}
+    expect(summary.get("totalCalls") == str(expected_total_calls), f"console xlsx summary wrong: {summary}")
+    status, _, _, _, _ = client.request("GET", "/api/export/console?type=bogus&format=xlsx", cookie=manager_cookie)
+    expect(status == 400, "console xlsx accepted unknown type")
+    status, _, headers, raw, _ = client.request("GET", "/api/export/updated.xlsx", cookie=manager_cookie)
+    lists = read_xlsx(raw) if status == 200 else {}
+    expect(lists and all(rows[0] == ["No leads found"] or rows[0][-7:] == ["VC Last Outcome", "VC Attempts", "VC Last Called At", "VC Callback At", "VC Callback Timezone", "VC Meeting At", "VC Notes"] for rows in lists.values()), f"lead lists xlsx wrong: {status} {list(lists)}")
     upload_body = b"disposable-fake-audio"
     upload_headers = {
         "Content-Type": "audio/webm",

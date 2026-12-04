@@ -82,7 +82,7 @@ const PAGES = new Set(["/", "/login", "/campaigns", "/leads", "/logs", "/recordi
 
 const param = ({ url }: RouteContext, name: string) => text(url.searchParams.get(name), 100);
 
-const readExport = ({ env, user, url }: RouteContext) => exports(env, user, url.pathname);
+const readExport = ({ env, user, url }: RouteContext) => exports(env, user, url);
 
 const sheetsSettings = ({ request, env }: RouteContext) => handleSheetsSettings(request.method === "POST" ? request : null, env);
 
