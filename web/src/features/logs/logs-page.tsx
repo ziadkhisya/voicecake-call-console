@@ -2,7 +2,14 @@ import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
 
+import { Download, Phone, Play } from "lucide-react"
+
 import { DataTable } from "@/components/product/data-patterns"
+import { Eyebrow, FactGrid, FilterPanel, LabeledField, Page, PageHeader, Panel, Pill, StatGrid, StatTile, outcomeTone } from "@/components/product/page"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { NativeSelect } from "@/components/ui/native-select"
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
 
@@ -71,26 +78,90 @@ export function LogsPage() {
 
   const columns = useMemo<ColumnDef<Log>[]>(() => {
     const list: ColumnDef<Log>[] = [
-      { id: "time", header: "Time", cell: ({ row }) => <span className="mono-cell">{formatDateTime(row.original.createdAt)}</span> },
-      { id: "business", header: "Business", cell: ({ row }) => row.original.businessName || "Lead" },
-      { id: "decisionMaker", header: "Decision maker", cell: ({ row }) => decisionMakerLabel(row.original) },
-      { id: "phone", header: "Phone", cell: ({ row }) => <span className="mono-cell">{row.original.phone || "-"}</span> },
-      { id: "outcome", header: "Outcome", cell: ({ row }) => row.original.outcomeLabel || outcomes[row.original.outcome || ""] || row.original.outcome || "-" },
-      { id: "duration", header: "Duration", cell: ({ row }) => <span className="mono-cell">{formatDuration(row.original.durationSec)}</span> },
-      { id: "queue", header: "Queue", cell: ({ row }) => <span className="mono-cell">{row.original.recyclingQueue?.label || "-"}</span> },
-      { id: "notes", header: "Notes", cell: ({ row }) => row.original.notes || "-" },
-      { id: "recording", header: "Recording", cell: ({ row }) => row.original.recordingId ? <button className="mini-recording-btn" type="button" onClick={(event) => { event.stopPropagation(); if (isSetter) window.location.href = "/recordings"; else window.open(`/api/recording-audio?recordingId=${encodeURIComponent(row.original.recordingId!)}`, "_blank", "noopener") }}>{isSetter ? "View recording" : "Open recording"}</button> : "-" },
+      { id: "time", header: "Time", cell: ({ row }) => <span className="whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums">{formatDateTime(row.original.createdAt)}</span> },
+      { id: "business", header: "Business", cell: ({ row }) => <strong className="font-semibold">{row.original.businessName || "Lead"}</strong> },
+      { id: "decisionMaker", header: "Decision maker", cell: ({ row }) => <span className="text-muted-foreground">{decisionMakerLabel(row.original)}</span> },
+      { id: "phone", header: "Phone", cell: ({ row }) => <span className="whitespace-nowrap font-mono text-xs tabular-nums">{row.original.phone || "-"}</span> },
+      { id: "outcome", header: "Outcome", cell: ({ row }) => <Pill tone={outcomeTone(row.original.outcome)}>{row.original.outcomeLabel || outcomes[row.original.outcome || ""] || row.original.outcome || "-"}</Pill> },
+      { id: "duration", header: "Duration", cell: ({ row }) => <span className="font-mono text-xs tabular-nums">{formatDuration(row.original.durationSec)}</span> },
+      { id: "queue", header: "Queue", cell: ({ row }) => <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">{row.original.recyclingQueue?.label || "-"}</span> },
+      { id: "notes", header: "Notes", cell: ({ row }) => <span className="line-clamp-3 max-w-64 text-muted-foreground">{row.original.notes || "-"}</span> },
+      { id: "recording", header: "Recording", cell: ({ row }) => row.original.recordingId ? <Button size="xs" variant="outline" onClick={(event) => { event.stopPropagation(); if (isSetter) window.location.href = "/recordings"; else window.open(`/api/recording-audio?recordingId=${encodeURIComponent(row.original.recordingId!)}`, "_blank", "noopener") }}><Play aria-hidden="true" />{isSetter ? "View recording" : "Open recording"}</Button> : <span className="text-muted-foreground">-</span> },
     ]
-    if (canReview) list.splice(7, 0, { id: "qa", header: "QA", cell: ({ row }) => <select className="mini-select" value={row.original.qaStatus || ""} disabled={review.isPending} onClick={(event) => event.stopPropagation()} onChange={(event) => { event.stopPropagation(); void saveReview(row.original, event.target.value) }}><option value="">Unreviewed</option><option value="good">Good</option><option value="needs_review">Needs review</option><option value="bad_recording">Bad recording</option></select> })
+    if (canReview) list.splice(7, 0, { id: "qa", header: "QA", cell: ({ row }) => <NativeSelect size="sm" className="w-36" aria-label={`QA for ${row.original.businessName || "call"}`} value={row.original.qaStatus || ""} disabled={review.isPending} onClick={(event) => event.stopPropagation()} onChange={(event) => { event.stopPropagation(); void saveReview(row.original, event.target.value) }}><option value="">Unreviewed</option><option value="good">Good</option><option value="needs_review">Needs review</option><option value="bad_recording">Bad recording</option></NativeSelect> })
     return list
   }, [canReview, isSetter, outcomes, review.isPending])
   const callLogs = filtered.filter((log) => log.outcome !== "skipped")
   const duration = callLogs.reduce((sum, log) => sum + (Number(log.durationSec) || 0), 0)
+  const statusLine = status || (query.isPending ? "Loading logs" : isSetter ? `${logs.length} saved call${logs.length === 1 ? "" : "s"} in your history` : `${logs.length} total saved log${logs.length === 1 ? "" : "s"}`)
 
-  return <div className="logs-shell"><header className="topbar"><div className="brand"><span className="brand-mark">VC</span><div><span className="brand-kicker">Call history</span><h1>Logs and lead history</h1><p>{status || (query.isPending ? "Loading logs" : isSetter ? `${logs.length} saved call${logs.length === 1 ? "" : "s"} in your history` : `${logs.length} total saved log${logs.length === 1 ? "" : "s"}`)}</p></div></div>{canReview ? <div className="top-actions"><button className="ghost-btn" type="button" onClick={() => window.open("/api/export/logs.csv", "_blank", "noopener,noreferrer")}>Export CSV</button><button className="ghost-btn" type="button" onClick={() => window.open("/api/export/updated.xlsx", "_blank", "noopener,noreferrer")}>Export XLSX</button></div> : null}</header>
-    {query.error ? <div className="error-box">{query.error.message}</div> : null}
-    <section className="logs-layout"><aside className="logs-filters"><label className="field"><span>Search</span><input type="search" placeholder="Business, phone, note" autoComplete="off" value={filters.search} onChange={(event) => update("search", event.target.value)} /></label><label className="field"><span>Outcome</span><select value={filters.outcome} onChange={(event) => update("outcome", event.target.value)}><option value="">All outcomes</option>{outcomeOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="field"><span>Sheet</span><select value={filters.sheet} onChange={(event) => update("sheet", event.target.value)}><option value="">All sheets</option>{sheets.map((sheet) => <option key={sheet}>{sheet}</option>)}</select></label><div className="date-grid"><label className="field"><span>From</span><input type="date" value={filters.from} onChange={(event) => update("from", event.target.value)} /></label><label className="field"><span>To</span><input type="date" value={filters.to} onChange={(event) => update("to", event.target.value)} /></label></div><label className="field"><span>Recording</span><select value={filters.recording} onChange={(event) => update("recording", event.target.value)}><option value="">All calls</option><option value="yes">Has recording</option><option value="no">No recording</option></select></label><label className="field"><span>Recycle queue</span><select value={filters.queue} onChange={(event) => update("queue", event.target.value)}><option value="">All queues</option>{queues.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>{canReview ? <label className="field"><span>QA</span><select value={filters.qa} onChange={(event) => update("qa", event.target.value)}><option value="">All QA states</option><option value="unreviewed">Unreviewed</option><option value="good">Good call</option><option value="needs_review">Needs review</option><option value="bad_recording">Bad recording</option></select></label> : null}<button className="secondary-btn" type="button" onClick={() => { setFilters(emptyFilters); setSelectedLeadId("") }}>Clear filters</button></aside>
-      <section className="logs-main"><section className="logs-kpis"><div className="stat-tile"><span>Visible logs</span><strong>{filtered.length}</strong></div><div className="stat-tile"><span>Total calls</span><strong>{callLogs.length}</strong></div><div className="stat-tile"><span>Responses</span><strong>{callLogs.filter((log) => !noResponse.has(log.outcome || "")).length}</strong></div><div className="stat-tile"><span>Call time</span><strong>{formatDuration(duration)}</strong></div></section><div className="logs-table-wrap"><DataTable className="logs-table" columns={columns} data={filtered} selectedId={filtered.find((log) => log.leadId === activeLeadId)?.id} onRowClick={(log) => setSelectedLeadId(log.leadId)} emptyMessage={query.isPending ? "Loading saved calls." : isSetter ? "No saved calls yet. Your completed calls will appear here." : "No logs match the current filters."} /></div></section>
-      <aside className="lead-history-panel"><div className="history-head"><span>Selected lead</span><strong>{latest?.businessName || "Select a log"}</strong></div><dl className="history-meta"><div><dt>Attempts</dt><dd>{history.filter((log) => log.outcome !== "skipped").length}</dd></div><div><dt>Last outcome</dt><dd>{latest?.outcomeLabel || (latest?.outcome ? outcomes[latest.outcome] : "") || latest?.outcome || "-"}</dd></div><div><dt>Phone</dt><dd>{latest?.phone || "-"}</dd></div><div><dt>Decision maker</dt><dd>{latest ? decisionMakerLabel(latest) : "-"}</dd></div></dl><div className="history-list">{history.length ? history.map((log) => <article className="history-item" key={log.id}><strong>Attempt {log.attemptNumber} · {log.outcomeLabel || log.outcome}</strong><span>{[formatDateTime(log.createdAt), log.sheetName || "-", decisionMakerLabel(log), formatDuration(log.durationSec)].filter((item) => item && item !== "-").join(" · ")}</span><p>{log.notes || "No notes."}</p><div className="mini-history-followup">{log.recyclingQueue?.label || "Review"} · QA: {log.qaStatus || "Unreviewed"}</div>{log.callbackAt || log.meetingAt || log.outcome === "callback" ? <div className="mini-history-followup">{[log.callbackAt ? `Callback: ${callbackDisplay(log.callbackAt, log.callbackTimezone) || log.callbackAt}` : "Callback: time not set", log.meetingAt ? `Meeting: ${formatDateTime(log.meetingAt)}` : ""].filter(Boolean).join(" · ")}</div> : null}{log.recordingId ? <button className="mini-recording-btn" type="button" onClick={() => isSetter ? window.location.href = "/recordings" : window.open(`/api/recording-audio?recordingId=${encodeURIComponent(log.recordingId!)}`, "_blank", "noopener")}>{isSetter ? "View recording" : "Open recording"}</button> : null}</article>) : <div className="history-empty">Click a row to inspect that lead&apos;s full call history.</div>}</div><div className="history-actions">{canReview ? <button className="secondary-btn" type="button" disabled={!latest} onClick={() => { if (latest) window.location.href = `/leads?leadId=${encodeURIComponent(latest.leadId)}` }}>Open Lead</button> : null}<button className="primary-btn" type="button" disabled={!latest} onClick={() => { if (latest) window.location.href = `${LEGACY_ORIGIN}/?leadId=${encodeURIComponent(latest.leadId)}&phone=${encodeURIComponent(latest.phone || "")}&autocall=1` }}>Call Lead</button></div></aside>
-    </section></div>
+  return (
+    <Page>
+      <PageHeader
+        kicker="Call history"
+        title="Logs and lead history"
+        status={statusLine}
+        actions={canReview ? <>
+          <Button variant="outline" onClick={() => window.open("/api/export/logs.csv", "_blank", "noopener,noreferrer")}><Download aria-hidden="true" />Export CSV</Button>
+          <Button variant="outline" onClick={() => window.open("/api/export/updated.xlsx", "_blank", "noopener,noreferrer")}><Download aria-hidden="true" />Export XLSX</Button>
+        </> : null}
+      />
+      {query.error ? <Alert variant="error"><AlertDescription>{query.error.message}</AlertDescription></Alert> : null}
+
+      <FilterPanel>
+        <LabeledField label="Search" className="col-span-2">
+          <Input type="search" placeholder="Business, phone, note" autoComplete="off" value={filters.search} onChange={(event) => update("search", event.target.value)} />
+        </LabeledField>
+        <LabeledField label="Outcome"><NativeSelect value={filters.outcome} onChange={(event) => update("outcome", event.target.value)}><option value="">All outcomes</option>{outcomeOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</NativeSelect></LabeledField>
+        <LabeledField label="Sheet"><NativeSelect value={filters.sheet} onChange={(event) => update("sheet", event.target.value)}><option value="">All sheets</option>{sheets.map((sheet) => <option key={sheet}>{sheet}</option>)}</NativeSelect></LabeledField>
+        <LabeledField label="From"><Input type="date" value={filters.from} onChange={(event) => update("from", event.target.value)} /></LabeledField>
+        <LabeledField label="To"><Input type="date" value={filters.to} onChange={(event) => update("to", event.target.value)} /></LabeledField>
+        <LabeledField label="Recording"><NativeSelect value={filters.recording} onChange={(event) => update("recording", event.target.value)}><option value="">All calls</option><option value="yes">Has recording</option><option value="no">No recording</option></NativeSelect></LabeledField>
+        <LabeledField label="Recycle queue"><NativeSelect value={filters.queue} onChange={(event) => update("queue", event.target.value)}><option value="">All queues</option>{queues.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</NativeSelect></LabeledField>
+        {canReview ? <LabeledField label="QA"><NativeSelect value={filters.qa} onChange={(event) => update("qa", event.target.value)}><option value="">All QA states</option><option value="unreviewed">Unreviewed</option><option value="good">Good call</option><option value="needs_review">Needs review</option><option value="bad_recording">Bad recording</option></NativeSelect></LabeledField> : null}
+        <Button variant="outline" onClick={() => { setFilters(emptyFilters); setSelectedLeadId("") }}>Clear filters</Button>
+      </FilterPanel>
+
+      <StatGrid aria-label="Totals">
+        <StatTile label="Visible logs" value={filtered.length} />
+        <StatTile label="Total calls" value={callLogs.length} />
+        <StatTile label="Responses" value={callLogs.filter((log) => !noResponse.has(log.outcome || "")).length} />
+        <StatTile label="Call time" value={formatDuration(duration)} />
+      </StatGrid>
+
+      <div className="flex flex-wrap items-start gap-4">
+        <Panel aria-label="Call logs" className="flex-[999_1_640px] overflow-hidden">
+          <DataTable columns={columns} data={filtered} minWidth="1080px" selectedId={filtered.find((log) => log.leadId === activeLeadId)?.id} onRowClick={(log) => setSelectedLeadId(log.leadId)} emptyMessage={query.isPending ? "Loading saved calls." : isSetter ? "No saved calls yet. Your completed calls will appear here." : "No logs match the current filters."} />
+        </Panel>
+
+        <Panel aria-label="Selected lead" className="flex max-w-full flex-[1_1_340px] flex-col xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:overflow-y-auto">
+          <div className="flex flex-col gap-3 px-4 py-3.5">
+            <div className="flex min-w-0 flex-col gap-1"><Eyebrow>Selected lead</Eyebrow><strong className="truncate text-[17px] font-semibold">{latest?.businessName || "Select a log"}</strong></div>
+            <FactGrid items={[
+              ["Attempts", <span key="attempts" className="font-mono tabular-nums">{history.filter((log) => log.outcome !== "skipped").length}</span>],
+              ["Last outcome", latest ? <Pill tone={outcomeTone(latest.outcome)}>{latest.outcomeLabel || (latest.outcome ? outcomes[latest.outcome] : "") || latest.outcome || "-"}</Pill> : "-"],
+              ["Phone", <span key="phone" className="font-mono text-[13px] tabular-nums">{latest?.phone || "-"}</span>],
+              ["Decision maker", latest ? decisionMakerLabel(latest) : "-"],
+            ]} />
+          </div>
+          <ol className="flex flex-col border-t px-4">
+            {history.length ? history.map((log) => (
+              <li key={log.id} className="flex flex-col gap-1.5 border-b py-3 last:border-b-0">
+                <div className="flex items-center justify-between gap-2"><strong className="text-[13px] font-semibold">Attempt {log.attemptNumber}</strong><Pill tone={outcomeTone(log.outcome)}>{log.outcomeLabel || log.outcome}</Pill></div>
+                <span className="font-mono text-xs text-muted-foreground">{[formatDateTime(log.createdAt), log.sheetName || "-", decisionMakerLabel(log), formatDuration(log.durationSec)].filter((item) => item && item !== "-").join(" · ")}</span>
+                <p className="text-[13px] leading-relaxed">{log.notes || "No notes."}</p>
+                <span className="font-mono text-xs text-muted-foreground">{log.recyclingQueue?.label || "Review"} · QA: {log.qaStatus || "Unreviewed"}</span>
+                {log.callbackAt || log.meetingAt || log.outcome === "callback" ? <span className="font-mono text-xs text-info-foreground">{[log.callbackAt ? `Callback: ${callbackDisplay(log.callbackAt, log.callbackTimezone) || log.callbackAt}` : "Callback: time not set", log.meetingAt ? `Meeting: ${formatDateTime(log.meetingAt)}` : ""].filter(Boolean).join(" · ")}</span> : null}
+                {log.recordingId ? <Button size="xs" variant="outline" className="self-start" onClick={() => isSetter ? window.location.href = "/recordings" : window.open(`/api/recording-audio?recordingId=${encodeURIComponent(log.recordingId!)}`, "_blank", "noopener")}><Play aria-hidden="true" />{isSetter ? "View recording" : "Open recording"}</Button> : null}
+              </li>
+            )) : <li className="py-6 text-center text-sm text-muted-foreground">Click a row to inspect that lead&apos;s full call history.</li>}
+          </ol>
+          <div className="mt-auto flex gap-2 border-t px-4 py-3.5">
+            {canReview ? <Button variant="outline" className="flex-1" disabled={!latest} onClick={() => { if (latest) window.location.href = `/leads?leadId=${encodeURIComponent(latest.leadId)}` }}>Open Lead</Button> : null}
+            <Button className="flex-1" disabled={!latest} onClick={() => { if (latest) window.location.href = `${LEGACY_ORIGIN}/?leadId=${encodeURIComponent(latest.leadId)}&phone=${encodeURIComponent(latest.phone || "")}&autocall=1` }}><Phone aria-hidden="true" />Call Lead</Button>
+          </div>
+        </Panel>
+      </div>
+    </Page>
+  )
 }

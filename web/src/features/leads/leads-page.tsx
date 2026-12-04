@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react"
 import { useQuery } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { Dialog } from "@base-ui/react/dialog"
-import { X } from "lucide-react"
+import { Download, ExternalLink, MapPin, Phone as PhoneIcon, Play, Trash2, Upload } from "lucide-react"
 
 import { confirmAction } from "@/components/product/confirm-action"
-import { DataTable, DetailPanel, FilterBar, StatusBadge } from "@/components/product/data-patterns"
+import { DataTable, StackCell } from "@/components/product/data-patterns"
+import { CheckField, Eyebrow, FactGrid, FilterPanel, LabeledField, Page, PageHeader, Panel, PanelSection, Pill, StatGrid, StatTile, outcomeTone } from "@/components/product/page"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogBody, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { NativeSelect } from "@/components/ui/native-select"
+import { Textarea } from "@/components/ui/textarea"
+import { cn } from "@/lib/utils"
 import { apiRequest } from "@/lib/api"
 import { importLeadFileToCloud } from "@/lib/lead-import"
 
@@ -95,6 +101,8 @@ const blankFilters: Filters = {
   search: "", status: "", nextAction: "", decisionMakerOnly: false, outcome: "", country: "", region: "", city: "",
   minRating: "", minReviews: "", noWebsite: false, phoneType: "",
 }
+
+const NEXT_ACTION_TONE: Record<string, string> = { positive: "text-success-foreground", negative: "text-destructive-foreground", warm: "text-warning-foreground", urgent: "text-warning-foreground" }
 
 const savedViews = [
   { id: "fresh_callable", label: "Fresh callable leads", filters: { status: "fresh", nextAction: "call_now" }, sort: "priority" },
@@ -436,17 +444,18 @@ export function LeadsPage() {
   }
 
   const columns = useMemo<ColumnDef<Lead>[]>(() => [
-    { id: "select", header: "Select", cell: ({ row }) => <label className="lead-select-cell" onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selectedBulk.has(row.original.id)} onChange={() => toggleBulk(row.original.id)} aria-label={`Select ${row.original.businessName || "lead"}`} /></label> },
-    { id: "business", header: "Business", cell: ({ row: { original: lead } }) => <div className="lead-business-cell"><strong>{lead.businessName || "Unnamed lead"}</strong><span>{[decisionMakerLabel(lead) !== "-" ? decisionMakerLabel(lead) : "", lead.category || "No category", `${lead.sheetName} row ${lead.rowNumber}`].filter(Boolean).join(" · ")}</span></div> },
-    { id: "location", header: "Location", cell: ({ row: { original: lead } }) => <div className="lead-location-cell"><strong>{[lead.city, lead.region, lead.country].filter(Boolean).join(", ") || "-"}</strong><span>{lead.address || "No address"}</span></div> },
-    { id: "phone", header: "Phone", cell: ({ row: { original: lead } }) => lead.phoneNumbers?.length ? <div className="lead-phone-cell"><strong>{lead.phoneNumbers[0].value || lead.phoneNumbers[0].dial}</strong><span>{lead.phoneNumbers[0].type}{lead.phoneNumbers.length > 1 ? ` · +${lead.phoneNumbers.length - 1} more` : ""}</span></div> : <span className="muted-cell">No phone</span> },
-    { id: "rating", header: "Rating", cell: ({ row: { original: lead } }) => <div className="lead-rating-cell"><strong>{lead.googleRating || lead.yelpRating || "-"}</strong><span>{lead.reviewCount == null ? "Reviews unknown" : `${lead.reviewCount} reviews`}</span></div> },
-    { id: "attempts", header: "Attempts", cell: ({ row }) => <span className="mono-cell">{row.original.attempts || 0}</span> },
-    { id: "next", header: "Next action", cell: ({ row: { original: lead } }) => <div className={`next-action-cell ${lead.nextAction?.tone || ""}`}><strong>{nextAction(lead)}</strong><span>{lead.priority?.label || "Priority"} · {lead.priority?.score || 0}</span></div> },
-    { id: "outcome", header: "Last outcome", cell: ({ row }) => leadOutcome(row.original, resolvedOutcomes) },
-    { id: "callback", header: "Callback", cell: ({ row }) => <span className="mono-cell">{callbackDisplay(row.original.callbackAt, row.original.callbackTimezone)}</span> },
-    { id: "call", header: "Call", cell: ({ row }) => <button className="mini-recording-btn" type="button" disabled={!primaryDial(row.original)} onClick={(event) => { event.stopPropagation(); openConsole(row.original, true) }}>Call</button> },
+    { id: "select", header: "Select", cell: ({ row }) => <label className="flex size-6 cursor-pointer items-center justify-center" onClick={(event) => event.stopPropagation()}><input type="checkbox" className="size-4 cursor-pointer" checked={selectedBulk.has(row.original.id)} onChange={() => toggleBulk(row.original.id)} aria-label={`Select ${row.original.businessName || "lead"}`} /></label> },
+    { id: "business", header: "Business", cell: ({ row: { original: lead } }) => <div className="min-w-56"><StackCell primary={lead.businessName || "Unnamed lead"} secondary={[decisionMakerLabel(lead) !== "-" ? decisionMakerLabel(lead) : "", lead.category || "No category", `${lead.sheetName} row ${lead.rowNumber}`].filter(Boolean).join(" · ")} /></div> },
+    { id: "location", header: "Location", cell: ({ row: { original: lead } }) => <div className="min-w-40"><StackCell primary={[lead.city, lead.region, lead.country].filter(Boolean).join(", ") || "-"} secondary={lead.address || "No address"} /></div> },
+    { id: "phone", header: "Phone", cell: ({ row: { original: lead } }) => lead.phoneNumbers?.length ? <div className="whitespace-nowrap"><StackCell mono primary={lead.phoneNumbers[0].value || lead.phoneNumbers[0].dial} secondary={`${lead.phoneNumbers[0].type || ""}${lead.phoneNumbers.length > 1 ? ` · +${lead.phoneNumbers.length - 1} more` : ""}`} /></div> : <span className="text-muted-foreground">No phone</span> },
+    { id: "rating", header: "Rating", cell: ({ row: { original: lead } }) => <div className="whitespace-nowrap"><StackCell mono primary={lead.googleRating || lead.yelpRating || "-"} secondary={lead.reviewCount == null ? "Reviews unknown" : `${lead.reviewCount} reviews`} /></div> },
+    { id: "attempts", header: "Attempts", cell: ({ row }) => <span className="font-mono text-xs tabular-nums">{row.original.attempts || 0}</span> },
+    { id: "next", header: "Next action", cell: ({ row: { original: lead } }) => <div className="whitespace-nowrap"><strong className={cn("block text-[13px] font-semibold", NEXT_ACTION_TONE[lead.nextAction?.tone || ""])}>{nextAction(lead)}</strong><span className="mt-0.5 block font-mono text-[11px] text-muted-foreground">{lead.priority?.label || "Priority"} · {lead.priority?.score || 0}</span></div> },
+    { id: "outcome", header: "Last outcome", cell: ({ row }) => <Pill tone={outcomeTone(row.original.lastOutcome)}>{leadOutcome(row.original, resolvedOutcomes)}</Pill> },
+    { id: "callback", header: "Callback", cell: ({ row }) => <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">{callbackDisplay(row.original.callbackAt, row.original.callbackTimezone)}</span> },
+    { id: "call", header: "Call", cell: ({ row }) => <Button size="xs" variant="outline" disabled={!primaryDial(row.original)} onClick={(event) => { event.stopPropagation(); openConsole(row.original, true) }}><PhoneIcon aria-hidden="true" />Call</Button> },
   ], [resolvedOutcomes, selectedBulk])
+
 
   const counts = {
     total: filteredLeads.length,
@@ -461,57 +470,172 @@ export function LeadsPage() {
     ? "Loading leads"
     : `${dashboard.data?.summary?.totalLeads || allLeads.length} leads · ${dashboard.data?.summary?.attemptedLeads || 0} attempted`)
 
+
+  const phones = selectedLead ? ((selectedLead.phoneSlots?.length ? selectedLead.phoneSlots : selectedLead.phoneNumbers) || []) : []
+  const profileFields = selectedLead?.profileFields || []
+  const rawFields = selectedLead?.rawFields || []
+
   return (
-    <div className="leads-shell">
-      <header className="topbar">
-        <div className="brand"><div><span className="brand-kicker">Campaign CRM</span><h1>Leads</h1><p aria-live="polite">{subtitle}</p></div></div>
-        <div className="top-actions">
-          <button className="secondary-btn" type="button" onClick={() => setImportOpen(true)}>Import List</button>
-          <button className="danger-btn" type="button" disabled={!sheetName} onClick={deleteList}>Delete List</button>
-          <button className="ghost-btn" type="button" onClick={() => window.open(`/api/export/leads.csv${sheetName ? `?sheet=${encodeURIComponent(sheetName)}` : ""}`, "_blank", "noopener,noreferrer")}>Export CSV</button>
-          <button className="ghost-btn" type="button" onClick={() => window.open("/api/export/updated.xlsx", "_blank", "noopener,noreferrer")}>Export XLSX</button>
-        </div>
-      </header>
+    <Page>
+      <PageHeader
+        kicker="Campaign CRM"
+        title="Leads"
+        status={subtitle}
+        actions={<>
+          <Button variant="outline" onClick={() => setImportOpen(true)}><Upload aria-hidden="true" />Import List</Button>
+          <Button variant="destructive-outline" disabled={!sheetName} onClick={deleteList}><Trash2 aria-hidden="true" />Delete List</Button>
+          <Button variant="outline" onClick={() => window.open(`/api/export/leads.csv${sheetName ? `?sheet=${encodeURIComponent(sheetName)}` : ""}`, "_blank", "noopener,noreferrer")}><Download aria-hidden="true" />Export CSV</Button>
+          <Button variant="outline" onClick={() => window.open("/api/export/updated.xlsx", "_blank", "noopener,noreferrer")}><Download aria-hidden="true" />Export XLSX</Button>
+        </>}
+      />
 
-      <section className="leads-layout">
-        <FilterBar>
-          <label className="field"><span>Campaign</span><select value={sheetName} onChange={(event) => { setSheetName(event.target.value); setFilters((current) => ({ ...current, country: "", region: "", city: "" })); setSelectedId("") }}><option value="">All campaigns</option>{sheets.map((sheet) => <option key={sheet.name} value={sheet.name}>{sheet.name} ({sheet.leadCount})</option>)}</select></label>
-          <label className="field"><span>Saved view</span><select value={savedView} onChange={(event) => selectSavedView(event.target.value)}><option value="">Custom filters</option>{savedViews.map((view) => <option key={view.id} value={view.id}>{view.label}</option>)}</select></label>
-          <label className="field"><span>Search</span><input type="search" placeholder="Business, phone, city, website" autoComplete="off" value={filters.search} onChange={(event) => setFilter("search", event.target.value)} /></label>
-          <label className="field"><span>Status</span><select value={filters.status} onChange={(event) => setFilter("status", event.target.value)}><option value="">All leads</option><option value="callable">Callable</option><option value="no_phone">No phone</option><option value="fresh">Fresh</option><option value="attempted">Attempted</option><option value="callbacks">Callbacks</option><option value="booked">Booked</option><option value="terminal">Closed</option></select></label>
-          <label className="field"><span>Next action</span><select value={filters.nextAction} onChange={(event) => setFilter("nextAction", event.target.value)}><option value="">All next actions</option>{optionActions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-          <label className="field checkbox-field"><input type="checkbox" checked={filters.decisionMakerOnly} onChange={(event) => setFilter("decisionMakerOnly", event.target.checked)} /><span>Only leads with decision maker name</span></label>
-          <label className="field"><span>Last outcome</span><select value={filters.outcome} onChange={(event) => setFilter("outcome", event.target.value)}><option value="">All outcomes</option>{optionOutcomes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-          <label className="field"><span>Country</span><select value={filters.country} onChange={(event) => setFilter("country", event.target.value)}><option value="">All countries</option>{countries.map((value) => <option key={value}>{value}</option>)}</select></label>
-          <div className="date-grid"><label className="field"><span>Region</span><select value={filters.region} onChange={(event) => setFilter("region", event.target.value)}><option value="">All regions</option>{regions.map((value) => <option key={value}>{value}</option>)}</select></label><label className="field"><span>City</span><select value={filters.city} onChange={(event) => setFilter("city", event.target.value)}><option value="">All cities</option>{cities.map((value) => <option key={value}>{value}</option>)}</select></label></div>
-          <div className="date-grid"><label className="field"><span>Min rating</span><input type="number" min="0" max="5" step="0.1" placeholder="0.0" value={filters.minRating} onChange={(event) => setFilter("minRating", event.target.value)} /></label><label className="field"><span>Min reviews</span><input type="number" min="0" step="1" placeholder="0" value={filters.minReviews} onChange={(event) => setFilter("minReviews", event.target.value)} /></label></div>
-          <button className="secondary-btn" type="button" onClick={() => { setSavedView(""); setFilters(blankFilters); setSelectedId("") }}>Clear filters</button>
-        </FilterBar>
+      <FilterPanel>
+        <LabeledField label="Campaign"><NativeSelect value={sheetName} onChange={(event) => { setSheetName(event.target.value); setFilters((current) => ({ ...current, country: "", region: "", city: "" })); setSelectedId("") }}><option value="">All campaigns</option>{sheets.map((sheet) => <option key={sheet.name} value={sheet.name}>{sheet.name} ({sheet.leadCount})</option>)}</NativeSelect></LabeledField>
+        <LabeledField label="Saved view"><NativeSelect value={savedView} onChange={(event) => selectSavedView(event.target.value)}><option value="">Custom filters</option>{savedViews.map((view) => <option key={view.id} value={view.id}>{view.label}</option>)}</NativeSelect></LabeledField>
+        <LabeledField label="Search" className="col-span-2"><Input type="search" placeholder="Business, phone, city, website" autoComplete="off" value={filters.search} onChange={(event) => setFilter("search", event.target.value)} /></LabeledField>
+        <LabeledField label="Status"><NativeSelect value={filters.status} onChange={(event) => setFilter("status", event.target.value)}><option value="">All leads</option><option value="callable">Callable</option><option value="no_phone">No phone</option><option value="fresh">Fresh</option><option value="attempted">Attempted</option><option value="callbacks">Callbacks</option><option value="booked">Booked</option><option value="terminal">Closed</option></NativeSelect></LabeledField>
+        <LabeledField label="Next action"><NativeSelect value={filters.nextAction} onChange={(event) => setFilter("nextAction", event.target.value)}><option value="">All next actions</option>{optionActions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</NativeSelect></LabeledField>
+        <LabeledField label="Last outcome"><NativeSelect value={filters.outcome} onChange={(event) => setFilter("outcome", event.target.value)}><option value="">All outcomes</option>{optionOutcomes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</NativeSelect></LabeledField>
+        <LabeledField label="Country"><NativeSelect value={filters.country} onChange={(event) => setFilter("country", event.target.value)}><option value="">All countries</option>{countries.map((value) => <option key={value}>{value}</option>)}</NativeSelect></LabeledField>
+        <LabeledField label="Region"><NativeSelect value={filters.region} onChange={(event) => setFilter("region", event.target.value)}><option value="">All regions</option>{regions.map((value) => <option key={value}>{value}</option>)}</NativeSelect></LabeledField>
+        <LabeledField label="City"><NativeSelect value={filters.city} onChange={(event) => setFilter("city", event.target.value)}><option value="">All cities</option>{cities.map((value) => <option key={value}>{value}</option>)}</NativeSelect></LabeledField>
+        <LabeledField label="Min rating"><Input type="number" min="0" max="5" step="0.1" placeholder="0.0" value={filters.minRating} onChange={(event) => setFilter("minRating", event.target.value)} /></LabeledField>
+        <LabeledField label="Min reviews"><Input type="number" min="0" step="1" placeholder="0" value={filters.minReviews} onChange={(event) => setFilter("minReviews", event.target.value)} /></LabeledField>
+        <CheckField className="col-span-2" checked={filters.decisionMakerOnly} onChange={(event) => setFilter("decisionMakerOnly", event.target.checked)}>Only leads with decision maker name</CheckField>
+        <Button variant="outline" onClick={() => { setSavedView(""); setFilters(blankFilters); setSelectedId("") }}>Clear filters</Button>
+      </FilterPanel>
 
-        <section className="leads-main">
-          <section className="leads-kpis">{[
-            ["Visible leads", counts.total, sheetName || "All campaigns"], ["Callable", counts.callable, rate(counts.callable, counts.total)],
-            ["Fresh", counts.fresh, rate(counts.fresh, counts.total)], ["Attempted", counts.attempted, rate(counts.attempted, counts.total)],
-            ["Callbacks", counts.callbacks, rate(counts.callbacks, counts.total)], ["Booked", counts.booked, rate(counts.booked, counts.total)],
-          ].map(([label, value, helper]) => <div className="stat-tile" key={label}><span>{label}</span><strong>{value}</strong><small>{helper}</small></div>)}</section>
-          <div className="leads-toolbar"><div><strong>{sheetName || "All campaigns"}</strong><span>{filteredLeads.length} visible from {sheetLeads.length} lead{sheetLeads.length === 1 ? "" : "s"}</span></div><label className="field compact-field"><span>Sort</span><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="row">Sheet order</option><option value="priority">Priority</option><option value="last_called">Last called</option><option value="callback_due">Callback due</option><option value="attempts">Attempts</option><option value="rating">Rating</option><option value="reviews">Reviews</option><option value="business">Business</option><option value="city">City</option></select></label></div>
-          {selectedBulk.size ? <div className="bulk-action-bar"><span>{selectedBulk.size} selected</span><button className="secondary-btn" type="button" onClick={bulkMarkDnc}>Mark DNC</button><button className="ghost-btn" type="button" onClick={() => setSelectedBulk(new Set())}>Clear</button></div> : null}
-          <div className="leads-table-wrap"><DataTable columns={columns} data={filteredLeads} emptyMessage={dashboard.isPending ? "Loading leads…" : "No leads match the current filters."} selectedId={selectedId} onRowClick={(lead) => setSelectedId(lead.id)} /></div>
-        </section>
+      <StatGrid aria-label="Lead totals">
+        {([
+          ["Visible leads", counts.total, sheetName || "All campaigns"], ["Callable", counts.callable, rate(counts.callable, counts.total)],
+          ["Fresh", counts.fresh, rate(counts.fresh, counts.total)], ["Attempted", counts.attempted, rate(counts.attempted, counts.total)],
+          ["Callbacks", counts.callbacks, rate(counts.callbacks, counts.total)], ["Booked", counts.booked, rate(counts.booked, counts.total)],
+        ] as const).map(([label, value, helper]) => <StatTile key={label} label={label} value={value} helper={helper} />)}
+      </StatGrid>
 
-        <DetailPanel>
-          <div className="history-head"><span>Selected lead</span><strong>{selectedLead?.businessName || "Select a lead"}</strong></div>
-          <div className="inspector-tags">{selectedLead ? <><StatusBadge>{selectedLead.sheetName} row {selectedLead.rowNumber}</StatusBadge><StatusBadge>{decisionMakerLabel(selectedLead)}</StatusBadge><StatusBadge tone={selectedLead.callable ? "positive" : "negative"}>{selectedLead.callable ? "Callable" : "No phone"}</StatusBadge><StatusBadge>{selectedLead.city || selectedLead.country || "Location unknown"}</StatusBadge><StatusBadge>{selectedLead.ratingNumber ? `Rating ${selectedLead.ratingNumber}` : "No rating"}</StatusBadge></> : <StatusBadge>No selection</StatusBadge>}</div>
-          <dl className="history-meta inspector-meta"><div><dt>Attempts</dt><dd>{selectedLead?.attempts || 0}</dd></div><div><dt>Last outcome</dt><dd>{selectedLead ? leadOutcome(selectedLead, resolvedOutcomes) : "-"}</dd></div><div><dt>Callable</dt><dd>{selectedLead ? selectedLead.callable ? "Yes" : "No" : "-"}</dd></div></dl>
-          <div className="inspector-actions"><button className="primary-btn" type="button" disabled={!primaryDial(selectedLead)} onClick={() => openConsole(selectedLead, true)}>Call in Console</button><button className="secondary-btn" type="button" disabled={!selectedLead} onClick={() => openConsole(selectedLead)}>Open Console</button><a className={`ghost-link${selectedLead?.website ? "" : " disabled-link"}`} href={selectedLead?.website || "#"} target="_blank" rel="noreferrer" aria-disabled={!selectedLead?.website}>Website</a><a className={`ghost-link${selectedLead?.googleMapsUrl ? "" : " disabled-link"}`} href={selectedLead?.googleMapsUrl || "#"} target="_blank" rel="noreferrer" aria-disabled={!selectedLead?.googleMapsUrl}>Maps</a></div>
-          <section className="inspector-block"><div className="inspector-block-head"><span>CRM controls</span></div><div className="annotation-grid"><label className="field"><span>Tags</span><input type="text" placeholder="good fit, needs proof" disabled={!selectedLead} value={annotation.tags} onChange={(event) => setAnnotation((current) => ({ ...current, tags: event.target.value }))} /></label><div className="date-grid"><label className="field"><span>Priority</span><select disabled={!selectedLead} value={annotation.priority} onChange={(event) => setAnnotation((current) => ({ ...current, priority: event.target.value }))}><option value="">Auto</option><option value="high">High</option><option value="normal">Normal</option><option value="low">Low</option></select></label><label className="field"><span>Next action</span><select disabled={!selectedLead} value={annotation.nextAction} onChange={(event) => setAnnotation((current) => ({ ...current, nextAction: event.target.value }))}><option value="">Auto</option><option>Call now</option><option>Callback</option><option>Send proof</option><option>Retry</option><option>Review lead</option></select></label></div><label className="field"><span>CRM notes</span><textarea rows={3} placeholder="Internal lead context" disabled={!selectedLead} value={annotation.notes} onChange={(event) => setAnnotation((current) => ({ ...current, notes: event.target.value }))} /></label><button className="secondary-btn" type="button" disabled={!selectedLead || saving} onClick={saveAnnotation}>{saving ? "Saving…" : "Save CRM fields"}</button></div></section>
-          <section className="inspector-block"><div className="inspector-block-head"><span>Phone numbers</span></div><div className="phone-stack">{selectedLead ? ((selectedLead.phoneSlots?.length ? selectedLead.phoneSlots : selectedLead.phoneNumbers) || []).map((phone, index) => <div className={`phone-item${phone.provided === false ? " empty" : ""}`} key={`${phone.label || phone.type}-${index}`}><div><strong>{phone.label || phone.type || "Phone"}</strong><span>{phone.primary ? phone.type || "Primary" : phone.type || "Expected"}</span></div>{phone.dial ? <><a href={`tel:${phone.dial}`}>{phone.value || phone.dial}</a><div className="phone-actions"><button className="mini-recording-btn" type="button" onClick={() => openConsole(selectedLead, true, phone.dial)}>Call</button><button className="mini-recording-btn" type="button" onClick={() => openConsole(selectedLead, false, phone.dial)}>Console</button></div></> : <p>Not provided</p>}</div>) : null}{selectedLead && detail.isPending ? <div className="history-empty">Loading phone labels.</div> : null}</div></section>
-          <section className="inspector-block"><div className="inspector-block-head"><span>Attempt history</span></div><div className="history-list lead-crm-history">{detail.isPending && selectedLead ? <div className="history-empty">Loading attempt history.</div> : null}{selectedLead && !detail.isPending && !(selectedLead.history || []).length ? <div className="history-empty">No attempts have been logged for this lead yet.</div> : null}{[...(selectedLead?.history || [])].reverse().map((item, index) => <article className="history-item" key={`${item.createdAt}-${index}`}><strong>Attempt {item.attemptNumber} · {item.outcomeLabel || resolvedOutcomes[item.outcome || ""] || item.outcome || "-"}</strong><span>{formatDateTime(item.createdAt)} · {formatDuration(item.durationSec)}</span><p>{item.notes || "No notes."}</p>{item.callbackAt || item.meetingAt ? <div className="mini-history-followup">{[item.callbackAt ? `Callback: ${callbackDisplay(item.callbackAt, item.callbackTimezone)}` : "", item.meetingAt ? `Meeting: ${formatDateTime(item.meetingAt)}` : ""].filter(Boolean).join(" · ")}</div> : null}{item.recordingId ? <button className="mini-recording-btn" type="button" onClick={() => window.open(`/api/recording-audio?recordingId=${encodeURIComponent(item.recordingId || "")}`, "_blank", "noopener")}>Open recording</button> : null}</article>)}</div></section>
-          <section className="inspector-block"><div className="inspector-block-head"><span>Lead profile fields</span></div><div className="raw-field-list">{detail.isPending && selectedLead ? <div className="history-empty">Loading lead profile labels.</div> : null}{selectedLead && !detail.isPending && ![...(selectedLead.profileFields || []), ...(selectedLead.rawFields || [])].length ? <div className="history-empty">No lead fields found for this row.</div> : null}{(selectedLead?.profileFields || []).map((field, index) => <div className={`raw-field-row${field.value ? "" : " empty"}`} key={`${field.label}-${index}`}><span>{field.label}</span><strong>{field.value || "-"}</strong></div>)}{selectedLead?.rawFields?.length ? <div className="field-divider">Additional workbook fields</div> : null}{(selectedLead?.rawFields || []).map((field, index) => <div className="raw-field-row" key={`${field.label}-${index}`}><span>{field.label}</span><strong>{field.value}</strong></div>)}</div></section>
-        </DetailPanel>
-      </section>
+      <div className="flex flex-wrap items-start gap-4">
+        <Panel aria-label="Leads" className="flex-[999_1_640px] overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
+            <div className="flex min-w-0 flex-col gap-0.5"><strong className="truncate text-[15px] font-semibold">{sheetName || "All campaigns"}</strong><span className="font-mono text-xs text-muted-foreground">{filteredLeads.length} visible from {sheetLeads.length} lead{sheetLeads.length === 1 ? "" : "s"}</span></div>
+            <label className="flex items-center gap-2"><Eyebrow>Sort</Eyebrow><NativeSelect className="w-44" value={sort} onChange={(event) => setSort(event.target.value)}><option value="row">Sheet order</option><option value="priority">Priority</option><option value="last_called">Last called</option><option value="callback_due">Callback due</option><option value="attempts">Attempts</option><option value="rating">Rating</option><option value="reviews">Reviews</option><option value="business">Business</option><option value="city">City</option></NativeSelect></label>
+          </div>
+          {selectedBulk.size ? (
+            <div className="flex flex-wrap items-center gap-2 border-b bg-[var(--vc-selected)] px-4 py-2">
+              <strong className="me-auto text-[13px] font-semibold">{selectedBulk.size} selected</strong>
+              <Button size="sm" variant="destructive-outline" onClick={bulkMarkDnc}>Mark DNC</Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelectedBulk(new Set())}>Clear</Button>
+            </div>
+          ) : null}
+          <DataTable columns={columns} data={filteredLeads} minWidth="1060px" emptyMessage={dashboard.isPending ? "Loading leads…" : "No leads match the current filters."} selectedId={selectedId} onRowClick={(lead) => setSelectedId(lead.id)} />
+        </Panel>
 
-      <Dialog.Root open={importOpen} onOpenChange={setImportOpen}><Dialog.Portal><Dialog.Backdrop className="vc-dialog-overlay" /><Dialog.Popup className="lead-import-panel" aria-describedby="leadImportDescription"><header className="lead-import-head"><div><span>Lead source</span><Dialog.Title>Import list</Dialog.Title><Dialog.Description id="leadImportDescription">Add a CSV or Excel workbook. Each visible sheet becomes a new lead list.</Dialog.Description></div><Dialog.Close className="ghost-btn" type="button" aria-label="Close import"><X /></Dialog.Close></header><div className="lead-import-body"><label className="field"><span>List name</span><input type="text" placeholder="UK HVAC - London" autoComplete="off" value={importName} onChange={(event) => setImportName(event.target.value)} /></label><label className="lead-import-dropzone"><strong>{importFile?.name || "Choose spreadsheet"}</strong><span>.xlsx, .xlsm, or .csv up to 30 MB</span><input type="file" accept=".xlsx,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" onChange={(event: ChangeEvent<HTMLInputElement>) => { const file = event.target.files?.[0] || null; setImportFile(file); setImportStatus(file ? `${file.name} is ready to import.` : ""); setImportTone("") }} /></label><p className="lead-import-status" data-tone={importTone}>{importStatus || idleImportStatus}</p></div><footer className="lead-import-actions"><Dialog.Close className="ghost-btn" type="button">Cancel</Dialog.Close><button className="primary-btn" type="button" disabled={importing} onClick={importLeads}>{importing ? "Importing…" : "Import List"}</button></footer></Dialog.Popup></Dialog.Portal></Dialog.Root>
+        <Panel aria-label="Selected lead" className="flex max-w-full flex-[1_1_360px] flex-col xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:overflow-y-auto">
+          <div className="flex flex-col gap-3 px-4 py-3.5">
+            <div className="flex min-w-0 flex-col gap-1"><Eyebrow>Selected lead</Eyebrow><strong className="truncate text-[17px] font-semibold">{selectedLead?.businessName || "Select a lead"}</strong></div>
+            <div className="flex flex-wrap gap-1.5">
+              {selectedLead ? <>
+                <Pill>{selectedLead.sheetName} row {selectedLead.rowNumber}</Pill>
+                <Pill>{decisionMakerLabel(selectedLead)}</Pill>
+                <Pill tone={selectedLead.callable ? "success" : "danger"}>{selectedLead.callable ? "Callable" : "No phone"}</Pill>
+                <Pill>{selectedLead.city || selectedLead.country || "Location unknown"}</Pill>
+                <Pill>{selectedLead.ratingNumber ? `Rating ${selectedLead.ratingNumber}` : "No rating"}</Pill>
+              </> : <Pill>No selection</Pill>}
+            </div>
+            <FactGrid className="grid-cols-3" items={[
+              ["Attempts", <span key="attempts" className="font-mono tabular-nums">{selectedLead?.attempts || 0}</span>],
+              ["Last outcome", selectedLead ? leadOutcome(selectedLead, resolvedOutcomes) : "-"],
+              ["Callable", selectedLead ? selectedLead.callable ? "Yes" : "No" : "-"],
+            ]} />
+            <div className="grid grid-cols-2 gap-2">
+              <Button className="col-span-2" size="lg" disabled={!primaryDial(selectedLead)} onClick={() => openConsole(selectedLead, true)}><PhoneIcon aria-hidden="true" />Call in Console</Button>
+              <Button className="col-span-2" variant="outline" disabled={!selectedLead} onClick={() => openConsole(selectedLead)}>Open Console</Button>
+              {selectedLead?.website ? <Button variant="outline" render={<a href={selectedLead.website} target="_blank" rel="noreferrer" />}><ExternalLink aria-hidden="true" />Website</Button> : <Button variant="outline" disabled>Website</Button>}
+              {selectedLead?.googleMapsUrl ? <Button variant="outline" render={<a href={selectedLead.googleMapsUrl} target="_blank" rel="noreferrer" />}><MapPin aria-hidden="true" />Maps</Button> : <Button variant="outline" disabled>Maps</Button>}
+            </div>
+          </div>
+
+          <PanelSection title="CRM controls">
+            <LabeledField label="Tags"><Input type="text" placeholder="good fit, needs proof" disabled={!selectedLead} value={annotation.tags} onChange={(event) => setAnnotation((current) => ({ ...current, tags: event.target.value }))} /></LabeledField>
+            <div className="grid grid-cols-2 gap-2.5">
+              <LabeledField label="Priority"><NativeSelect disabled={!selectedLead} value={annotation.priority} onChange={(event) => setAnnotation((current) => ({ ...current, priority: event.target.value }))}><option value="">Auto</option><option value="high">High</option><option value="normal">Normal</option><option value="low">Low</option></NativeSelect></LabeledField>
+              <LabeledField label="Next action"><NativeSelect disabled={!selectedLead} value={annotation.nextAction} onChange={(event) => setAnnotation((current) => ({ ...current, nextAction: event.target.value }))}><option value="">Auto</option><option>Call now</option><option>Callback</option><option>Send proof</option><option>Retry</option><option>Review lead</option></NativeSelect></LabeledField>
+            </div>
+            <LabeledField label="CRM notes"><Textarea rows={3} placeholder="Internal lead context" disabled={!selectedLead} value={annotation.notes} onChange={(event) => setAnnotation((current) => ({ ...current, notes: event.target.value }))} /></LabeledField>
+            <Button variant="outline" className="self-start" disabled={!selectedLead || saving} onClick={saveAnnotation}>{saving ? "Saving…" : "Save CRM fields"}</Button>
+          </PanelSection>
+
+          <PanelSection title="Phone numbers">
+            {phones.map((phone, index) => (
+              <div key={`${phone.label || phone.type}-${index}`} className={cn("flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2", phone.provided === false && "border-dashed")}>
+                <div className="me-auto min-w-0"><strong className="block text-[13px] font-semibold">{phone.label || phone.type || "Phone"}</strong><span className="block text-xs text-muted-foreground">{phone.primary ? phone.type || "Primary" : phone.type || "Expected"}</span></div>
+                {phone.dial ? <>
+                  <a className="font-mono text-[13px] tabular-nums text-foreground underline-offset-4 hover:underline" href={`tel:${phone.dial}`}>{phone.value || phone.dial}</a>
+                  <Button size="xs" variant="outline" onClick={() => openConsole(selectedLead, true, phone.dial)}>Call</Button>
+                  <Button size="xs" variant="ghost" onClick={() => openConsole(selectedLead, false, phone.dial)}>Console</Button>
+                </> : <p className="text-[13px] text-muted-foreground">Not provided</p>}
+              </div>
+            ))}
+            {selectedLead && detail.isPending ? <p className="text-sm text-muted-foreground">Loading phone labels.</p> : null}
+          </PanelSection>
+
+          <PanelSection title="Attempt history">
+            {detail.isPending && selectedLead ? <p className="text-sm text-muted-foreground">Loading attempt history.</p> : null}
+            {selectedLead && !detail.isPending && !(selectedLead.history || []).length ? <p className="text-sm text-muted-foreground">No attempts have been logged for this lead yet.</p> : null}
+            {[...(selectedLead?.history || [])].reverse().map((item, index) => (
+              <article key={`${item.createdAt}-${index}`} className="flex flex-col gap-1.5 border-b pb-3 last:border-b-0 last:pb-0">
+                <div className="flex items-center justify-between gap-2"><strong className="text-[13px] font-semibold">Attempt {item.attemptNumber}</strong><Pill tone={outcomeTone(item.outcome)}>{item.outcomeLabel || resolvedOutcomes[item.outcome || ""] || item.outcome || "-"}</Pill></div>
+                <span className="font-mono text-xs text-muted-foreground">{formatDateTime(item.createdAt)} · {formatDuration(item.durationSec)}</span>
+                <p className="text-[13px] leading-relaxed">{item.notes || "No notes."}</p>
+                {item.callbackAt || item.meetingAt ? <span className="font-mono text-xs text-info-foreground">{[item.callbackAt ? `Callback: ${callbackDisplay(item.callbackAt, item.callbackTimezone)}` : "", item.meetingAt ? `Meeting: ${formatDateTime(item.meetingAt)}` : ""].filter(Boolean).join(" · ")}</span> : null}
+                {item.recordingId ? <Button size="xs" variant="outline" className="self-start" onClick={() => window.open(`/api/recording-audio?recordingId=${encodeURIComponent(item.recordingId || "")}`, "_blank", "noopener")}><Play aria-hidden="true" />Open recording</Button> : null}
+              </article>
+            ))}
+          </PanelSection>
+
+          <PanelSection title="Lead profile fields" className="pb-4">
+            {detail.isPending && selectedLead ? <p className="text-sm text-muted-foreground">Loading lead profile labels.</p> : null}
+            {selectedLead && !detail.isPending && ![...profileFields, ...rawFields].length ? <p className="text-sm text-muted-foreground">No lead fields found for this row.</p> : null}
+            {profileFields.length ? <dl className="flex flex-col gap-1.5 text-[13px]">{profileFields.map((field, index) => <FieldRow key={`${field.label}-${index}`} field={field} />)}</dl> : null}
+            {rawFields.length ? <>
+              <Eyebrow className="pt-1.5">Additional workbook fields</Eyebrow>
+              <dl className="flex flex-col gap-1.5 text-[13px]">{rawFields.map((field, index) => <FieldRow key={`${field.label}-${index}`} field={field} />)}</dl>
+            </> : null}
+          </PanelSection>
+        </Panel>
+      </div>
+
+      <Dialog open={importOpen} onOpenChange={setImportOpen}>
+        <DialogPopup closeLabel="Close import" aria-describedby="leadImportDescription">
+          <DialogHeader>
+            <Eyebrow>Lead source</Eyebrow>
+            <DialogTitle>Import list</DialogTitle>
+            <DialogDescription id="leadImportDescription">Add a CSV or Excel workbook. Each visible sheet becomes a new lead list.</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="flex flex-col gap-3 pb-5">
+            <LabeledField label="List name"><Input type="text" placeholder="UK HVAC - London" autoComplete="off" value={importName} onChange={(event) => setImportName(event.target.value)} /></LabeledField>
+            <label className="flex cursor-pointer flex-col items-center gap-1 rounded-xl border-[1.5px] border-dashed bg-muted/50 px-4 py-7 text-center transition-colors hover:bg-muted has-focus-visible:border-ring">
+              <Upload aria-hidden="true" className="mb-1 size-5 text-muted-foreground" />
+              <strong className="text-sm font-semibold">{importFile?.name || "Choose spreadsheet"}</strong>
+              <span className="text-xs text-muted-foreground">.xlsx, .xlsm, or .csv up to 30 MB</span>
+              <input className="sr-only" type="file" accept=".xlsx,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" onChange={(event: ChangeEvent<HTMLInputElement>) => { const file = event.target.files?.[0] || null; setImportFile(file); setImportStatus(file ? `${file.name} is ready to import.` : ""); setImportTone("") }} />
+            </label>
+            <p className={cn("font-mono text-xs", importTone === "error" ? "text-destructive-foreground" : importTone === "success" ? "text-success-foreground" : "text-muted-foreground")} role="status">{importStatus || idleImportStatus}</p>
+          </DialogBody>
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
+            <Button disabled={importing} onClick={importLeads}>{importing ? "Importing…" : "Import List"}</Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+    </Page>
+  )
+}
+
+function FieldRow({ field }: { field: Field }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <dt className="shrink-0 text-muted-foreground">{field.label}</dt>
+      <dd className={cn("min-w-0 text-right font-semibold break-words", !field.value && "font-normal text-muted-foreground")}>{field.value || "-"}</dd>
     </div>
   )
 }

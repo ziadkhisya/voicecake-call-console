@@ -874,3 +874,35 @@ html[data-vc-theme="dark"] .console-queue-panel,html[data-vc-theme="dark"] .cons
 @media(prefers-reduced-motion:reduce){.console-shell *{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
 
 .console-tool-panel,.console-tool-panel .console-export-form{display:grid;gap:12px}.console-tool-panel .console-export-form{width:100%}.console-tool-panel .field{gap:5px}.console-tool-panel .field>span{color:var(--muted-foreground);font-family:var(--font-sans);font-size:11px;font-weight:600;letter-spacing:0;text-transform:none}.console-tool-panel input,.console-tool-panel select{min-height:36px;border:1px solid var(--input);border-radius:6px;background:var(--background);color:var(--foreground);padding:0 10px}.console-tool-panel .console-sync-section{padding-bottom:14px}.console-tool-panel .console-export-dates{gap:8px}
+
+/* Page design system (stack step 5). Pages built from components/product/page.tsx render inside
+   .vc-page; portalled popups (dialogs, sheets) add .vc-tokens. Both map the Coss semantic tokens to
+   the Console palette, so Tailwind utilities (bg-card, text-muted-foreground, bg-primary...) match
+   the Console in light and dark mode, and the legacy :root --muted/--accent overrides stop leaking in. */
+.vc-tokens,.vc-page{
+  --background:#eef2ef;--foreground:#141916;--card:#fff;--card-foreground:#141916;--popover:#fff;--popover-foreground:#141916;
+  --primary:#087765;--primary-foreground:#fff;--secondary:#f1f4f2;--secondary-foreground:#141916;
+  --muted:#f3f6f4;--muted-foreground:#5f6964;--accent:#eef3f0;--accent-foreground:#141916;
+  --border:#dfe5e1;--input:#d3dbd6;--ring:#0b8f7d;--destructive:#b75d50;--destructive-foreground:#914236;
+  --success:#0b8f7d;--success-foreground:#087765;--info:#2563eb;--info-foreground:#1d4ed8;--warning:#d97706;--warning-foreground:#9a4f06;
+  --vc-soft:#f8faf8;--vc-selected:#edf7f3;--vc-accent-soft:#ddf2eb;--vc-track:#e6ebe8;
+  --chart-1:#0b8f7d;--chart-2:#2563eb;--chart-3:#c2410c;
+  font-family:var(--font-sans);color:var(--foreground)
+}
+html[data-vc-theme="dark"] :is(.vc-tokens,.vc-page){
+  --background:#111312;--foreground:#f2f5f2;--card:#181b19;--card-foreground:#f2f5f2;--popover:#1b1f1c;--popover-foreground:#f2f5f2;
+  --primary:#35a58f;--primary-foreground:#06110e;--secondary:#222624;--secondary-foreground:#f2f5f2;
+  --muted:#1e2220;--muted-foreground:#a9b0ac;--accent:#232825;--accent-foreground:#f2f5f2;
+  --border:#303632;--input:#3a413c;--ring:#35a58f;--destructive:#d47a6d;--destructive-foreground:#f0a497;
+  --success:#35a58f;--success-foreground:#67c7b5;--info:#60a5fa;--info-foreground:#93c5fd;--warning:#f59e0b;--warning-foreground:#fbbf6a;
+  --vc-soft:#202421;--vc-selected:#1d2b26;--vc-accent-soft:#1d332c;--vc-track:#2a302c;
+  --chart-1:#35a58f;--chart-2:#7aa7ff;--chart-3:#f59e5b
+}
+.vc-page{min-height:100dvh;background:var(--background);padding:20px 24px 40px;font-size:14px;line-height:1.5}
+@media(max-width:767px){.vc-page{padding:14px 12px 32px}}
+/* The legacy layer lifts every button on hover and greys disabled ones; Coss components own those states. */
+:is(.vc-page,.vc-tokens) button:hover,:is(.vc-page,.vc-tokens) button:active{transform:none}
+:is(.vc-page,.vc-tokens) button:disabled{filter:none;opacity:.55}
+.vc-page :is(input[type=checkbox],input[type=radio]){accent-color:var(--primary)}
+/* Form controls sit on white panels in light mode (Coss defaults them to the page background, which is tinted here). */
+html:not([data-vc-theme="dark"]) :is(.vc-page,.vc-tokens) :is([data-slot=input-control],[data-slot=textarea-control],[data-slot=native-select-control]){background-color:var(--card)}

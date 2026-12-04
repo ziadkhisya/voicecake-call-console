@@ -1,9 +1,18 @@
 import { useMemo, useRef, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { Phone } from "lucide-react"
+
 import { confirmAction } from "@/components/product/confirm-action"
+import { EmptyState, Eyebrow, FactGrid, FilterPanel, LabeledField, Page, PageHeader, Panel, PanelSection, Pill, StatGrid, StatTile, type Tone } from "@/components/product/page"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { NativeSelect } from "@/components/ui/native-select"
+import { Textarea } from "@/components/ui/textarea"
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
+import { cn } from "@/lib/utils"
 import type { Recording, Transcription } from "@shared/api"
 
 type RecordingsPayload = { recordings?: Recording[] }
@@ -17,6 +26,16 @@ function formatBytes(bytes?: number) { const value = Number(bytes) || 0; if (val
 function decisionMakerLabel(recording: Recording) { const dm = recording.decisionMakers[0]; return dm ? [dm.name, dm.role].filter(Boolean).join(" / ") : "-" }
 const TRANSCRIPT_LABELS: Record<string, string> = { none: "Not queued", pending_log: "Waiting for call log", queued: "Queued", processing: "Transcribing", deferred: "Waiting (daily limit)", done: "Transcribed", failed: "Failed" }
 function transcriptBadge(recording: Recording) { return TRANSCRIPT_LABELS[recording.transcription.status] || recording.transcription.status }
+const TRANSCRIPT_TONE: Record<string, Tone> = { done: "success", queued: "info", processing: "info", deferred: "warning", failed: "danger", pending_log: "warning" }
+const REVIEW_TONE: Record<string, Tone> = { good_call: "success", reviewed: "info", needs_coaching: "warning", bad_audio: "danger" }
+const REVIEW_LABELS: Record<string, string> = { reviewed: "Reviewed", good_call: "Good call", needs_coaching: "Needs coaching", bad_audio: "Bad audio" }
+/** Keeps the stored review value readable (good_call becomes "Good call"); unknown values pass through. */
+function reviewLabel(value?: string) { return value ? REVIEW_LABELS[value] || value : "" }
+function recordingTone(recording: Recording): Tone {
+  if (!recording.exists) return "danger"
+  if (recording.reviewStatus) return REVIEW_TONE[recording.reviewStatus] || "neutral"
+  return TRANSCRIPT_TONE[recording.transcription.status] || "neutral"
+}
 
 export function RecordingsPage() {
   const user = useCurrentUser().data!
@@ -87,9 +106,137 @@ export function RecordingsPage() {
   const retention = selected?.retention
   const audioAvailable = Boolean(selected?.exists && selected.audioUrl)
 
-  return <div className="recordings-shell"><header className="topbar"><div className="brand"><span className="brand-mark">VC</span><div><span className="brand-kicker">Call audio</span><h1>Recordings</h1><p>{status || (query.isPending ? "Loading recordings" : isSetter ? `${recordings.length} saved recording${recordings.length === 1 ? "" : "s"} from your calls` : `${recordings.length} saved recording${recordings.length === 1 ? "" : "s"}`)}</p></div></div></header>{query.error ? <div className="error-box">{query.error.message}</div> : null}
-    <section className="recordings-layout"><aside className="recordings-filters"><label className="field"><span>Search</span><input type="search" placeholder="Business, phone, note" autoComplete="off" value={filters.search} onChange={(event) => update("search", event.target.value)} /></label><label className="field"><span>Outcome</span><select value={filters.outcome} onChange={(event) => update("outcome", event.target.value)}><option value="">All outcomes</option>{outcomes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="field"><span>Sheet</span><select value={filters.sheet} onChange={(event) => update("sheet", event.target.value)}><option value="">All sheets</option>{sheets.map((sheet) => <option key={sheet}>{sheet}</option>)}</select></label><div className="date-grid"><label className="field"><span>From</span><input type="date" value={filters.from} onChange={(event) => update("from", event.target.value)} /></label><label className="field"><span>To</span><input type="date" value={filters.to} onChange={(event) => update("to", event.target.value)} /></label></div><label className="field"><span>Source</span><select value={filters.source} onChange={(event) => update("source", event.target.value)}><option value="">All recordings</option><option value="log">Linked to logs</option><option value="upload">Unlinked uploads</option><option value="missing">Missing files</option></select></label>{canManageQa ? <label className="field"><span>Review</span><select value={filters.review} onChange={(event) => update("review", event.target.value)}><option value="">All review states</option><option value="unreviewed">Unreviewed</option><option value="reviewed">Reviewed</option><option value="good_call">Good call</option><option value="needs_coaching">Needs coaching</option><option value="bad_audio">Bad audio</option></select></label> : null}<label className="field"><span>Transcript</span><select value={filters.transcript} onChange={(event) => update("transcript", event.target.value)}><option value="">All transcript states</option><option value="done">Transcribed</option><option value="queued">Queued</option><option value="processing">Transcribing</option><option value="deferred">Waiting (daily limit)</option><option value="failed">Failed</option><option value="pending_log">Waiting for call log</option></select></label><button className="secondary-btn" type="button" onClick={() => { setFilters(emptyFilters); setSelectedId("") }}>Clear filters</button></aside>
-      <section className="recordings-main"><section className="recordings-kpis"><div className="stat-tile"><span>Visible</span><strong>{filtered.length}</strong></div><div className="stat-tile"><span>Linked calls</span><strong>{filtered.filter((item) => item.source === "log").length}</strong></div><div className="stat-tile"><span>Total size</span><strong>{formatBytes(filtered.reduce((sum, item) => sum + (Number(item.sizeBytes) || 0), 0))}</strong></div><div className="stat-tile"><span>Missing</span><strong>{filtered.filter((item) => !item.exists).length}</strong></div><div className="stat-tile"><span>Transcribed</span><strong>{filtered.filter((item) => item.transcription.status === "done").length}</strong></div></section>{isOwner ? <section className="recordings-cleanup-bar"><div><span>Cleanup selection</span><strong>{selectedCleanup.length} selected / {formatBytes(selectedCleanup.reduce((sum, item) => sum + (Number(item.sizeBytes) || 0), 0))}</strong></div><div className="cleanup-actions"><button className="ghost-btn" type="button" disabled={!filtered.length} onClick={() => setCleanupIds(new Set(filtered.filter((item) => item.exists).map((item) => item.id)))}>Select Visible</button><button className="ghost-btn" type="button" disabled={!cleanupIds.size} onClick={() => setCleanupIds(new Set())}>Clear Selection</button><button className="danger-btn" type="button" disabled={!cleanupIds.size} onClick={() => void deleteSelected()}>Delete Selected</button><button className="ghost-btn" type="button" onClick={() => void previewCleanup()}>Review Due Audio</button><button className="danger-btn" type="button" disabled={!cleanupReport?.count} onClick={() => void runCleanup()}>Delete Reported Audio</button></div><p className="settings-status">{retentionStatus}</p></section> : null}<div className="recordings-list">{query.isPending ? <div className="recordings-empty"><strong>Loading recordings</strong><span>Checking authorized call audio and transcripts.</span></div> : filtered.length ? filtered.map((recording) => <div className={`recording-card${recording.id === activeId ? " active" : ""}${recording.exists ? "" : " missing"}${cleanupIds.has(recording.id) ? " selected-cleanup" : ""}`} key={recording.id} tabIndex={0} role="button" onClick={() => chooseRecording(recording)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); chooseRecording(recording) } }}><div className="recording-card-head">{isOwner ? <input className="recording-cleanup-check" type="checkbox" checked={cleanupIds.has(recording.id)} disabled={!recording.exists} title="Select for cleanup" onClick={(event) => event.stopPropagation()} onChange={(event) => toggleCleanup(recording.id, event.target.checked)} /> : null}<strong>{recording.businessName || "Recording"}</strong><span>{recording.exists ? recording.reviewStatus || transcriptBadge(recording) || recording.outcomeLabel || "Recording" : "Missing file"}</span></div><small>{[formatDateTime(recording.createdAt), recording.sheetName || "Unlinked", decisionMakerLabel(recording), formatBytes(recording.sizeBytes), transcriptBadge(recording)].filter((item) => item && item !== "-").join(" · ")}</small><p>{recording.notes || "No notes attached."}</p></div>) : <div className="recordings-empty"><strong>No recordings {isSetter ? "yet" : "found"}</strong><span>{isSetter ? "Your authorized call recordings and transcripts will appear here after a saved call includes audio." : "Recorded calls will appear here after a call is saved with an attached audio file."}</span></div>}</div></section>
-      <aside className="recording-player-panel"><div className="history-head"><span>Selected recording</span><strong>{selected ? [selected.businessName || "Recording", decisionMakerLabel(selected) !== "-" ? decisionMakerLabel(selected) : ""].filter(Boolean).join(" · ") : "Select a recording"}</strong></div><dl className="history-meta player-meta"><div><dt>Outcome</dt><dd>{selected?.outcomeLabel || "-"}</dd></div><div><dt>Time</dt><dd>{selected ? formatDateTime(selected.createdAt) : "-"}</dd></div><div><dt>Size</dt><dd>{selected ? formatBytes(selected.sizeBytes) : "-"}</dd></div></dl><audio key={selected?.audioUrl || "none"} ref={audioRef} className="recording-audio" controls={audioAvailable} preload="metadata" src={audioAvailable ? selected?.audioUrl : undefined} /><div className="player-controls">{[-10, -5, 5, 10].map((seconds) => <button key={seconds} className="secondary-btn" type="button" disabled={!audioAvailable} onClick={() => skipAudio(seconds)}>{seconds > 0 ? "+" : ""}{seconds}s</button>)}</div><div className="player-actions"><button className="ghost-btn" type="button" disabled={!audioAvailable} onClick={() => selected && window.open(`/api/recording-audio?recordingId=${encodeURIComponent(selected.id)}`, "_blank", "noopener")}>Open Audio</button>{canManageQa ? <button className="ghost-btn" type="button" disabled={!selected?.leadId} onClick={() => { if (selected?.leadId) window.location.href = `/leads?leadId=${encodeURIComponent(selected.leadId)}` }}>Open Lead</button> : null}<button className="ghost-btn" type="button" disabled={!selected?.leadId} onClick={() => { if (selected?.leadId) window.location.href = `/?leadId=${encodeURIComponent(selected.leadId)}&phone=${encodeURIComponent(selected.phone || "")}&autocall=1` }}>Call Lead</button></div><div className="transcript-box"><div className="history-head"><span>Transcript</span><strong>{selected ? transcriptBadge(selected) : "Not queued"}</strong></div><div className="player-actions transcript-actions">{canManageQa ? <><button className="ghost-btn" type="button" disabled={!selected?.exists || transcriptMutation.isPending} onClick={() => void queueTranscript()}>Transcribe Now</button><button className="ghost-btn" type="button" disabled={!selected?.exists || !["failed", "pending_log"].includes(transcript.status || "") || transcriptMutation.isPending} onClick={() => void queueTranscript()}>Retry</button></> : null}<button className="ghost-btn" type="button" disabled={!transcript.hasTranscript} onClick={() => { if (transcript.id) window.location.href = `/api/transcript-download?id=${encodeURIComponent(transcript.id)}&format=txt` }}>TXT</button><button className="ghost-btn" type="button" disabled={!transcript.hasTranscript} onClick={() => { if (transcript.id) window.location.href = `/api/transcript-download?id=${encodeURIComponent(transcript.id)}&format=json` }}>JSON</button></div><p className="transcript-meta">{selected ? [transcript.provider && transcript.model ? `${transcript.provider} / ${transcript.model}` : "", transcript.updatedAt ? `Updated ${formatDateTime(transcript.updatedAt)}` : "", transcript.error ? `Error: ${transcript.error}` : ""].filter(Boolean).join(" · ") || "No transcript job exists yet." : "Select a recording to inspect its transcript state."}</p><pre className="transcript-text">{transcript.transcriptText || (transcript.status === "done" ? "Transcript file exists, but no preview text was saved." : "No transcript loaded.")}</pre></div>{canManageQa ? <><div className="player-notes"><span>Audio retention</span><p>{selected ? [retention?.status || "temporary", retention?.deleteAfter ? `due ${formatDateTime(retention.deleteAfter)}` : "", retention?.reason || ""].filter(Boolean).join(" · ") || "Metadata will appear after a saved recording is linked to its call." : "Select a recording to inspect retention."}</p><button className="secondary-btn" type="button" disabled={!selected?.exists || retention?.status === "kept" || retention?.status === "deleted"} onClick={() => void keepAudio()}>Keep Audio</button></div><div className="recording-review-box"><label className="field"><span>Review status</span><select value={shownReviewStatus} disabled={!selected} onChange={(event) => { setSelectedId(activeId); setReviewStatus(event.target.value) }}><option value="">Unreviewed</option><option value="reviewed">Reviewed</option><option value="good_call">Good call</option><option value="needs_coaching">Needs coaching</option><option value="bad_audio">Bad audio</option></select></label><label className="field"><span>Review notes</span><textarea rows={3} placeholder="Coaching notes, audio issues, useful moments" value={shownReviewNotes} disabled={!selected} onChange={(event) => { setSelectedId(activeId); setReviewNotes(event.target.value) }} /></label><button className="secondary-btn" type="button" disabled={!selected || reviewMutation.isPending} onClick={() => void saveReview()}>Save Review</button></div></> : null}<div className="player-notes"><span>Notes</span><p>{selected?.notes || "Select a recording to inspect its call notes and playback."}</p></div></aside>
-    </section></div>
+  const totalBytes = (rows: Recording[]) => formatBytes(rows.reduce((sum, item) => sum + (Number(item.sizeBytes) || 0), 0))
+
+  return (
+    <Page>
+      <PageHeader
+        kicker="Call audio"
+        title="Recordings"
+        status={status || (query.isPending ? "Loading recordings" : isSetter ? `${recordings.length} saved recording${recordings.length === 1 ? "" : "s"} from your calls` : `${recordings.length} saved recording${recordings.length === 1 ? "" : "s"}`)}
+      />
+      {query.error ? <Alert variant="error"><AlertDescription>{query.error.message}</AlertDescription></Alert> : null}
+
+      <FilterPanel>
+        <LabeledField label="Search" className="col-span-2"><Input type="search" placeholder="Business, phone, note" autoComplete="off" value={filters.search} onChange={(event) => update("search", event.target.value)} /></LabeledField>
+        <LabeledField label="Outcome"><NativeSelect value={filters.outcome} onChange={(event) => update("outcome", event.target.value)}><option value="">All outcomes</option>{outcomes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</NativeSelect></LabeledField>
+        <LabeledField label="Sheet"><NativeSelect value={filters.sheet} onChange={(event) => update("sheet", event.target.value)}><option value="">All sheets</option>{sheets.map((sheet) => <option key={sheet}>{sheet}</option>)}</NativeSelect></LabeledField>
+        <LabeledField label="From"><Input type="date" value={filters.from} onChange={(event) => update("from", event.target.value)} /></LabeledField>
+        <LabeledField label="To"><Input type="date" value={filters.to} onChange={(event) => update("to", event.target.value)} /></LabeledField>
+        <LabeledField label="Source"><NativeSelect value={filters.source} onChange={(event) => update("source", event.target.value)}><option value="">All recordings</option><option value="log">Linked to logs</option><option value="upload">Unlinked uploads</option><option value="missing">Missing files</option></NativeSelect></LabeledField>
+        {canManageQa ? <LabeledField label="Review"><NativeSelect value={filters.review} onChange={(event) => update("review", event.target.value)}><option value="">All review states</option><option value="unreviewed">Unreviewed</option><option value="reviewed">Reviewed</option><option value="good_call">Good call</option><option value="needs_coaching">Needs coaching</option><option value="bad_audio">Bad audio</option></NativeSelect></LabeledField> : null}
+        <LabeledField label="Transcript"><NativeSelect value={filters.transcript} onChange={(event) => update("transcript", event.target.value)}><option value="">All transcript states</option><option value="done">Transcribed</option><option value="queued">Queued</option><option value="processing">Transcribing</option><option value="deferred">Waiting (daily limit)</option><option value="failed">Failed</option><option value="pending_log">Waiting for call log</option></NativeSelect></LabeledField>
+        <Button variant="outline" type="button" onClick={() => { setFilters(emptyFilters); setSelectedId("") }}>Clear filters</Button>
+      </FilterPanel>
+
+      <StatGrid aria-label="Totals">
+        <StatTile label="Visible" value={filtered.length} />
+        <StatTile label="Linked calls" value={filtered.filter((item) => item.source === "log").length} />
+        <StatTile label="Total size" value={totalBytes(filtered)} />
+        <StatTile label="Missing" value={filtered.filter((item) => !item.exists).length} />
+        <StatTile label="Transcribed" value={filtered.filter((item) => item.transcription.status === "done").length} />
+      </StatGrid>
+
+      <div className="flex flex-wrap items-start gap-4">
+        <section aria-label="Recordings" className="flex min-w-0 flex-[999_1_560px] flex-col gap-3">
+          {isOwner ? (
+            <Panel className="flex flex-col gap-2.5 px-3.5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-col gap-0.5"><Eyebrow>Cleanup selection</Eyebrow><strong className="font-mono text-[13px] font-semibold tabular-nums">{selectedCleanup.length} selected / {totalBytes(selectedCleanup)}</strong></div>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button size="sm" variant="outline" type="button" disabled={!filtered.length} onClick={() => setCleanupIds(new Set(filtered.filter((item) => item.exists).map((item) => item.id)))}>Select Visible</Button>
+                  <Button size="sm" variant="outline" type="button" disabled={!cleanupIds.size} onClick={() => setCleanupIds(new Set())}>Clear Selection</Button>
+                  <Button size="sm" variant="destructive-outline" type="button" disabled={!cleanupIds.size} onClick={() => void deleteSelected()}>Delete Selected</Button>
+                  <Button size="sm" variant="outline" type="button" onClick={() => void previewCleanup()}>Review Due Audio</Button>
+                  <Button size="sm" variant="destructive-outline" type="button" disabled={!cleanupReport?.count} onClick={() => void runCleanup()}>Delete Reported Audio</Button>
+                </div>
+              </div>
+              <p className="font-mono text-xs text-muted-foreground" role="status">{retentionStatus}</p>
+            </Panel>
+          ) : null}
+
+          {query.isPending ? (
+            <Panel><EmptyState title="Loading recordings">Checking authorized call audio and transcripts.</EmptyState></Panel>
+          ) : filtered.length ? filtered.map((recording) => {
+            const active = recording.id === activeId
+            return (
+              <div
+                key={recording.id}
+                tabIndex={0}
+                role="button"
+                aria-pressed={active}
+                className={cn(
+                  "flex cursor-pointer flex-col gap-1.5 rounded-xl border bg-card px-3.5 py-3 shadow-xs/5 outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring",
+                  active && "border-primary bg-[var(--vc-selected)] hover:bg-[var(--vc-selected)]",
+                  !recording.exists && "border-dashed",
+                  cleanupIds.has(recording.id) && "ring-1 ring-destructive/40",
+                )}
+                onClick={() => chooseRecording(recording)}
+                onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); chooseRecording(recording) } }}
+              >
+                <div className="flex items-center gap-2.5">
+                  {isOwner ? <input className="size-4 shrink-0 cursor-pointer" type="checkbox" checked={cleanupIds.has(recording.id)} disabled={!recording.exists} title="Select for cleanup" aria-label={`Select ${recording.businessName || "recording"} for cleanup`} onClick={(event) => event.stopPropagation()} onChange={(event) => toggleCleanup(recording.id, event.target.checked)} /> : null}
+                  <strong className="me-auto min-w-0 truncate text-sm font-semibold">{recording.businessName || "Recording"}</strong>
+                  <Pill tone={recordingTone(recording)}>{recording.exists ? reviewLabel(recording.reviewStatus) || transcriptBadge(recording) || recording.outcomeLabel || "Recording" : "Missing file"}</Pill>
+                </div>
+                <span className="font-mono text-xs text-muted-foreground">{[formatDateTime(recording.createdAt), recording.sheetName || "Unlinked", decisionMakerLabel(recording), formatBytes(recording.sizeBytes), transcriptBadge(recording)].filter((item) => item && item !== "-").join(" · ")}</span>
+                <p className="text-[13px]">{recording.notes || "No notes attached."}</p>
+              </div>
+            )
+          }) : (
+            <Panel><EmptyState title={`No recordings ${isSetter ? "yet" : "found"}`}>{isSetter ? "Your authorized call recordings and transcripts will appear here after a saved call includes audio." : "Recorded calls will appear here after a call is saved with an attached audio file."}</EmptyState></Panel>
+          )}
+        </section>
+
+        <Panel aria-label="Selected recording" className="flex max-w-full flex-[1_1_380px] flex-col xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:overflow-y-auto">
+          <div className="flex flex-col gap-3 px-4 py-3.5">
+            <div className="flex min-w-0 flex-col gap-1"><Eyebrow>Selected recording</Eyebrow><strong className="text-[17px] font-semibold">{selected ? [selected.businessName || "Recording", decisionMakerLabel(selected) !== "-" ? decisionMakerLabel(selected) : ""].filter(Boolean).join(" · ") : "Select a recording"}</strong></div>
+            <FactGrid className="grid-cols-3" items={[
+              ["Outcome", selected?.outcomeLabel || "-"],
+              ["Time", <span key="time" className="font-mono text-[13px]">{selected ? formatDateTime(selected.createdAt) : "-"}</span>],
+              ["Size", <span key="size" className="font-mono text-[13px]">{selected ? formatBytes(selected.sizeBytes) : "-"}</span>],
+            ]} />
+            <div className={cn("rounded-xl border bg-muted/40 p-2", !audioAvailable && "hidden")}>
+              <audio key={selected?.audioUrl || "none"} ref={audioRef} className="block h-10 w-full" controls={audioAvailable} preload="metadata" src={audioAvailable ? selected?.audioUrl : undefined} />
+            </div>
+            {!audioAvailable ? <p className="rounded-xl border border-dashed px-3 py-3 text-center text-[13px] text-muted-foreground">{selected ? "Audio file is not available." : "Select a recording to play it."}</p> : null}
+            <div className="grid grid-cols-4 gap-1.5">{[-10, -5, 5, 10].map((seconds) => <Button key={seconds} size="sm" variant="outline" className="font-mono" type="button" disabled={!audioAvailable} onClick={() => skipAudio(seconds)}>{seconds > 0 ? "+" : ""}{seconds}s</Button>)}</div>
+            <div className="flex flex-wrap gap-1.5">
+              <Button size="sm" variant="outline" type="button" disabled={!audioAvailable} onClick={() => selected && window.open(`/api/recording-audio?recordingId=${encodeURIComponent(selected.id)}`, "_blank", "noopener")}>Open Audio</Button>
+              {canManageQa ? <Button size="sm" variant="outline" type="button" disabled={!selected?.leadId} onClick={() => { if (selected?.leadId) window.location.href = `/leads?leadId=${encodeURIComponent(selected.leadId)}` }}>Open Lead</Button> : null}
+              <Button size="sm" variant="outline" type="button" disabled={!selected?.leadId} onClick={() => { if (selected?.leadId) window.location.href = `/?leadId=${encodeURIComponent(selected.leadId)}&phone=${encodeURIComponent(selected.phone || "")}&autocall=1` }}><Phone aria-hidden="true" />Call Lead</Button>
+            </div>
+          </div>
+
+          <section className="flex flex-col gap-2.5 border-t px-4 py-3.5">
+            <div className="flex items-center justify-between gap-2"><Eyebrow>Transcript</Eyebrow><Pill tone={TRANSCRIPT_TONE[transcript.status || ""] || "neutral"}>{selected ? transcriptBadge(selected) : "Not queued"}</Pill></div>
+            <div className="flex flex-wrap gap-1.5">
+              {canManageQa ? <>
+                <Button size="sm" variant="outline" type="button" disabled={!selected?.exists || transcriptMutation.isPending} onClick={() => void queueTranscript()}>Transcribe Now</Button>
+                <Button size="sm" variant="outline" type="button" disabled={!selected?.exists || !["failed", "pending_log"].includes(transcript.status || "") || transcriptMutation.isPending} onClick={() => void queueTranscript()}>Retry</Button>
+              </> : null}
+              <Button size="sm" variant="outline" type="button" disabled={!transcript.hasTranscript} onClick={() => { if (transcript.id) window.location.href = `/api/transcript-download?id=${encodeURIComponent(transcript.id)}&format=txt` }}>TXT</Button>
+              <Button size="sm" variant="outline" type="button" disabled={!transcript.hasTranscript} onClick={() => { if (transcript.id) window.location.href = `/api/transcript-download?id=${encodeURIComponent(transcript.id)}&format=json` }}>JSON</Button>
+            </div>
+            <p className="font-mono text-xs text-muted-foreground">{selected ? [transcript.provider && transcript.model ? `${transcript.provider} / ${transcript.model}` : "", transcript.updatedAt ? `Updated ${formatDateTime(transcript.updatedAt)}` : "", transcript.error ? `Error: ${transcript.error}` : ""].filter(Boolean).join(" · ") || "No transcript job exists yet." : "Select a recording to inspect its transcript state."}</p>
+            <pre className="max-h-[200px] overflow-auto whitespace-pre-wrap rounded-[10px] border bg-[var(--vc-soft)] px-3 py-2.5 font-mono text-xs leading-relaxed">{transcript.transcriptText || (transcript.status === "done" ? "Transcript file exists, but no preview text was saved." : "No transcript loaded.")}</pre>
+          </section>
+
+          {canManageQa ? <>
+            <PanelSection title="Audio retention">
+              <p className="text-[13px]">{selected ? [retention?.status || "temporary", retention?.deleteAfter ? `due ${formatDateTime(retention.deleteAfter)}` : "", retention?.reason || ""].filter(Boolean).join(" · ") || "Metadata will appear after a saved recording is linked to its call." : "Select a recording to inspect retention."}</p>
+              <Button variant="outline" className="self-start" type="button" disabled={!selected?.exists || retention?.status === "kept" || retention?.status === "deleted"} onClick={() => void keepAudio()}>Keep Audio</Button>
+            </PanelSection>
+            <PanelSection>
+              <LabeledField label="Review status"><NativeSelect value={shownReviewStatus} disabled={!selected} onChange={(event) => { setSelectedId(activeId); setReviewStatus(event.target.value) }}><option value="">Unreviewed</option><option value="reviewed">Reviewed</option><option value="good_call">Good call</option><option value="needs_coaching">Needs coaching</option><option value="bad_audio">Bad audio</option></NativeSelect></LabeledField>
+              <LabeledField label="Review notes"><Textarea rows={3} placeholder="Coaching notes, audio issues, useful moments" value={shownReviewNotes} disabled={!selected} onChange={(event) => { setSelectedId(activeId); setReviewNotes(event.target.value) }} /></LabeledField>
+              <Button variant="outline" className="self-start" type="button" disabled={!selected || reviewMutation.isPending} onClick={() => void saveReview()}>Save Review</Button>
+            </PanelSection>
+          </> : null}
+
+          <PanelSection title="Notes" className="pb-4"><p className="text-[13px]">{selected?.notes || "Select a recording to inspect its call notes and playback."}</p></PanelSection>
+        </Panel>
+      </div>
+    </Page>
+  )
 }

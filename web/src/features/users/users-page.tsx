@@ -1,10 +1,19 @@
+import type * as React from "react"
 import { useMemo, useState, type FormEvent } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Check, KeyRound, LockKeyhole, Pencil, Plus, Search, X } from "lucide-react"
-import { Dialog } from "@base-ui/react/dialog"
+import { Check, KeyRound, LockKeyhole, Pencil, Plus, Search } from "lucide-react"
+
+import { EmptyState, Eyebrow, LabeledField, Page, PageHeader, Panel, Pill } from "@/components/product/page"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { NativeSelect } from "@/components/ui/native-select"
+import { Switch } from "@/components/ui/switch"
 
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest, type Role, type SessionUser } from "@/lib/api"
+import { cn } from "@/lib/utils"
 
 type User = Omit<SessionUser, "capabilities"> & {
   supervisorUserId?: string
@@ -241,97 +250,140 @@ export function UsersPage() {
       : `${filteredUsers.length} of ${users.length} users`
 
   return (
-    <div className="vc-users-shell">
-      <header className="topbar vc-users-topbar">
-        <div className="brand">
-          <div><span className="brand-kicker">Team hierarchy</span><h1>Internal accounts</h1><p>Manage access and reporting lines across your team.</p></div>
-        </div>
-        <div className="top-actions"><a className="ghost-link" href="http://127.0.0.1:8765/">Open Console</a></div>
-      </header>
+    <Page>
+      <PageHeader
+        kicker="Team hierarchy"
+        title="Internal accounts"
+        status={<span className="font-sans text-[13px]">Manage access and reporting lines across your team.</span>}
+        actions={<Button variant="outline" render={<a href="/" />}>Open Console</Button>}
+      />
 
-      <section className="vc-users-card vc-users-management">
-        <div className="vc-users-toolbar">
-          <label className="vc-users-search">
-            <span className="vc-sr-only">Search users</span><Search aria-hidden="true" />
-            <input type="search" autoComplete="off" placeholder="Search users" value={search} onChange={(event) => setSearch(event.target.value)} />
+      <Panel aria-label="Users" className="overflow-hidden">
+        <div className="flex flex-wrap items-center gap-2.5 border-b px-4 py-3.5">
+          <label className="relative min-w-0 flex-[1_1_260px] sm:max-w-[360px]">
+            <span className="sr-only">Search users</span>
+            <Search aria-hidden="true" className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input type="search" className="[&_input]:ps-8.5" autoComplete="off" placeholder="Search users" value={search} onChange={(event) => setSearch(event.target.value)} />
           </label>
-          <label className="vc-filter-control"><span className="vc-sr-only">Filter by role</span>
-            <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}>
-              <option value="">Role</option>{roles.map((role) => <option key={role} value={role}>{roleLabel(role)}</option>)}
-            </select>
-          </label>
-          <label className="vc-filter-control"><span className="vc-sr-only">Filter by status</span>
-            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-              <option value="">Status</option><option value="active">Active</option><option value="disabled">Disabled</option>
-            </select>
-          </label>
-          <button className="primary-btn vc-users-add" type="button" onClick={() => openUserDialog()}><Plus aria-hidden="true" />Add user</button>
+          <NativeSelect className="w-[140px]" aria-label="Filter by role" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}>
+            <option value="">Role</option>{roles.map((role) => <option key={role} value={role}>{roleLabel(role)}</option>)}
+          </NativeSelect>
+          <NativeSelect className="w-[140px]" aria-label="Filter by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+            <option value="">Status</option><option value="active">Active</option><option value="disabled">Disabled</option>
+          </NativeSelect>
+          <Button className="ms-auto" type="button" onClick={() => openUserDialog()}><Plus aria-hidden="true" />Add user</Button>
         </div>
-        {error || loadingError ? <p className="vc-form-error" role="alert">{error || loadingError}</p> : null}
-        <div className="vc-users-table-wrap">
-          <table className="vc-users-table">
-            <thead><tr><th scope="col">User</th><th className="vc-col-username" scope="col">Username</th><th scope="col">Role</th><th className="vc-col-reports" scope="col">Reports to</th><th className="vc-col-label" scope="col">Test label</th><th scope="col">Status</th><th scope="col"><span className="vc-sr-only">Actions</span></th></tr></thead>
-            <tbody>{filteredUsers.map((user) => {
-              const legacy = !user.username
-              const name = user.displayName || user.email || user.username || "External identity"
-              return (
-                <tr key={user.id || user.email}>
-                  <td><div className="vc-user-identity"><span className="vc-user-avatar">{initials(user)}</span><div><strong>{name}</strong><span className="vc-user-meta">{user.username ? `@${user.username}` : "External identity"}</span></div></div></td>
-                  <td className="vc-col-username">{legacy ? "Unavailable" : user.username}</td>
-                  <td>{roleLabel(user.role)}</td>
-                  <td className="vc-col-reports">{supervisorName(user)}</td>
-                  <td className="vc-col-label">{user.email || "—"}</td>
-                  <td><span className={`vc-status-chip ${user.status}`}>{roleLabel(user.status)}</span></td>
-                  <td><div className="vc-user-actions">
-                    <button className="vc-user-action" type="button" aria-label={`Edit ${name}`} title={`Edit ${name}`} disabled={legacy} onClick={() => openUserDialog(user)}><Pencil /></button>
-                    <button className="vc-user-action" type="button" aria-label={`Reset password for ${name}`} title={`Reset password for ${name}`} disabled={legacy || pendingAction === `reset:${user.id}`} onClick={() => resetPassword(user)}><KeyRound /></button>
-                    <label className="vc-user-switch"><input type="checkbox" checked={user.status === "active"} disabled={legacy || pendingAction === `status:${user.id}`} aria-label={`${user.status === "active" ? "Disable" : "Enable"} ${name}`} onChange={(event) => toggleStatus(user, event.target.checked)} /><span /></label>
-                  </div></td>
-                </tr>
-              )
-            })}</tbody>
+        {error || loadingError ? <div className="border-b px-4 py-3"><Alert variant="error"><AlertDescription role="alert">{error || loadingError}</AlertDescription></Alert></div> : null}
+        {/* relative: keeps the visually hidden "Actions" header inside the scroll area on phones */}
+        <div className="relative overflow-x-auto">
+          <table className="w-full min-w-[640px] border-collapse text-[13px]">
+            <thead>
+              <tr>
+                {[["User", ""], ["Username", "max-md:hidden"], ["Role", ""], ["Reports to", ""], ["Test label", "max-xl:hidden"], ["Status", ""]].map(([label, className]) => <th key={label} scope="col" className={cn("whitespace-nowrap px-4 py-2.5 text-left font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground", className)}>{label}</th>)}
+                <th scope="col" className="px-4 py-2.5"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredUsers.map((user) => {
+                const legacy = !user.username
+                const name = user.displayName || user.email || user.username || "External identity"
+                const cell = "border-t px-4 py-2.5 align-middle"
+                return (
+                  <tr key={user.id || user.email} className="transition-colors hover:bg-muted/50">
+                    <td className={cell}>
+                      <div className="flex items-center gap-2.5">
+                        <Avatar initials={initials(user)} />
+                        <div className="min-w-0"><strong className="block truncate font-semibold">{name}</strong><span className="block text-xs text-muted-foreground">{user.username ? `@${user.username}` : "External identity"}</span></div>
+                      </div>
+                    </td>
+                    <td className={cn(cell, "font-mono text-xs text-muted-foreground max-md:hidden")}>{legacy ? "Unavailable" : user.username}</td>
+                    <td className={cell}>{roleLabel(user.role)}</td>
+                    <td className={cell}>{supervisorName(user)}</td>
+                    <td className={cn(cell, "font-mono text-xs text-muted-foreground max-xl:hidden")}>{user.email || "—"}</td>
+                    <td className={cell}><Pill tone={user.status === "active" ? "success" : "neutral"}>{roleLabel(user.status)}</Pill></td>
+                    <td className={cell}>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button size="icon-sm" variant="ghost" type="button" aria-label={`Edit ${name}`} title={`Edit ${name}`} disabled={legacy} onClick={() => openUserDialog(user)}><Pencil /></Button>
+                        <Button size="icon-sm" variant="ghost" type="button" aria-label={`Reset password for ${name}`} title={`Reset password for ${name}`} disabled={legacy || pendingAction === `reset:${user.id}`} onClick={() => resetPassword(user)}><KeyRound /></Button>
+                        <Switch className="ms-1.5" checked={user.status === "active"} disabled={legacy || pendingAction === `status:${user.id}`} aria-label={`${user.status === "active" ? "Disable" : "Enable"} ${name}`} onCheckedChange={(checked) => toggleStatus(user, checked)} />
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
           </table>
-          {!usersQuery.isPending && !filteredUsers.length ? <div className="vc-users-empty"><strong>No users found</strong><span>Adjust search or filters.</span></div> : null}
+          {!usersQuery.isPending && !filteredUsers.length ? <EmptyState title="No users found" className="border-t">Adjust search or filters.</EmptyState> : null}
         </div>
-        <div className="vc-users-footer"><p className="vc-users-status" aria-live="polite">{statusText}</p></div>
-      </section>
+        <div className="border-t px-4 py-3"><p className="font-mono text-xs text-muted-foreground" aria-live="polite">{statusText}</p></div>
+      </Panel>
 
-      <Dialog.Root open={dialogOpen} onOpenChange={setDialogOpen}>
-        <Dialog.Portal>
-          <Dialog.Backdrop className="vc-dialog-overlay" />
-          <Dialog.Popup className="vc-users-dialog" aria-describedby="userDialogDescription">
-            <form className="vc-dialog-form" onSubmit={submitUser}>
-              <header className="vc-dialog-head"><div><Dialog.Title>{editing ? "Edit user" : "Add user"}</Dialog.Title><Dialog.Description id="userDialogDescription">{editing ? "Update account access and reporting." : "Create an internal account and assign access."}</Dialog.Description></div><Dialog.Close className="vc-dialog-close" type="button" aria-label="Close dialog"><X /></Dialog.Close></header>
-              <div className="vc-dialog-fields">
-                <label className="field"><span>Username</span><input value={draft.username} onChange={(event) => updateDraft("username", event.target.value)} autoComplete="off" autoCapitalize="none" placeholder="setter4" required /></label>
-                <label className="field"><span>Display name</span><input value={draft.displayName} onChange={(event) => updateDraft("displayName", event.target.value)} autoComplete="off" placeholder="VoiceCake Setter 4" /></label>
-                <label className="field"><span>Role</span><select value={draft.role} disabled={Boolean(editing && !(actor.role === "owner" && editing.role !== "owner"))} onChange={(event) => setDraft((current) => ({ ...current, role: event.target.value as Role, supervisorUserId: "" }))}>{dialogRoles.map((role) => <option key={role} value={role}>{roleLabel(role)}</option>)}</select></label>
-                {editing ? <label className="field"><span>Status</span><select value={draft.status} onChange={(event) => updateDraft("status", event.target.value as UserDraft["status"])}><option value="active">Active</option><option value="disabled">Disabled</option></select></label> : null}
-                {supervisorChoices.length && !(actor.role === "manager" && draft.role === "setter") ? <label className="field"><span>Reports to</span><select value={draft.supervisorUserId} required={draft.role === "setter"} onChange={(event) => updateDraft("supervisorUserId", event.target.value)}>{supervisorChoices.map((option) => <option key={option.value || "direct"} value={option.value}>{option.label}</option>)}</select></label> : null}
-                <label className="field vc-dialog-wide"><span>Test label <em>Optional</em></span><input value={draft.email} onChange={(event) => updateDraft("email", event.target.value)} autoComplete="off" placeholder="setter4@voicecake.test" /></label>
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogPopup aria-describedby="userDialogDescription" className="max-w-[520px]">
+          <form onSubmit={submitUser}>
+            <DialogHeader>
+              <DialogTitle>{editing ? "Edit user" : "Add user"}</DialogTitle>
+              <DialogDescription id="userDialogDescription">{editing ? "Update account access and reporting." : "Create an internal account and assign access."}</DialogDescription>
+            </DialogHeader>
+            <DialogBody className="flex flex-col gap-3 pb-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <LabeledField label="Username"><Input value={draft.username} onChange={(event) => updateDraft("username", event.target.value)} autoComplete="off" autoCapitalize="none" placeholder="setter4" required /></LabeledField>
+                <LabeledField label="Display name"><Input value={draft.displayName} onChange={(event) => updateDraft("displayName", event.target.value)} autoComplete="off" placeholder="VoiceCake Setter 4" /></LabeledField>
+                <LabeledField label="Role"><NativeSelect value={draft.role} disabled={Boolean(editing && !(actor.role === "owner" && editing.role !== "owner"))} onChange={(event) => setDraft((current) => ({ ...current, role: event.target.value as Role, supervisorUserId: "" }))}>{dialogRoles.map((role) => <option key={role} value={role}>{roleLabel(role)}</option>)}</NativeSelect></LabeledField>
+                {editing ? <LabeledField label="Status"><NativeSelect value={draft.status} onChange={(event) => updateDraft("status", event.target.value as UserDraft["status"])}><option value="active">Active</option><option value="disabled">Disabled</option></NativeSelect></LabeledField> : null}
+                {supervisorChoices.length && !(actor.role === "manager" && draft.role === "setter") ? <LabeledField label="Reports to"><NativeSelect value={draft.supervisorUserId} required={draft.role === "setter"} onChange={(event) => updateDraft("supervisorUserId", event.target.value)}>{supervisorChoices.map((option) => <option key={option.value || "direct"} value={option.value}>{option.label}</option>)}</NativeSelect></LabeledField> : null}
+                <LabeledField className="sm:col-span-2" label={<>Test label <em className="font-sans font-normal normal-case not-italic tracking-normal">Optional</em></>}><Input value={draft.email} onChange={(event) => updateDraft("email", event.target.value)} autoComplete="off" placeholder="setter4@voicecake.test" /></LabeledField>
               </div>
-              <div className="vc-dialog-note"><LockKeyhole aria-hidden="true" />Password is generated server-side and shown once.</div>
-              {dialogError ? <p className="vc-form-error" role="alert">{dialogError}</p> : null}
-              <footer className="vc-dialog-actions"><button className="secondary-btn" type="button" onClick={() => setDialogOpen(false)}>Cancel</button><button className="primary-btn" type="submit" disabled={submitting}>{submitting ? "Saving…" : editing ? "Save changes" : "Create user"}</button></footer>
-            </form>
-          </Dialog.Popup>
-        </Dialog.Portal>
-      </Dialog.Root>
+              <Note>Password is generated server-side and shown once.</Note>
+              {dialogError ? <Alert variant="error"><AlertDescription role="alert">{dialogError}</AlertDescription></Alert> : null}
+            </DialogBody>
+            <DialogFooter>
+              <Button variant="outline" type="button" onClick={() => setDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={submitting}>{submitting ? "Saving…" : editing ? "Save changes" : "Create user"}</Button>
+            </DialogFooter>
+          </form>
+        </DialogPopup>
+      </Dialog>
 
-      <Dialog.Root open={passwordOpen} onOpenChange={(open) => { setPasswordOpen(open); if (!open) setPassword("") }}>
-        <Dialog.Portal>
-          <Dialog.Backdrop className="vc-dialog-overlay" />
-          <Dialog.Popup className="vc-users-dialog vc-password-dialog" aria-describedby="passwordDialogDescription">
-            <section className="vc-dialog-form">
-              <header className="vc-dialog-head"><div className="vc-password-title"><span aria-hidden="true"><Check /></span><div><Dialog.Title>{passwordMode === "reset" ? "Password reset" : "User created"}</Dialog.Title><Dialog.Description id="passwordDialogDescription">{passwordMode === "reset" ? `${passwordUser?.displayName || passwordUser?.username}'s new password is ready.` : `${passwordUser?.displayName || passwordUser?.username} can now sign in with this one-time password.`}</Dialog.Description></div></div><Dialog.Close className="vc-dialog-close" type="button" aria-label="Close dialog"><X /></Dialog.Close></header>
-              {passwordUser ? <div className="vc-password-account"><span className="vc-user-avatar">{initials(passwordUser)}</span><div><strong>{passwordUser.displayName || passwordUser.username}</strong><span>@{passwordUser.username}</span></div><span className="vc-role-chip">{roleLabel(passwordUser.role)}</span></div> : null}
-              <div className="vc-password-block"><span>One-time password</span><div><code>{password}</code><button className="secondary-btn" type="button" onClick={copyPassword}>{copyLabel}</button></div></div>
-              <div className="vc-dialog-note"><LockKeyhole aria-hidden="true" />This password is shown once. Store it securely before closing.</div>
-              <footer className="vc-dialog-actions"><button className="primary-btn" type="button" onClick={() => setPasswordOpen(false)}>Done</button></footer>
-            </section>
-          </Dialog.Popup>
-        </Dialog.Portal>
-      </Dialog.Root>
-    </div>
+      <Dialog open={passwordOpen} onOpenChange={(open) => { setPasswordOpen(open); if (!open) setPassword("") }}>
+        <DialogPopup aria-describedby="passwordDialogDescription" className="max-w-[460px]">
+          <DialogHeader className="flex-row items-start gap-3">
+            <span aria-hidden="true" className="grid size-[34px] shrink-0 place-items-center rounded-full bg-[var(--vc-accent-soft)] text-success-foreground"><Check className="size-4" /></span>
+            <div className="flex min-w-0 flex-col gap-1">
+              <DialogTitle>{passwordMode === "reset" ? "Password reset" : "User created"}</DialogTitle>
+              <DialogDescription id="passwordDialogDescription">{passwordMode === "reset" ? `${passwordUser?.displayName || passwordUser?.username}'s new password is ready.` : `${passwordUser?.displayName || passwordUser?.username} can now sign in with this one-time password.`}</DialogDescription>
+            </div>
+          </DialogHeader>
+          <DialogBody className="flex flex-col gap-3.5 pb-5">
+            {passwordUser ? (
+              <div className="flex items-center gap-2.5 rounded-[10px] border px-3 py-2.5">
+                <Avatar initials={initials(passwordUser)} />
+                <div className="min-w-0 flex-1"><strong className="block truncate text-sm font-semibold">{passwordUser.displayName || passwordUser.username}</strong><span className="text-xs text-muted-foreground">@{passwordUser.username}</span></div>
+                <Pill>{roleLabel(passwordUser.role)}</Pill>
+              </div>
+            ) : null}
+            <div className="flex flex-col gap-1.5">
+              <Eyebrow>One-time password</Eyebrow>
+              <div className="flex gap-2">
+                <code className="min-w-0 flex-1 truncate rounded-lg border bg-[var(--vc-soft)] px-3 py-1.5 font-mono text-[15px] tracking-[0.04em]">{password}</code>
+                <Button variant="outline" type="button" onClick={copyPassword}>{copyLabel}</Button>
+              </div>
+            </div>
+            <Note>This password is shown once. Store it securely before closing.</Note>
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" onClick={() => setPasswordOpen(false)}>Done</Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+    </Page>
   )
+}
+
+function Avatar({ initials }: { initials: string }) {
+  return <span className="grid size-[34px] shrink-0 place-items-center rounded-full bg-[var(--vc-selected)] text-xs font-bold text-success-foreground" aria-hidden="true">{initials}</span>
+}
+
+function Note({ children }: { children: React.ReactNode }) {
+  return <div className="flex items-center gap-2 rounded-[10px] bg-muted px-3 py-2.5 text-[13px] text-muted-foreground"><LockKeyhole aria-hidden="true" className="size-4 shrink-0" />{children}</div>
 }

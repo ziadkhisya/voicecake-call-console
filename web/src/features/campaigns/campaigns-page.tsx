@@ -1,10 +1,19 @@
+import type * as React from "react"
 import { useEffect, useMemo, useState, type FormEvent } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
 
-import { DataTable } from "@/components/product/data-patterns"
+import { Phone } from "lucide-react"
+
+import { DataTable, StackCell } from "@/components/product/data-patterns"
+import { CheckField, Eyebrow, LabeledField, Page, PageHeader, Panel, Pill, outcomeTone, type Tone } from "@/components/product/page"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { NativeSelect } from "@/components/ui/native-select"
 import { useCurrentUser } from "@/features/auth/use-current-user"
 import { apiRequest } from "@/lib/api"
+import { cn } from "@/lib/utils"
 
 const LEGACY_ORIGIN = ""
 
@@ -139,10 +148,39 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Request failed."
 }
 
-function Stat({ label, value, helper }: { label: string; value: string | number; helper?: string }) {
-  return <div><span>{label}</span><strong>{value}</strong>{helper ? <small>{helper}</small> : null}</div>
+const STATUS_TONE: Record<string, Tone> = { active: "success", paused: "warning", completed: "neutral" }
+
+function MiniStat({ label, value, helper, valueClassName }: { label: string; value: string | number; helper?: string; valueClassName?: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 rounded-[10px] border px-3 py-2.5">
+      <Eyebrow>{label}</Eyebrow>
+      <strong className={cn("truncate font-mono text-xl font-semibold tabular-nums", valueClassName)}>{value}</strong>
+      {helper ? <span className="truncate text-xs text-muted-foreground">{helper}</span> : null}
+    </div>
+  )
 }
 
+function CardStat({ label, value, helper }: { label: string; value: string | number; helper?: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <Eyebrow className="text-[10px]">{label}</Eyebrow>
+      <strong className="truncate font-mono text-sm font-semibold tabular-nums">{value}</strong>
+      {helper ? <span className="truncate text-[11px] text-muted-foreground">{helper}</span> : null}
+    </div>
+  )
+}
+
+/** Builder section with a caption and a short hint on the right. */
+function BuilderSection({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2 border-t px-4 py-3">
+      <div className="flex items-baseline justify-between gap-2"><Eyebrow>{title}</Eyebrow>{hint ? <small className="text-right text-xs text-muted-foreground">{hint}</small> : null}</div>
+      {children}
+    </div>
+  )
+}
+
+/** Toggle chips backed by real checkboxes, so keyboard, forms and screen readers behave as before. */
 function ChoiceGrid({ group, items, selected, onToggle, className = "" }: {
   group: string
   items: CountOption[]
@@ -150,7 +188,17 @@ function ChoiceGrid({ group, items, selected, onToggle, className = "" }: {
   onToggle: (value: string) => void
   className?: string
 }) {
-  return <div className={`check-grid ${className}`.trim()}>{items.map((item) => <label key={item.name}><input type="checkbox" data-group={group} checked={selected.includes(item.name)} onChange={() => onToggle(item.name)} /><span>{item.name} ({item.count})</span></label>)}</div>
+  return (
+    <div className={cn("-m-0.5 flex flex-wrap content-start gap-1.5 overflow-y-auto p-0.5", className)}>
+      {items.map((item) => (
+        <label key={item.name} className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs font-medium transition-colors select-none hover:bg-muted has-checked:border-primary has-checked:bg-[var(--vc-selected)] has-checked:text-success-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring">
+          <input className="sr-only" type="checkbox" data-group={group} checked={selected.includes(item.name)} onChange={() => onToggle(item.name)} />
+          <span className="truncate">{item.name}</span>
+          <em className="font-mono text-[11px] not-italic text-muted-foreground">{item.count}</em>
+        </label>
+      ))}
+    </div>
+  )
 }
 
 export function CampaignsPage() {
@@ -273,13 +321,13 @@ export function CampaignsPage() {
   const selectedCampaign = detail.data?.campaign || campaigns.data?.campaigns.find((campaign) => campaign.id === selectedId)
   const leads = detail.data?.leads || []
   const columns = useMemo<ColumnDef<CampaignLead>[]>(() => [
-    { id: "lead", header: "Lead", cell: ({ row: { original: lead } }) => <><strong>{lead.businessName || "Unnamed lead"}</strong><code>{[decisionMakerLabel(lead) !== "-" ? decisionMakerLabel(lead) : "", lead.category, lead.address].filter(Boolean).join(" / ") || lead.id}</code></> },
-    { id: "phone", header: "Phone", cell: ({ row }) => <span className="mono-cell">{row.original.phoneDial || row.original.phone || "-"}</span> },
-    { id: "sheet", header: "Sheet", cell: ({ row }) => `${row.original.sheetName || "-"} #${row.original.rowNumber || "-"}` },
-    { id: "status", header: "Status", cell: ({ row }) => `${outcomeLabel(row.original)} / ${row.original.attempts || 0} attempts` },
+    { id: "lead", header: "Lead", cell: ({ row: { original: lead } }) => <div className="min-w-56"><StackCell primary={lead.businessName || "Unnamed lead"} secondary={[decisionMakerLabel(lead) !== "-" ? decisionMakerLabel(lead) : "", lead.category, lead.address].filter(Boolean).join(" / ") || lead.id} /></div> },
+    { id: "phone", header: "Phone", cell: ({ row }) => <span className="whitespace-nowrap font-mono text-xs tabular-nums">{row.original.phoneDial || row.original.phone || "-"}</span> },
+    { id: "sheet", header: "Sheet", cell: ({ row }) => <span className="whitespace-nowrap font-mono text-xs text-muted-foreground">{`${row.original.sheetName || "-"} #${row.original.rowNumber || "-"}`}</span> },
+    { id: "status", header: "Status", cell: ({ row }) => <div className="flex flex-col items-start gap-0.5"><Pill tone={outcomeTone(row.original.lastOutcome)}>{outcomeLabel(row.original)}</Pill><span className="text-xs text-muted-foreground">{row.original.attempts || 0} attempts</span></div> },
     { id: "action", header: "Action", cell: ({ row }) => {
       const params = new URLSearchParams({ campaignId: selectedCampaign?.id || "", leadId: row.original.id, phone: row.original.phoneDial || row.original.phone || "" })
-      return <a className="campaign-table-link" href={`/?${params}`}>Call</a>
+      return <Button size="xs" variant="outline" render={<a href={`/?${params}`} />}><Phone aria-hidden="true" />Call</Button>
     } },
   ], [selectedCampaign?.id])
 
@@ -288,37 +336,136 @@ export function CampaignsPage() {
   const campaignList = campaigns.data?.campaigns || []
   const optionData = options.data || { sheets: [], categories: [], phoneTypes: [], managers: [] }
 
-  return <div className="campaigns-shell">
-    <header className="topbar">
-      <div className="brand"><span className="brand-mark">VC</span><div><span className="brand-kicker">Call planning</span><h1>Campaigns</h1><p>{canManage ? `${optionData.sheets.length} sheets available for campaign building.` : "Your assigned active campaign queue."}</p></div></div>
-      <div className="top-actions"><a className="ghost-link" href="/">Open Console</a></div>
-    </header>
+  return (
+    <Page>
+      <PageHeader
+        kicker="Call planning"
+        title="Campaigns"
+        status={canManage ? `${optionData.sheets.length} sheets available for campaign building.` : "Your assigned active campaign queue."}
+        actions={<Button variant="outline" render={<a href="/" />}>Open Console</Button>}
+      />
 
-    <section className={`campaigns-layout${canManage ? "" : " campaign-view-only"}`}>
-      {canManage ? <aside className="campaign-builder">
-        <form onSubmit={createCampaign}>
-          <div className="campaign-section-head"><span>Builder</span><strong>New campaign</strong></div>
-          <label className="field"><span>Name</span><input type="text" placeholder="UK HVAC - Week 27" autoComplete="off" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
-          {user.role !== "manager" ? <label className="field"><span>Manager</span><select value={form.managerUserId} required={Boolean(optionData.managers?.length)} onChange={(event) => setForm({ ...form, managerUserId: event.target.value })}><option value="">Choose manager</option>{optionData.managers?.map((manager) => <option key={manager.id} value={manager.id}>{manager.displayName}</option>)}</select></label> : null}
-          <div className="date-grid"><label className="field"><span>Start</span><input type="date" value={form.startDate} onChange={(event) => setForm((current) => ({ ...current, startDate: event.target.value, endDate: !current.endDate || current.endDate < event.target.value ? event.target.value : current.endDate }))} /></label><label className="field"><span>End</span><input type="date" value={form.endDate} onChange={(event) => setForm({ ...form, endDate: event.target.value })} /></label></div>
-          <div className="date-grid"><label className="field"><span>Calls per day</span><input type="number" min="0" step="1" placeholder="120" value={form.dailyTarget} onChange={(event) => setForm({ ...form, dailyTarget: event.target.value })} /></label><label className="field"><span>Total calls</span><input type="number" min="0" step="1" placeholder="Auto" value={form.totalTarget} onChange={(event) => setForm({ ...form, totalTarget: event.target.value })} /></label></div>
-          <div className="campaign-filter-block"><div className="campaign-filter-title"><span>Sheets</span><small>Empty means all sheets</small></div><ChoiceGrid group="sheets" items={optionData.sheets} selected={form.sheets} onToggle={(value) => toggle("sheets", value)} className="compact" /></div>
-          <div className="campaign-filter-block"><div className="campaign-filter-title"><span>Lead types</span><small>What can enter the queue</small></div><div className="check-grid">{[["fresh", "Fresh"], ["callbacks", "Callbacks"], ["retry", "Retry/follow-up"], ["attempted", "Attempted"]].map(([value, label]) => <label key={value}><input type="checkbox" checked={form.leadTypes.includes(value)} onChange={() => toggle("leadTypes", value)} />{label}</label>)}</div></div>
-          <div className="campaign-filter-block"><div className="campaign-filter-title"><span>Qualification</span><small>Optional limits</small></div><div className="date-grid"><label className="field"><span>Min rating</span><input type="number" min="0" max="5" step="0.1" placeholder="4.0" value={form.minRating} onChange={(event) => setForm({ ...form, minRating: event.target.value })} /></label><label className="field"><span>Min reviews</span><input type="number" min="0" step="1" placeholder="0" value={form.minReviews} onChange={(event) => setForm({ ...form, minReviews: event.target.value })} /></label></div><label className="field"><span>Max reviews</span><input type="number" min="0" step="1" placeholder="50" value={form.maxReviews} onChange={(event) => setForm({ ...form, maxReviews: event.target.value })} /></label></div>
-          <div className="campaign-filter-block"><div className="campaign-filter-title"><span>Phone type</span><small>Empty means any callable number</small></div>{optionData.phoneTypes.length ? <ChoiceGrid group="phoneTypes" items={optionData.phoneTypes} selected={form.phoneTypes} onToggle={(value) => toggle("phoneTypes", value)} /> : <div className="campaign-empty-note">No phone type labels found in the workbook yet.</div>}</div>
-          <div className="campaign-filter-block"><div className="campaign-filter-title"><span>Category</span><small>Empty means all categories</small></div><ChoiceGrid group="categories" items={optionData.categories} selected={form.categories} onToggle={(value) => toggle("categories", value)} className="tall" /></div>
-          <label className="toggle-row campaign-toggle"><input type="checkbox" checked={form.excludeClosed} onChange={(event) => setForm({ ...form, excludeClosed: event.target.checked })} /><span>Exclude booked, DNC, wrong numbers, and closed leads</span></label>
-          <div className="campaign-actions"><button className="secondary-btn" type="button" disabled={previewMutation.isPending} onClick={runPreview}>{previewMutation.isPending ? "Previewing…" : "Preview pool"}</button><button className="primary-btn" type="submit" disabled={createMutation.isPending}>{createMutation.isPending ? "Creating…" : "Create campaign"}</button></div>
-        </form>
-      </aside> : null}
+      <div className={cn(
+        "grid grid-cols-1 items-start gap-4",
+        canManage
+          ? "min-[900px]:grid-cols-[minmax(250px,310px)_minmax(0,1fr)] min-[900px]:grid-rows-[auto_1fr] min-[1521px]:grid-cols-[minmax(300px,360px)_minmax(0,1fr)_minmax(320px,390px)] min-[1521px]:grid-rows-[auto]"
+          : "min-[900px]:grid-cols-[minmax(0,1fr)_minmax(320px,390px)]",
+      )}>
+        {canManage ? (
+          <Panel className="flex flex-col">
+            <form onSubmit={createCampaign} aria-label="New campaign" className="flex flex-col">
+              <div className="flex flex-col gap-1 px-4 pt-3.5 pb-3"><Eyebrow>Builder</Eyebrow><strong className="text-base font-semibold">New campaign</strong></div>
+              <div className="flex flex-col gap-3 border-t px-4 py-3.5">
+                <LabeledField label="Name"><Input type="text" placeholder="UK HVAC - Week 27" autoComplete="off" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></LabeledField>
+                {user.role !== "manager" ? <LabeledField label="Manager"><NativeSelect value={form.managerUserId} required={Boolean(optionData.managers?.length)} onChange={(event) => setForm({ ...form, managerUserId: event.target.value })}><option value="">Choose manager</option>{optionData.managers?.map((manager) => <option key={manager.id} value={manager.id}>{manager.displayName}</option>)}</NativeSelect></LabeledField> : null}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <LabeledField label="Start"><Input type="date" value={form.startDate} onChange={(event) => setForm((current) => ({ ...current, startDate: event.target.value, endDate: !current.endDate || current.endDate < event.target.value ? event.target.value : current.endDate }))} /></LabeledField>
+                  <LabeledField label="End"><Input type="date" value={form.endDate} onChange={(event) => setForm({ ...form, endDate: event.target.value })} /></LabeledField>
+                  <LabeledField label="Calls per day"><Input type="number" min="0" step="1" placeholder="120" value={form.dailyTarget} onChange={(event) => setForm({ ...form, dailyTarget: event.target.value })} /></LabeledField>
+                  <LabeledField label="Total calls"><Input type="number" min="0" step="1" placeholder="Auto" value={form.totalTarget} onChange={(event) => setForm({ ...form, totalTarget: event.target.value })} /></LabeledField>
+                </div>
+              </div>
+              <BuilderSection title="Sheets" hint="Empty means all sheets"><ChoiceGrid group="sheets" items={optionData.sheets} selected={form.sheets} onToggle={(value) => toggle("sheets", value)} className="max-h-[170px]" /></BuilderSection>
+              <BuilderSection title="Lead types" hint="What can enter the queue">
+                <div className="grid grid-cols-2 gap-2">{[["fresh", "Fresh"], ["callbacks", "Callbacks"], ["retry", "Retry/follow-up"], ["attempted", "Attempted"]].map(([value, label]) => <CheckField key={value} className="min-h-7 text-[13px]" checked={form.leadTypes.includes(value)} onChange={() => toggle("leadTypes", value)}>{label}</CheckField>)}</div>
+              </BuilderSection>
+              <BuilderSection title="Qualification" hint="Optional limits">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <LabeledField label="Min rating"><Input type="number" min="0" max="5" step="0.1" placeholder="4.0" value={form.minRating} onChange={(event) => setForm({ ...form, minRating: event.target.value })} /></LabeledField>
+                  <LabeledField label="Min reviews"><Input type="number" min="0" step="1" placeholder="0" value={form.minReviews} onChange={(event) => setForm({ ...form, minReviews: event.target.value })} /></LabeledField>
+                  <LabeledField label="Max reviews"><Input type="number" min="0" step="1" placeholder="50" value={form.maxReviews} onChange={(event) => setForm({ ...form, maxReviews: event.target.value })} /></LabeledField>
+                </div>
+              </BuilderSection>
+              <BuilderSection title="Phone type" hint="Empty means any callable number">{optionData.phoneTypes.length ? <ChoiceGrid group="phoneTypes" items={optionData.phoneTypes} selected={form.phoneTypes} onToggle={(value) => toggle("phoneTypes", value)} /> : <p className="text-[13px] text-muted-foreground">No phone type labels found in the workbook yet.</p>}</BuilderSection>
+              <BuilderSection title="Category" hint="Empty means all categories"><ChoiceGrid group="categories" items={optionData.categories} selected={form.categories} onToggle={(value) => toggle("categories", value)} className="max-h-[220px]" /></BuilderSection>
+              <div className="flex flex-col gap-3 border-t px-4 py-3.5">
+                <CheckField className="items-start text-[13px] [&>input]:mt-0.5" checked={form.excludeClosed} onChange={(event) => setForm({ ...form, excludeClosed: event.target.checked })}>Exclude booked, DNC, wrong numbers, and closed leads</CheckField>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button variant="outline" type="button" disabled={previewMutation.isPending} onClick={runPreview}>{previewMutation.isPending ? "Previewing…" : "Preview pool"}</Button>
+                  <Button type="submit" disabled={createMutation.isPending}>{createMutation.isPending ? "Creating…" : "Create campaign"}</Button>
+                </div>
+              </div>
+            </form>
+          </Panel>
+        ) : null}
 
-      <section className="campaign-workbench">
-        {displayError ? <div className="error-box">{displayError}</div> : null}
-        {canManage ? <section className="campaign-preview-card"><div className="campaign-section-head"><span>Availability</span><strong>{preview?.campaign.name || "Preview the queue"}</strong></div><div className="campaign-preview-grid"><Stat label="Available" value={preview?.availableCount || 0} helper="Matches the current filters" /><Stat label="Selected" value={preview?.selectedCount || 0} helper={preview ? preview.campaign.totalTarget ? `${preview.campaign.totalTarget} target calls` : "No hard total target" : "No target calculated yet"} /><Stat label="Daily target" value={preview?.campaign.dailyTarget || 0} helper={plural(preview?.campaign.days || 0, "day")} /><Stat label="Limit check" value={preview ? preview.inLimit ? "Ready" : "Short" : "-"} helper={preview ? preview.inLimit ? "Lead pool covers the target." : `${preview.shortfall} more leads needed.` : "Run a preview"} /></div><div className="campaign-sample-list">{preview && !preview.sample.length ? <div className="campaign-empty-note">No leads match these filters.</div> : null}{preview?.sample.map((lead) => <div className="campaign-sample-row" key={lead.id}><div><strong>{lead.businessName || "Unnamed lead"}</strong><span>{[lead.sheetName, decisionMakerLabel(lead) !== "-" ? decisionMakerLabel(lead) : "", lead.category, lead.googleRating || lead.averageRating].filter(Boolean).join(" / ")}</span></div><em>{outcomeLabel(lead)}</em></div>)}</div></section> : null}
-        <section className="campaign-leads-panel"><div className="campaign-section-head"><span>Selected campaign</span><strong>{selectedCampaign?.name || "No campaign selected"}</strong></div>{selectedCampaign ? <div className="campaign-detail-stats"><Stat label="Selected" value={selectedCampaign.selectedCount || 0} helper="Lead pool" /><Stat label="Called" value={selectedCampaign.progress?.uniqueCalled || 0} helper="Unique leads" /><Stat label="Today" value={`${selectedCampaign.progress?.todayCalls || 0}/${selectedCampaign.progress?.dailyTarget || 0}`} helper={`${selectedCampaign.progress?.todayRemaining || 0} left`} /><Stat label="Callbacks" value={selectedCampaign.progress?.callbacks || 0} helper={`${selectedCampaign.progress?.callbacksCompleted || 0} completed`} /><Stat label="Booked" value={selectedCampaign.progress?.booked || 0} helper="Meetings" /></div> : null}<div className="campaign-table-wrap"><DataTable className="campaign-table" columns={columns} data={leads.slice(0, 500)} emptyMessage={detail.isPending ? "Loading campaign queue." : selectedCampaign ? "No leads were selected for this campaign." : "Select a campaign to inspect its queue."} /></div></section>
-      </section>
+        <div className={cn("flex min-w-0 flex-col gap-4", canManage && "min-[900px]:row-span-2 min-[1521px]:row-span-1")}>
+          {displayError ? <Alert variant="error"><AlertDescription>{displayError}</AlertDescription></Alert> : null}
+          {canManage ? (
+            <Panel aria-label="Availability" className="flex flex-col gap-3 px-4 py-3.5">
+              <div className="flex flex-col gap-1"><Eyebrow>Availability</Eyebrow><strong className="text-base font-semibold">{preview?.campaign.name || "Preview the queue"}</strong></div>
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-2.5">
+                <MiniStat label="Available" value={preview?.availableCount || 0} helper="Matches the current filters" />
+                <MiniStat label="Selected" value={preview?.selectedCount || 0} helper={preview ? preview.campaign.totalTarget ? `${preview.campaign.totalTarget} target calls` : "No hard total target" : "No target calculated yet"} />
+                <MiniStat label="Daily target" value={preview?.campaign.dailyTarget || 0} helper={plural(preview?.campaign.days || 0, "day")} />
+                <MiniStat label="Limit check" value={preview ? preview.inLimit ? "Ready" : "Short" : "-"} valueClassName={preview ? preview.inLimit ? "text-success-foreground" : "text-destructive-foreground" : ""} helper={preview ? preview.inLimit ? "Lead pool covers the target." : `${preview.shortfall} more leads needed.` : "Run a preview"} />
+              </div>
+              {preview ? (
+                <div className="flex flex-col">
+                  {!preview.sample.length ? <p className="border-t pt-3 text-[13px] text-muted-foreground">No leads match these filters.</p> : null}
+                  {preview.sample.map((lead) => (
+                    <div key={lead.id} className="flex items-center justify-between gap-3 border-t py-2">
+                      <StackCell primary={<span className="text-[13px]">{lead.businessName || "Unnamed lead"}</span>} secondary={[lead.sheetName, decisionMakerLabel(lead) !== "-" ? decisionMakerLabel(lead) : "", lead.category, lead.googleRating || lead.averageRating].filter(Boolean).join(" / ")} />
+                      <Pill tone={outcomeTone(lead.lastOutcome)}>{outcomeLabel(lead)}</Pill>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </Panel>
+          ) : null}
 
-      <aside className="campaign-history-panel"><div className="campaign-section-head"><span>History</span><strong>Campaigns</strong></div><div className="campaign-card-list">{campaigns.isPending ? <div className="campaign-empty-note dark">Loading campaigns.</div> : null}{!campaigns.isPending && !campaignList.length ? <div className="campaign-empty-note dark">{canManage ? "No campaigns yet. Build one on the left, preview it, then create it." : "No active campaign is assigned. Ask a manager to assign your queue."}</div> : null}{campaignList.map((campaign) => { const progress = campaign.progress || {}; return <article className={`campaign-card${campaign.id === selectedId ? " active" : ""}`} key={campaign.id}><div className="campaign-card-head"><div><strong>{campaign.name}</strong><span>{campaign.startDate} to {campaign.endDate}</span></div><em>{campaign.status}</em></div><div className="campaign-card-stats"><Stat label="Today" value={`${progress.todayCalls || 0}/${progress.dailyTarget || 0}`} helper={`${progress.todayRemaining || 0} left`} /><Stat label="Total" value={progress.totalCalls || 0} helper={`${progress.remainingLeads || 0} leads left`} /><Stat label="Responses" value={progress.responses || 0} /><Stat label="Booked" value={progress.booked || 0} /></div><div className="campaign-card-actions"><button className="secondary-btn" type="button" onClick={() => setSelectedId(campaign.id)}>View</button><a className="campaign-open-link" href={`${LEGACY_ORIGIN}/?campaignId=${encodeURIComponent(campaign.id)}`}>Open in Console</a>{canManage ? <><button className="ghost-btn" type="button" disabled={statusMutation.isPending} onClick={() => updateStatus(campaign.id, campaign.status === "active" ? "paused" : "active")}>{campaign.status === "active" ? "Pause" : "Activate"}</button><button className="ghost-btn" type="button" disabled={statusMutation.isPending} onClick={() => updateStatus(campaign.id, "completed")}>Complete</button>{campaign.status === "active" ? <select className="ghost-btn" aria-label={`Assign ${campaign.name} to setter`} value={campaign.assignedUserId || ""} onChange={(event) => updateAssignment(campaign.id, event.target.value)}><option value="">Assign setter</option>{(setters.data?.setters || []).map((setter) => <option key={setter.id} value={setter.id}>{setter.displayName || setter.email}</option>)}</select> : null}</> : null}</div></article> })}</div></aside>
-    </section>
-  </div>
+          <Panel aria-label="Selected campaign" className="overflow-hidden">
+            <div className="flex flex-col gap-3 px-4 py-3.5">
+              <div className="flex flex-col gap-1"><Eyebrow>Selected campaign</Eyebrow><strong className="text-base font-semibold">{selectedCampaign?.name || "No campaign selected"}</strong></div>
+              {selectedCampaign ? (
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-2.5">
+                  <MiniStat label="Selected" value={selectedCampaign.selectedCount || 0} helper="Lead pool" />
+                  <MiniStat label="Called" value={selectedCampaign.progress?.uniqueCalled || 0} helper="Unique leads" />
+                  <MiniStat label="Today" value={`${selectedCampaign.progress?.todayCalls || 0}/${selectedCampaign.progress?.dailyTarget || 0}`} helper={`${selectedCampaign.progress?.todayRemaining || 0} left`} />
+                  <MiniStat label="Callbacks" value={selectedCampaign.progress?.callbacks || 0} helper={`${selectedCampaign.progress?.callbacksCompleted || 0} completed`} />
+                  <MiniStat label="Booked" value={selectedCampaign.progress?.booked || 0} helper="Meetings" />
+                </div>
+              ) : null}
+            </div>
+            <DataTable columns={columns} data={leads.slice(0, 500)} minWidth="640px" emptyMessage={detail.isPending ? "Loading campaign queue." : selectedCampaign ? "No leads were selected for this campaign." : "Select a campaign to inspect its queue."} />
+          </Panel>
+        </div>
+
+        <Panel aria-label="Campaign history" className="flex flex-col">
+          <div className="flex flex-col gap-1 border-b px-4 pt-3.5 pb-3"><Eyebrow>History</Eyebrow><strong className="text-base font-semibold">Campaigns</strong></div>
+          <div className="flex flex-col gap-2.5 p-3">
+            {campaigns.isPending ? <p className="px-1 py-2 text-[13px] text-muted-foreground">Loading campaigns.</p> : null}
+            {!campaigns.isPending && !campaignList.length ? <p className="px-1 py-2 text-[13px] text-muted-foreground">{canManage ? "No campaigns yet. Build one on the left, preview it, then create it." : "No active campaign is assigned. Ask a manager to assign your queue."}</p> : null}
+            {campaignList.map((campaign) => {
+              const progress = campaign.progress || {}
+              const active = campaign.id === selectedId
+              return (
+                <article key={campaign.id} className={cn("flex flex-col gap-2.5 rounded-[10px] border p-3 transition-colors", active && "border-primary bg-[var(--vc-selected)]")}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0"><strong className="block text-sm font-semibold">{campaign.name}</strong><span className="mt-0.5 block font-mono text-xs text-muted-foreground">{campaign.startDate} to {campaign.endDate}</span></div>
+                    <Pill tone={STATUS_TONE[campaign.status] || "neutral"}>{campaign.status}</Pill>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    <CardStat label="Today" value={`${progress.todayCalls || 0}/${progress.dailyTarget || 0}`} helper={`${progress.todayRemaining || 0} left`} />
+                    <CardStat label="Total" value={progress.totalCalls || 0} helper={`${progress.remainingLeads || 0} leads left`} />
+                    <CardStat label="Responses" value={progress.responses || 0} />
+                    <CardStat label="Booked" value={progress.booked || 0} />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Button size="sm" variant="outline" type="button" onClick={() => setSelectedId(campaign.id)}>View</Button>
+                    <Button size="sm" variant="outline" render={<a href={`${LEGACY_ORIGIN}/?campaignId=${encodeURIComponent(campaign.id)}`} />}>Open in Console</Button>
+                    {canManage ? <>
+                      <Button size="sm" variant="ghost" type="button" disabled={statusMutation.isPending} onClick={() => updateStatus(campaign.id, campaign.status === "active" ? "paused" : "active")}>{campaign.status === "active" ? "Pause" : "Activate"}</Button>
+                      <Button size="sm" variant="ghost" type="button" disabled={statusMutation.isPending} onClick={() => updateStatus(campaign.id, "completed")}>Complete</Button>
+                      {campaign.status === "active" ? <NativeSelect size="sm" className="w-auto" aria-label={`Assign ${campaign.name} to setter`} value={campaign.assignedUserId || ""} onChange={(event) => updateAssignment(campaign.id, event.target.value)}><option value="">Assign setter</option>{(setters.data?.setters || []).map((setter) => <option key={setter.id} value={setter.id}>{setter.displayName || setter.email}</option>)}</NativeSelect> : null}
+                    </> : null}
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </Panel>
+      </div>
+    </Page>
+  )
 }

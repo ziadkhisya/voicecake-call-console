@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
 
+import { RouteStatus } from "@/components/product/route-status"
 import { clearTabSession, IDLE_LIMIT_MS, idleForMs, isSessionHeld, touchActivity } from "@/features/auth/tab-session"
 import { apiRequest } from "@/lib/api"
 
@@ -34,7 +35,7 @@ export function TabSessionReset() {
     started.current = true
     void signOut()
   }, [signOut])
-  return <div className="vc-route-status">Signing in again…</div>
+  return <RouteStatus>Signing in again…</RouteStatus>
 }
 
 /** Signs the tab out after IDLE_LIMIT_MS without mouse, keyboard, touch or scroll input. */
