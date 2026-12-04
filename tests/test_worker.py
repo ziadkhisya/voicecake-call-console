@@ -138,6 +138,16 @@ def read_xlsx(raw: bytes) -> dict[str, list[list[str]]]:
     return book
 
 
+def read_csv(raw: bytes) -> list[list[str]]:
+    """Read a CSV download (UTF-8 with byte order mark, like the desktop app's exports)."""
+    import csv
+    import io
+
+    if not raw.startswith(bytes([0xEF, 0xBB, 0xBF])):
+        raise ValueError("CSV download has no UTF-8 byte order mark")
+    return list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
+
+
 def lead_pool_checks(client: Client, expect: Any, owner_cookie: str, setter_cookie: str) -> None:
     def lead(row: int, name: str, phones: list[tuple[str, str]], **extra: Any) -> dict[str, Any]:
         return {
@@ -215,6 +225,16 @@ def lead_pool_checks(client: Client, expect: Any, owner_cookie: str, setter_cook
     lead_state = campaign_detail.get("state", {}).get("leadState", {})
     expect(status == 200 and lead_state.get(queue[0]["id"], {}).get("lastOutcome") == "dnc" and queue[1]["id"] not in lead_state, f"campaign lead state wrong: {lead_state}")
     expect(not any(item.get("duplicate") for item in campaign_detail["leads"]), "lead flagged as duplicate of itself")
+    status, _, _, raw, _ = client.request("GET", "/api/export/leads.csv?sheet=Pool%20List", cookie=owner_cookie)
+    rows = read_csv(raw) if status == 200 else []
+    expect(rows and rows[0][0] == "VC Sheet" and rows[0][1] == "Business Name" and rows[0][-7:][0] == "VC Last Outcome"
+        and [row[0] for row in rows[1:]] == ["Pool List"] * 3 and [row[1] for row in rows[1:]] == ["Alpha HVAC", "Beta Plumbing", "Gamma Heating"]
+        and rows[1][-6] == "1" and rows[1][-7] == "Do not call", f"lead list csv wrong: {status} {rows[:2]}")
+    status, _, _, raw, _ = client.request("GET", "/api/export/leads.csv", cookie=owner_cookie)
+    rows = read_csv(raw) if status == 200 else []
+    expect(sorted({row[0] for row in rows[1:]}) == ["Pool List", "Pool List 2"], f"all lead lists csv wrong: {status} {rows[:2]}")
+    status, _, _, _, _ = client.request("GET", "/api/export/leads.csv?sheet=No%20Such%20List", cookie=owner_cookie)
+    expect(status == 404, "lead list csv for unknown list did not 404")
 
     status, deleted, _, _, _ = client.request("POST", "/api/delete-lead-list", {"sheetName": "Pool List", "deleteHistory": True}, owner_cookie)
     expect(status == 200 and deleted["deletedSheet"] == "Pool List" and deleted["deletedLeads"] == 3, f"delete list failed: {deleted}")
@@ -451,9 +471,22 @@ def acceptance(client: Client, package: dict[str, Any], include_load: bool = Tru
     status, kpis, _, _, _ = client.request("GET", "/api/kpis", cookie=manager_cookie)
     expected_total_calls = initial_total_calls + (600 if include_load else 3)
     expect(status == 200 and kpis["summary"]["totalCalls"] == expected_total_calls, "manager daily KPI aggregate failed")
-    for path in ("/api/export/console", "/api/export/leads.csv", "/api/export/logs.csv"):
-        status, _, headers, raw, _ = client.request("GET", path, cookie=manager_cookie)
-        expect(status == 200 and raw.startswith(b'"') and any(name.lower() == "content-disposition" for name, _ in headers), f"manager export failed: {path}")
+    status, _, headers, raw, _ = client.request("GET", "/api/export/logs.csv", cookie=manager_cookie)
+    expect(status == 200 and raw.startswith(b'"') and any(name.lower() == "content-disposition" for name, _ in headers), "manager logs.csv export failed")
+    status, _, _, raw, _ = client.request("GET", "/api/export/console?type=logs&format=csv&range=today", cookie=manager_cookie)
+    rows = read_csv(raw) if status == 200 else []
+    expect(rows and rows[0][:3] == ["createdAt", "leadId", "sheetName"] and len(rows) - 1 == expected_total_calls, f"console logs csv wrong: {status} {rows[:2]}")
+    status, _, _, raw, _ = client.request("GET", "/api/export/console?type=performance&format=csv&range=today", cookie=manager_cookie)
+    rows = read_csv(raw) if status == 200 else []
+    expect(rows and rows[0][:4] == ["section", "range", "metric", "value"] and ["summary", f"{rows[1][1]}", "totalCalls", str(expected_total_calls)] in [row[:4] for row in rows], f"console performance csv wrong: {status} {rows[:3]}")
+    status, _, _, _, _ = client.request("GET", "/api/export/console?type=everything&format=csv", cookie=manager_cookie)
+    expect(status == 400, "console csv accepted everything")
+    status, bundle, headers, _, _ = client.request("GET", "/api/export/console?type=everything&format=json&range=today", cookie=manager_cookie)
+    expect(status == 200 and any(name.lower() == "content-disposition" and ".json" in value for name, value in headers)
+        and len(bundle["logs"]) == expected_total_calls and bundle["performance"]["summary"]["totalCalls"] == expected_total_calls
+        and isinstance(bundle["transcriptions"], list) and isinstance(bundle["analysisPack"], list), f"console json wrong: {status}")
+    status, _, _, _, _ = client.request("GET", "/api/export/console?type=logs&format=pdf", cookie=manager_cookie)
+    expect(status == 400, "console export accepted unknown format")
     status, _, headers, raw, _ = client.request("GET", "/api/export/console?type=everything&format=xlsx&range=today", cookie=manager_cookie)
     expect(status == 200 and dict((k.lower(), v) for k, v in headers).get("content-type", "").startswith("application/vnd.openxmlformats"), f"console xlsx failed: {status}")
     book = read_xlsx(raw)

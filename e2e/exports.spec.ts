@@ -31,6 +31,35 @@ test("manager downloads an Excel workbook from the Console export panel", async 
   expect(problems).toEqual([])
 })
 
+test("the Console export panel's CSV and JSON follow the chosen data and period", async ({ page }) => {
+  await signIn(page, "manager")
+  await page.goto("/?tool=export")
+  await page.locator("select[name=type]").selectOption("performance")
+  await page.locator("select[name=format]").selectOption("csv")
+  await page.locator("select[name=range]").selectOption("this_week")
+  const [csv] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download" }).click()])
+  expect(csv.suggestedFilename()).toMatch(/^voicecake_performance_this-week_.+\.csv$/)
+  expect(readFileSync(await csv.path(), "utf8").replace(/^﻿/, "").split("\r\n")[0]).toMatch(/^"section","range","metric","value"/)
+
+  await page.locator("select[name=type]").selectOption("everything")
+  await page.locator("select[name=format]").selectOption("json")
+  const [json] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download" }).click()])
+  expect(json.suggestedFilename()).toMatch(/^voicecake_everything_this-week_.+\.json$/)
+  expect(Object.keys(JSON.parse(readFileSync(await json.path(), "utf8")))).toEqual(["exportedAt", "range", "filters", "logs", "performance", "transcriptions", "analysisPack"])
+})
+
+test("owner exports the selected lead list as CSV from the Leads page", async ({ page }) => {
+  await signIn(page, "owner")
+  await importList(page)
+  await page.goto("/leads")
+  await page.getByRole("combobox", { name: "Campaign", exact: true }).selectOption("Export List")
+  const [csv] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export CSV" }).click()])
+  expect(csv.suggestedFilename()).toMatch(/^voicecake_Export_List_updated_.+\.csv$/)
+  const lines = readFileSync(await csv.path(), "utf8").replace(/^﻿/, "").trim().split("\r\n")
+  expect(lines[0]).toMatch(/^"VC Sheet","Business Name","City","VC Last Outcome",/)
+  expect(lines.slice(1).every((line) => line.startsWith('"Export List","Export Clinic","Leeds"'))).toBe(true)
+})
+
 test("owner downloads the lead lists workbook from the Leads page", async ({ page }) => {
   await signIn(page, "owner")
   await importList(page)

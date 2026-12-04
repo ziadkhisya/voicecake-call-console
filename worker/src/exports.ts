@@ -1,12 +1,13 @@
 /**
- * Excel exports, modelled on the old desktop app (export_console_bundle and export_updated_xlsx):
- * - Console export panel, Excel format: the chosen data (logs, performance, transcriptions,
- *   call analysis pack, everything) for the chosen period, one worksheet per table.
+ * Downloads modelled on the old desktop app (git tag desktop-final, app.py):
+ * - Console export panel: the chosen data (logs, performance, transcriptions, call analysis pack,
+ *   everything) for the chosen period, as Excel (one worksheet per table), CSV or JSON.
  * - "Export XLSX" (Leads and Logs pages): every imported lead list as its own worksheet with
  *   the original columns plus the latest call status.
+ * - "Export CSV" (Leads page): the selected lead list, or all lists, in the same shape.
  */
 import { CALLBACK_OUTCOMES, MEETING_OUTCOMES as BOOKED_OUTCOMES, OUTCOME_LABELS } from "../../shared/outcomes";
-import { kpiPayload, listLogs, logPayload } from "./calls";
+import { csvCell, kpiPayload, listLogs, logPayload } from "./calls";
 import { Env, SessionUser, WorkflowRow } from "./types";
 import { count, day, jsonArray, jsonResponse, text } from "./util";
 import { XlsxCell, XlsxSheet, xlsxResponse } from "./xlsx";
@@ -127,18 +128,87 @@ function analysisPackRows(logs: Row[], transcriptions: Row[]): Row[] {
   });
 }
 
-/** GET /api/export/console?format=xlsx&type=…&range=…[&from=…&to=…] */
-export async function consoleWorkbook(env: Env, user: SessionUser, url: URL): Promise<Response> {
+function safeName(value: string, fallback: string): string {
+  const cleaned = value.replace(/[^A-Za-z0-9+._ -]+/g, "").trim().replace(/\s+/g, "_").replace(/^[._\- ]+|[._\- ]+$/g, "");
+  return cleaned.slice(0, 70) || fallback;
+}
+
+function download(body: string, filename: string, contentType: string): Response {
+  return new Response(body, { headers: {
+    "Cache-Control": "no-store", "Content-Type": contentType, "Content-Disposition": `attachment; filename="${filename}"`,
+    "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "X-VoiceCake-Worker": "1",
+  } });
+}
+
+/** CSV with a byte order mark so Excel reads accents correctly, like the desktop app's utf-8-sig files. */
+function csvDownload(filename: string, headers: string[], rows: unknown[][]): Response {
+  const lines = headers.length ? [headers, ...rows] : [["No data"]];
+  return download(`﻿${lines.map((row) => row.map(csvCell).join(",")).join("\r\n")}\r\n`, filename, "text/csv; charset=utf-8");
+}
+
+type Performance = Awaited<ReturnType<typeof kpiPayload>>;
+
+/** Performance as one flat table (desktop export_performance_csv_rows). */
+function performanceRows(performance: Performance, period: { from: string; to: string }): Row[] {
+  const range = `${period.from} to ${period.to}`;
+  const rows: Row[] = Object.entries(performance.summary).map(([metric, value]) => ({ section: "summary", range, metric, value }));
+  for (const card of performance.cards as Row[]) {
+    rows.push({ section: "headline", range, metric: card.key ?? "", label: card.label ?? "", value: card.value ?? "", suffix: card.suffix ?? "",
+      helper: card.helper ?? "", delta: (card.delta as Row | undefined)?.label ?? "" });
+  }
+  for (const item of performance.funnel) {
+    rows.push({ section: "funnel", range, metric: item.key, label: item.label, value: item.value, fromPrevious: item.fromPrevious, fromCalls: item.fromCalls });
+  }
+  for (const group of performance.groups as { title?: string; items?: Row[] }[]) {
+    for (const item of group.items || []) {
+      rows.push({ section: "diagnostic", group: group.title ?? "", range, label: item.label ?? "", value: item.value ?? "", suffix: item.suffix ?? "", helper: item.helper ?? "" });
+    }
+  }
+  for (const item of performance.trend) rows.push({ section: "trend", range, ...item });
+  for (const [section, items] of Object.entries(performance.breakdowns)) for (const item of items as Row[]) rows.push({ section, range, ...item });
+  return rows;
+}
+
+/**
+ * GET /api/export/console?type=…&format=xlsx|csv|json&range=…[&from=…&to=…]
+ * The Console export panel: the chosen data for the chosen period (desktop export_console_bundle).
+ */
+export async function consoleExport(env: Env, user: SessionUser, url: URL): Promise<Response> {
   const type = (url.searchParams.get("type") || "logs").trim().toLowerCase();
+  const format = (url.searchParams.get("format") || "xlsx").trim().toLowerCase();
   if (!EXPORT_TYPES.has(type)) return jsonResponse({ error: "Unsupported export type.", code: "invalid_request" }, 400);
+  if (!["xlsx", "csv", "json"].includes(format)) return jsonResponse({ error: "Unsupported export format.", code: "invalid_request" }, 400);
+  if (format === "csv" && type === "everything") {
+    return jsonResponse({ error: "CSV export is available for performance, logs, transcriptions, or call analysis packs.", code: "invalid_request" }, 400);
+  }
   const period = exportPeriod(url);
+  const wants = (...types: string[]) => types.includes(type) || type === "everything";
   const logs: Row[] = (await listLogs(env, user, MAX_EXPORT_LOGS)).map(logPayload)
     .filter((log) => { const date = text(log.createdAt).slice(0, 10); return date >= period.from && date <= period.to; })
     .reverse(); // Oldest first, like the desktop export.
+  const performance = wants("performance") ? await kpiPayload(env, user, new URL(`https://export.local/?from=${period.from}&to=${period.to}`)) : null;
+  const transcriptions = wants("transcriptions", "analysis_pack") ? await transcriptionRows(env, logs) : [];
+  const analysisPack = wants("analysis_pack") ? analysisPackRows(logs, transcriptions) : [];
+  const name = `voicecake_${type}_${period.label}_${stamp()}`;
+
+  if (format === "json") {
+    const payload: Row = { exportedAt: new Date().toISOString(), range: period.label, filters: { from: period.from, to: period.to } };
+    if (wants("logs")) payload.logs = logs;
+    if (performance) payload.performance = performance;
+    if (wants("transcriptions")) payload.transcriptions = transcriptions;
+    if (wants("analysis_pack")) payload.analysisPack = analysisPack;
+    return download(JSON.stringify(payload, null, 2), `${name}.json`, "application/json; charset=utf-8");
+  }
+  if (format === "csv") {
+    const table = type === "logs" ? sheet("", logs, EXPORT_LOG_FIELDS)
+      : type === "performance" && performance ? sheet("", performanceRows(performance, period))
+        : type === "transcriptions" ? sheet("", transcriptions)
+          : sheet("", analysisPack, ANALYSIS_PACK_FIELDS);
+    return csvDownload(`${name}.csv`, table.headers, table.rows);
+  }
   const sheets: XlsxSheet[] = [];
-  if (type === "logs" || type === "everything") sheets.push(sheet("Logs", logs, EXPORT_LOG_FIELDS));
-  if (type === "performance" || type === "everything") {
-    const performance = await kpiPayload(env, user, new URL(`https://export.local/?from=${period.from}&to=${period.to}`));
+  if (wants("logs")) sheets.push(sheet("Logs", logs, EXPORT_LOG_FIELDS));
+  if (performance) {
     sheets.push(
       sheet("Performance Summary", Object.entries(performance.summary).map(([metric, value]) => ({ metric, value }))),
       sheet("Performance Trend", performance.trend),
@@ -148,40 +218,63 @@ export async function consoleWorkbook(env: Env, user: SessionUser, url: URL): Pr
       sheet("Outcomes", performance.breakdowns.outcomes),
     );
   }
-  const transcriptions = ["transcriptions", "analysis_pack", "everything"].includes(type) ? await transcriptionRows(env, logs) : [];
-  if (type === "transcriptions" || type === "everything") sheets.push(sheet("Transcriptions", transcriptions));
-  if (type === "analysis_pack" || type === "everything") sheets.push(sheet("Call Analysis Pack", analysisPackRows(logs, transcriptions), ANALYSIS_PACK_FIELDS));
-  return xlsxResponse(`voicecake_${type}_${period.label}_${stamp()}.xlsx`, sheets);
+  if (wants("transcriptions")) sheets.push(sheet("Transcriptions", transcriptions));
+  if (wants("analysis_pack")) sheets.push(sheet("Call Analysis Pack", analysisPack, ANALYSIS_PACK_FIELDS));
+  return xlsxResponse(`${name}.xlsx`, sheets);
 }
 
 const STATUS_HEADERS = ["VC Last Outcome", "VC Attempts", "VC Last Called At", "VC Callback At", "VC Callback Timezone", "VC Meeting At", "VC Notes"];
 
-/** GET /api/export/updated.xlsx: each imported lead list with its original columns plus the latest call status. */
-export async function leadListsWorkbook(env: Env): Promise<Response> {
+type LeadList = { name: string; columns: string[]; rows: { fields: Map<string, XlsxCell>; status: XlsxCell[] }[] };
+
+/** Imported lead lists with their original columns (from each row's raw fields) and the latest call status. */
+async function leadLists(env: Env, sheetName = ""): Promise<LeadList[]> {
   const result = await env.DB.prepare(
     `SELECT l.sheet_name, l.raw_json, ls.attempts, ls.last_outcome, ls.last_called_at, ls.callback_at, ls.callback_timezone,
             ls.meeting_at, ls.notes AS status_notes
-     FROM leads l LEFT JOIN lead_status ls ON ls.lead_id = l.lead_id ORDER BY l.sheet_name, l.row_number`,
-  ).all<WorkflowRow>();
-  const lists = new Map<string, WorkflowRow[]>();
-  for (const row of result.results || []) lists.set(text(row.sheet_name), [...(lists.get(text(row.sheet_name)) || []), row]);
-  const sheets = [...lists].map(([name, rows]): XlsxSheet => {
-    const fields = rows.map((row) => new Map((jsonArray(row.raw_json) as { label?: unknown; value?: unknown }[])
-      .map((field) => [text(field?.label), field?.value as XlsxCell])));
-    const columns: string[] = [];
-    for (const map of fields) for (const label of map.keys()) if (label && !columns.includes(label)) columns.push(label);
-    return {
-      name,
-      headers: [...columns, ...STATUS_HEADERS],
-      rows: rows.map((row, index) => {
-        const outcome = text(row.last_outcome);
-        return [
-          ...columns.map((label) => fields[index].get(label) ?? ""),
-          OUTCOME_LABELS[outcome] || outcome, row.attempts === null || row.attempts === undefined ? "" : count(row.attempts),
-          text(row.last_called_at), text(row.callback_at), text(row.callback_timezone), text(row.meeting_at), text(row.status_notes),
-        ];
-      }),
-    };
-  });
+     FROM leads l LEFT JOIN lead_status ls ON ls.lead_id = l.lead_id
+     ${sheetName ? "WHERE l.sheet_name = ?" : ""} ORDER BY l.sheet_name, l.row_number`,
+  ).bind(...(sheetName ? [sheetName] : [])).all<WorkflowRow>();
+  const lists: LeadList[] = [];
+  for (const row of result.results || []) {
+    const name = text(row.sheet_name);
+    if (lists[lists.length - 1]?.name !== name) lists.push({ name, columns: [], rows: [] });
+    const list = lists[lists.length - 1];
+    const fields = new Map((jsonArray(row.raw_json) as { label?: unknown; value?: unknown }[])
+      .map((field) => [text(field?.label), field?.value as XlsxCell]));
+    for (const label of fields.keys()) if (label && !list.columns.includes(label)) list.columns.push(label);
+    const outcome = text(row.last_outcome);
+    list.rows.push({ fields, status: [
+      OUTCOME_LABELS[outcome] || outcome, row.attempts === null || row.attempts === undefined ? "" : count(row.attempts),
+      text(row.last_called_at), text(row.callback_at), text(row.callback_timezone), text(row.meeting_at), text(row.status_notes),
+    ] });
+  }
+  return lists;
+}
+
+/** GET /api/export/updated.xlsx: each imported lead list as its own worksheet (desktop export_updated_xlsx). */
+export async function leadListsWorkbook(env: Env): Promise<Response> {
+  const sheets = (await leadLists(env)).map((list): XlsxSheet => ({
+    name: list.name,
+    headers: [...list.columns, ...STATUS_HEADERS],
+    rows: list.rows.map((row) => [...list.columns.map((label) => row.fields.get(label) ?? ""), ...row.status]),
+  }));
   return xlsxResponse(`voicecake_leads_updated_${stamp()}.xlsx`, sheets.length ? sheets : [{ name: "Leads", headers: ["No leads found"], rows: [] }]);
+}
+
+/**
+ * GET /api/export/leads.csv[?sheet=…]: the selected lead list (or all lists) with its original columns,
+ * a "VC Sheet" column and the latest call status (desktop export_leads_csv). Columns from all exported
+ * lists are combined so every row lines up under the right header.
+ */
+export async function leadListsCsv(env: Env, url: URL): Promise<Response> {
+  const sheetName = text(url.searchParams.get("sheet"), 31);
+  const lists = await leadLists(env, sheetName);
+  if (sheetName && !lists.length) return jsonResponse({ error: `Sheet was not found: ${sheetName}`, code: "not_found" }, 404);
+  const filename = `voicecake_${safeName(sheetName || "all_leads", "leads")}_updated_${stamp()}.csv`;
+  if (!lists.length) return csvDownload(filename, ["No leads found"], []);
+  const columns: string[] = [];
+  for (const list of lists) for (const label of list.columns) if (!columns.includes(label)) columns.push(label);
+  const rows = lists.flatMap((list) => list.rows.map((row) => [list.name, ...columns.map((label) => row.fields.get(label) ?? ""), ...row.status]));
+  return csvDownload(filename, ["VC Sheet", ...columns, ...STATUS_HEADERS], rows);
 }

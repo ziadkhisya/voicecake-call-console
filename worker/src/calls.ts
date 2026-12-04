@@ -4,15 +4,13 @@ import { visibleSetterRows } from "./users";
 import { accessibleLead, leadPayload, statusPayload } from "./leads";
 import {
   accessibleCampaign,
-  campaignLeadRows,
   campaignListPayload,
   campaignProgress,
-  listCampaigns,
   visibleCampaignIds,
 } from "./campaigns";
 import { recordingRow } from "./recordings";
 import { queueTranscriptionJob } from "./transcription";
-import { consoleWorkbook, leadListsWorkbook } from "./exports";
+import { consoleExport, leadListsCsv, leadListsWorkbook } from "./exports";
 
 export function logPayload(row: WorkflowRow) {
   return {
@@ -333,7 +331,7 @@ export async function kpiPayload(env: Env, user: SessionUser, url: URL) {
   };
 }
 
-function csvCell(value: unknown): string {
+export function csvCell(value: unknown): string {
   const raw = String(value ?? "");
   const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
   return `"${safe.replace(/"/g, '""')}"`;
@@ -349,15 +347,10 @@ function csvResponse(filename: string, columns: string[], rows: unknown[][]): Re
 
 export async function exports(env: Env, user: SessionUser, url: URL): Promise<Response> {
   const path = url.pathname;
-  // Real Excel workbooks (see exports.ts). CSV and JSON downloads below are unchanged.
+  // Console panel, lead-list workbook and lead-list CSV follow the desktop app (see exports.ts).
+  if (path === "/api/export/console") return consoleExport(env, user, url);
   if (path === "/api/export/updated.xlsx") return leadListsWorkbook(env);
-  if (path === "/api/export/console" && url.searchParams.get("format") === "xlsx") return consoleWorkbook(env, user, url);
-  if (path === "/api/export/leads.csv") {
-    const campaigns = await listCampaigns(env, user);
-    const rows = await Promise.all(campaigns.map((campaign) => campaignLeadRows(env, text(campaign.id))));
-    return csvResponse("voicecake-leads.csv", ["campaign_id", "lead_id", "business_name", "phone", "attempts", "last_outcome"],
-      rows.flat().map((row) => [row.campaign_id, row.lead_id, row.business_name, row.phone, row.attempts, row.last_outcome]));
-  }
+  if (path === "/api/export/leads.csv") return leadListsCsv(env, url);
   const logs = (await listLogs(env, user, 10_000)).map(logPayload);
   return csvResponse("voicecake-logs.csv",
     ["id", "created_at", "campaign_id", "lead_id", "setter_user_id", "outcome", "duration_sec", "qa_status", "notes"],
